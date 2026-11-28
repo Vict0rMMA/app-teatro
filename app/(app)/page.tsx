@@ -100,7 +100,8 @@ export default function NuevaPlanillaPage() {
     leerBorrador<{ draft: Draft; mine: MyHours; manualReason: string | null; firmaEvento: Blob | null; showLocs: boolean }>(claveBorrador).then((b) => {
       if (!vivo) return;
       if (b?.draft) {
-        setDraft(b.draft);
+        // Borradores de versiones anteriores no traen los campos nuevos: se completan vacíos.
+        setDraft({ ...b.draft, personas: b.draft.personas.map((p) => ({ ...nuevaPersona(), ...p, salida: p.salida ?? "", cedula: p.cedula ?? "", telefono: p.telefono ?? "" })) });
         setMine(b.mine);
         setManualReason(b.manualReason);
         setFirmaEvento(b.firmaEvento);
