@@ -79,6 +79,8 @@ export function RegistroTable({
   salida: string | null;
 }) {
   // Escribir horas a mano saca la fila del modo automático; la regla ya no se le vuelve a aplicar.
+  // Fila cuyas horas se están escribiendo: no se marca en amarillo a medio escribir ("5:").
+  const [escribiendo, setEscribiendo] = useState<string | null>(null);
   const update = (key: string, patch: Partial<PersonaDraft>) =>
     onChange(rows.map((r) => (r.key === key ? { ...r, ...patch, auto: "horas" in patch ? false : r.auto } : r)));
 
@@ -92,7 +94,7 @@ export function RegistroTable({
               <th className="py-2 font-medium">Nombre</th>
               <th className="w-16 py-2 font-medium">Cargo</th>
               <th className="w-14 py-2 font-medium">UBI</th>
-              <th className="w-24 py-2 font-medium">Horas</th>
+              <th className="w-28 py-2 font-medium">Horas</th>
               <th className="w-28 py-2 font-medium">Llegada</th>
               <th className="w-28 py-2 font-medium">Salida</th>
               <th className="w-24 py-2 text-right font-medium">Valor</th>
@@ -163,14 +165,25 @@ export function RegistroTable({
                   <td className="relative py-1 pr-1">
                     <Input
                       inputMode="decimal"
-                      className={cx(cell, "tabular", sinHoras && "border-warn/60 bg-warn/5", r.auto && "pr-9 text-muted")}
+                      className={cx(
+                        cell,
+                        "tabular",
+                        sinHoras && escribiendo !== r.key && "border-warn/60 bg-warn/5",
+                        r.auto && "pr-10 text-muted",
+                      )}
                       value={r.auto ? duracionCampo(h) : r.horas}
+                      onFocus={() => setEscribiendo(r.key)}
+                      onBlur={() => setEscribiendo(null)}
                       placeholder="5:30"
                       onChange={(e) => update(r.key, { horas: e.target.value.replace(/[^\d.,:hm ]/gi, "") })}
                       aria-label={`Horas de ${r.nombre || `la fila ${i + 1}`}`}
                       title={r.auto ? "Automático según cargo y horas base. Escribe para fijarlas a mano (ej. 5:30)." : "Escritas a mano. Escribe 5 o 5:30."}
                     />
-                    {r.auto && <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[9px] font-bold uppercase text-faint">auto</span>}
+                    {r.auto && (
+                      <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded bg-subtle px-1 py-px text-[9px] font-bold uppercase leading-none text-faint">
+                        auto
+                      </span>
+                    )}
                   </td>
                   <td className="py-1 pr-1">
                     <HoraInput

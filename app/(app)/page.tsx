@@ -86,6 +86,10 @@ export default function NuevaPlanillaPage() {
   const [mostrarAvisoSeguidor, setMostrarAvisoSeguidor] = useState(true);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [generating, setGenerating] = useState(false);
+  // Bloqueo inmediato (el estado tarda un render): un doble toque o Enter + clic no envía dos veces.
+  const enviando = useRef(false);
+  // Ya existe una planilla del mismo evento y fecha: se pregunta qué hacer.
+  const [existe, setExiste] = useState<{ nombre: string } | null>(null);
   const formTop = useRef<HTMLDivElement>(null);
 
   // ---- Borrador: lo que se está llenando sobrevive a recargar o cerrar la pestaña ----
@@ -277,9 +281,9 @@ export default function NuevaPlanillaPage() {
     return e;
   }
 
-  async function submit(ev: FormEvent) {
-    ev.preventDefault();
-    if (!draft || !mine) return;
+  async function submit(ev?: FormEvent, siExiste: "preguntar" | "reemplazar" | "otra" = "preguntar") {
+    ev?.preventDefault();
+    if (!draft || !mine || enviando.current) return;
     const e = validate(draft);
     setErrors(e);
     if (Object.keys(e).length) return toast.error("Revisa el formulario", Object.values(e)[0]);
@@ -332,6 +336,7 @@ export default function NuevaPlanillaPage() {
               valor: toInt(mine.valor),
             }
         : null,
+      siExiste,
     };
 
     const body = new FormData();
@@ -339,10 +344,17 @@ export default function NuevaPlanillaPage() {
     if (draft.archivo) body.append("registro", draft.archivo);
     if (firmaEvento) body.append("firma", firmaEvento, "firma.png");
 
+    enviando.current = true;
     setGenerating(true);
     try {
       const res = await apiFetch("/api/generate", { method: "POST", body });
       const data = await res.json().catch(() => ({}));
+      if (res.status === 409 && data.code === "PLANILLA_EXISTE") {
+        setExiste({ nombre: data.nombre ?? draft.evento });
+        enviando.current = false;
+        setGenerating(false);
+        return;
+      }
       if (!res.ok) throw new Error(data.error ?? "Error al generar.");
       guardarRegistro(data.eventId, {
         name: data.registro.name,
@@ -355,6 +367,7 @@ export default function NuevaPlanillaPage() {
       router.push(`/planillas/${data.eventId}`);
     } catch (err) {
       toast.error("No se pudieron generar", (err as Error).message);
+      enviando.current = false;
       setGenerating(false);
     }
   }
@@ -817,6 +830,42 @@ export default function NuevaPlanillaPage() {
       </div>
       <div className="h-24 xl:hidden" aria-hidden />
 
+      <Modal
+        open={!!existe}
+        onClose={() => setExiste(null)}
+        title="Esta planilla ya existe"
+        footer={
+          <>
+            <Button onClick={() => setExiste(null)}>Cancelar</Button>
+            <Button
+              onClick={() => {
+                setExiste(null);
+                void submit(undefined, "otra");
+              }}
+            >
+              Crear otra aparte
+            </Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                setExiste(null);
+                void submit(undefined, "reemplazar");
+              }}
+            >
+              Reemplazar la anterior
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm leading-relaxed">
+          Ya hiciste la planilla de <span className="font-bold">{existe?.nombre}</span> el {draft?.fecha ? fechaLegible(draft.fecha) : "mismo día"}.
+        </p>
+        <p className="mt-2 text-[13px] leading-relaxed text-muted">
+          Si la estás corrigiendo, <span className="font-medium text-fg">reemplázala</span>: la anterior se borra con sus horas y queda solo esta, sin horas dobles en Mis horas. Crea otra aparte
+          solo si de verdad fueron dos funciones distintas con el mismo nombre.
+        </p>
+      </Modal>
+
       <Modal open={firmando} onClose={() => setFirmando(false)} title="Firmar este evento">
         {firmando && (
           <FirmaEditor
@@ -839,6 +888,12 @@ const PASOS = [
   { id: "paso-personal", label: "Personal" },
   { id: "paso-cierre", label: "Cierre" },
 ] as const;
+
+/** "2026-11-20" → "viernes 20 de noviembre". */
+function fechaLegible(iso: string) {
+  const [a, m, d] = iso.split("-").map(Number);
+  return new Intl.DateTimeFormat("es-CO", { weekday: "long", day: "numeric", month: "long" }).format(new Date(a, m - 1, d));
+}
 
 function hoyLargo() {
   const s = new Intl.DateTimeFormat("es-CO", { weekday: "long", day: "numeric", month: "long" }).format(new Date());

@@ -36,6 +36,17 @@ export async function POST(req: Request) {
     if (!profile?.nombre) throw new HttpError(409, "Completa tu nombre en Ajustes antes de generar planillas.", "SIN_PERFIL");
     const defaults = withDefaults(profile.defaults);
 
+    // ¿Ya hay una planilla de este mismo evento y fecha? (evita duplicados y horas dobles en Mis horas)
+    const mismaNorm = normalize(titleCase(input.evento));
+    const delDia = await db.collection("events").where("uid", "==", user.uid).where("fecha", "==", input.fecha).get();
+    const anterior = delDia.docs.find((d) => (d.data().nombreNorm ?? normalize(String(d.data().nombre ?? ""))) === mismaNorm);
+    if (anterior && input.siExiste === "preguntar") {
+      throw new HttpError(409, "Ya hiciste la planilla de este evento en esa fecha.", "PLANILLA_EXISTE", {
+        eventId: anterior.id,
+        nombre: String(anterior.data().nombre ?? input.evento),
+      });
+    }
+
     let firmaEvento: string | null = null;
     const firmaFile = form.get("firma");
     if (firmaFile instanceof File && firmaFile.size) {
@@ -158,6 +169,15 @@ export async function POST(req: Request) {
       });
     }
     await batch.commit();
+
+    // Reemplazo: la anterior se borra solo cuando la nueva ya quedó guardada (con su personal y sus horas).
+    if (anterior && input.siExiste === "reemplazar") {
+      const logs = await db.collection("workLogs").where("uid", "==", user.uid).where("eventId", "==", anterior.id).get();
+      const borrar = db.batch();
+      logs.docs.forEach((d) => borrar.delete(d.ref));
+      await borrar.commit();
+      await db.recursiveDelete(anterior.ref);
+    }
 
     return NextResponse.json({
       eventId: eventRef.id,

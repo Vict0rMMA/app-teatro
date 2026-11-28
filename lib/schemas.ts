@@ -55,6 +55,8 @@ export const generateSchema = z.object({
   objetosPerdidos: texto(500),
   personal: z.array(personaSchema).max(300),
   workLog: workLogInputSchema.nullable(),
+  /** Si ya hay una planilla del mismo evento y fecha: preguntar (409), reemplazarla u otra aparte. */
+  siExiste: z.enum(["preguntar", "reemplazar", "otra"]).default("preguntar"),
 });
 
 export type GenerateInput = z.infer<typeof generateSchema>;
