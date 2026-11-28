@@ -539,7 +539,7 @@ export default function NuevaPlanillaPage() {
                 {(id) => <Input id={id} type="time" value={draft.horaEvento} onChange={(e) => set("horaEvento", e.target.value)} />}
               </Field>
               <Field label="Aforo" hint="Opcional" error={errors.aforo}>
-                {(id) => <Input id={id} inputMode="numeric" value={draft.aforo} onChange={(e) => set("aforo", e.target.value.replace(/\D/g, ""))} placeholder="500" />}
+                {(id) => <Input id={id} inputMode="numeric" value={formatMiles(draft.aforo)} onChange={(e) => set("aforo", e.target.value.replace(/\D/g, ""))} placeholder="1.600" />}
               </Field>
             </div>
           </Paso>
@@ -667,7 +667,7 @@ export default function NuevaPlanillaPage() {
                             <tr key={key} className="border-b border-border/60">
                               <td className="py-1.5 pl-4 sm:pl-0">{label}</td>
                               <td className="py-1.5 pr-2">
-                                <Input inputMode="numeric" className="tabular h-8 sm:h-8" value={l.boletas} onChange={(e) => setL({ boletas: e.target.value.replace(/\D/g, "") })} aria-label={`Boletas ${label}`} />
+                                <Input inputMode="numeric" className="tabular h-8 sm:h-8" value={formatMiles(l.boletas)} onChange={(e) => setL({ boletas: e.target.value.replace(/\D/g, "") })} aria-label={`Boletas ${label}`} />
                               </td>
                               <td className="py-1.5 pr-2">
                                 <Input inputMode="numeric" className="tabular h-8 sm:h-8" value={l.valor} onChange={(e) => setL({ valor: formatMiles(e.target.value) })} placeholder="$" aria-label={`Valor ${label}`} />
