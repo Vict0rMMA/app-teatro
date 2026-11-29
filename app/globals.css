@@ -44,6 +44,16 @@
     -webkit-tap-highlight-color: transparent;
     text-size-adjust: 100%;
   }
+  /* La página nunca se mueve de lado en el celular: lo ancho (tablas) se desliza dentro de su caja. */
+  html,
+  body {
+    overflow-x: clip;
+  }
+  /* Elementos de grilla sin ancho mínimo intrínseco: un texto largo (p. ej. una opción de lista)
+     no ensancha la columna más allá de la pantalla. */
+  main .grid > * {
+    min-width: 0;
+  }
   body {
     @apply bg-bg font-sans text-[14px] leading-normal text-fg antialiased;
   }

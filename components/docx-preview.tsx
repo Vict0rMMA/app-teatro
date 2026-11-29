@@ -30,11 +30,35 @@ async function logosEnLinea(blob: Blob): Promise<Blob> {
 /** Renderiza un .docx en pantalla con docx-preview (cargado solo cuando se usa). */
 export function DocxPreview({ load }: { load: () => Promise<Blob> }) {
   const host = useRef<HTMLDivElement>(null);
+  const caja = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
+  const [escala, setEscala] = useState(1);
+  const [alto, setAlto] = useState<number | null>(null);
+
+  // Ajuste al ancho: se mide la hoja ya dibujada y se escala para que quepa completa (sin mover de lado).
+  useEffect(() => {
+    if (state !== "ready" || !host.current || !caja.current) return;
+    const h = host.current;
+    const c = caja.current;
+    const medir = () => {
+      // scrollWidth/scrollHeight son medidas de diseño: no cambian con el scale aplicado.
+      const natural = h.scrollWidth;
+      const disponible = c.clientWidth;
+      const k = natural > 0 ? Math.min(1, disponible / natural) : 1;
+      setEscala(k);
+      setAlto(Math.ceil(h.scrollHeight * k));
+    };
+    medir();
+    const ro = new ResizeObserver(medir);
+    ro.observe(c);
+    return () => ro.disconnect();
+  }, [state]);
 
   useEffect(() => {
     let cancelled = false;
     setState("loading");
+    setEscala(1);
+    setAlto(null);
     (async () => {
       try {
         const [{ renderAsync }, original] = await Promise.all([import("docx-preview"), load()]);
@@ -73,14 +97,18 @@ export function DocxPreview({ load }: { load: () => Promise<Blob> }) {
   }, [load]);
 
   return (
-    <div className="relative min-h-[300px] overflow-x-auto rounded-box bg-subtle">
+    <div ref={caja} className="relative min-h-[300px] overflow-hidden rounded-box bg-subtle" style={alto ? { height: alto } : undefined}>
       {state === "loading" && (
         <div className="absolute inset-0 grid place-items-center text-muted">
           <Spinner />
         </div>
       )}
       {state === "error" && <p className="p-6 text-center text-sm text-muted">No se pudo previsualizar. Descarga el archivo para verlo en Word.</p>}
-      <div ref={host} className="docx-preview-host origin-top-left" />
+      <div
+        ref={host}
+        className="docx-preview-host w-max origin-top-left"
+        style={escala < 1 ? { transform: `scale(${escala})` } : undefined}
+      />
     </div>
   );
 }

@@ -780,7 +780,7 @@ export default function NuevaPlanillaPage() {
                       )}
                     </Field>
                     {filaIdx >= 0 ? (
-                      <p className="tabular text-[13px] text-muted sm:col-span-2">
+                      <p className="tabular break-words text-[13px] text-muted sm:col-span-2">
                         {calc.filas[filaIdx]?.llegada ? `${hora12(calc.filas[filaIdx].llegada, true)} – ${hora12(calc.filas[filaIdx].salida, true)} · ` : ""}
                         {formatDuracion(calc.filas[filaIdx]?.horas)} · {formatCOP(calc.filas[filaIdx]?.valor)} (sale de tu fila)
                       </p>

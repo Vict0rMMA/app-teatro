@@ -90,7 +90,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSel
   return (
     <select
       ref={ref}
-      className={cx(field, "h-10 appearance-none bg-no-repeat pr-8 sm:h-9", className)}
+      className={cx(field, "h-10 min-w-0 max-w-full appearance-none truncate bg-no-repeat pr-8 sm:h-9", className)}
       style={{
         backgroundImage:
           "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23857c72' stroke-width='1.5'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E\")",
@@ -118,7 +118,7 @@ export function Field({
 }) {
   const id = useId();
   return (
-    <div className={cx("space-y-1.5", className)}>
+    <div className={cx("min-w-0 space-y-1.5", className)}>
       <label htmlFor={id} className="block text-[12px] font-bold uppercase tracking-[0.05em] text-fg/80">
         {label}
       </label>
