@@ -17,7 +17,7 @@ const CAMPOS = [
 
 export default function GeneralPage() {
   const toast = useToast();
-  const [v, setV] = useState<Record<string, string>>({ evento: "", fecha: "", horaCitacion: "", horaEvento: "", salida: "" });
+  const [v, setV] = useState<Record<string, string>>({ evento: "", coordinador: "", fecha: "", horaCitacion: "", horaEvento: "", salida: "" });
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -42,10 +42,15 @@ export default function GeneralPage() {
 
   return (
     <>
-      <PageHeader title="Coordinación general" description="Sube el registro en PDF: se escribe a mano solo lo que viene vacío. Nombres, cédulas y firmas no se tocan." />
+      <PageHeader title="Coordinación general" description="Sube el registro en PDF: se escribe a mano solo lo que viene vacío. Nombres, cédulas, celulares y firmas de las personas no se tocan." />
       <Card className="grid gap-5 p-4 sm:p-5">
         <p className="text-xs text-muted">Los datos de abajo solo se usan si el registro los trae vacíos. Horas, valores, P.P y DESEMP se calculan con las reglas de las otras planillas.</p>
-        <Field label="Nombre del evento">{(id) => <Input id={id} maxLength={160} value={v.evento} onChange={(e) => setV({ ...v, evento: e.target.value })} />}</Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Nombre del evento">{(id) => <Input id={id} maxLength={160} value={v.evento} onChange={(e) => setV({ ...v, evento: e.target.value })} />}</Field>
+          <Field label="Coordinador del evento" hint="Firma que se escribe a mano. La del coordinador general es tu nombre.">
+            {(id) => <Input id={id} maxLength={80} value={v.coordinador} onChange={(e) => setV({ ...v, coordinador: e.target.value })} />}
+          </Field>
+        </div>
         <div className="grid gap-4 sm:grid-cols-4">
           {CAMPOS.map((c) => (
             <Field key={c.k} label={c.label}>

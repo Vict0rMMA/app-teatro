@@ -1,5 +1,5 @@
 import { PDFDocument, StandardFonts, type PDFFont } from "pdf-lib";
-import { cleanSpaces, formatCOP, formatHoras, hora12, MESES, normalize } from "../format";
+import { cleanSpaces, formatCOP, formatHoras, hora12, normalize } from "../format";
 import { parseHeader, buildRow, type Column } from "./build";
 import { calcularRegistro, prepararPersonal, type Extras } from "./calculo";
 import { layoutPdf, type Item } from "./pdf";
@@ -8,6 +8,9 @@ import type { StaffRowRaw } from "./types";
 
 export interface RellenoOpts {
   evento?: string;
+  /** firma "a mano" del coordinador general y del coordinador del evento */
+  general?: string;
+  coordinador?: string;
   fecha?: string | null; // YYYY-MM-DD
   horaCitacion?: string | null;
   horaEvento?: string | null;
@@ -25,13 +28,15 @@ const CAMPOS_ENCABEZADO = [
   { key: "citacion", re: /HORA\s+(?:DE\s+)?CITACI[OÓ]N\s*:/i },
   { key: "horaEvento", re: /HORA\s+(?:DEL?\s+)?EVENTO\s*:/i },
   { key: "fin", re: /HORA\s+(?:DE\s+)?FINALIZACI[OÓ]N\s*:/i },
+  { key: "general", re: /FIRMA\s+COORDINADOR(?:A)?\s+GENERAL\s*:/i },
+  { key: "coordinador", re: /FIRMA\s+COORDINADOR(?:A)?\s+(?:DEL\s+)?EVENTO\s*:/i },
 ] as const;
 type CampoKey = (typeof CAMPOS_ENCABEZADO)[number]["key"];
 
-/** "2026-11-05" → "5 de noviembre 2026" */
+/** "2026-10-06" → "06/10/2026" (como se escribe en la planilla) */
 function fechaEscrita(iso: string): string {
-  const [y, m, d] = iso.split("-").map(Number);
-  return `${d} de ${MESES[m - 1].toLowerCase()} ${y}`;
+  const [y, m, d] = iso.split("-");
+  return `${d}/${m}/${y}`;
 }
 
 /** Campos del encabezado que están vacíos, con la posición donde escribir (después del rótulo). */
@@ -55,7 +60,7 @@ function camposVacios(items: Item[], helv: PDFFont) {
         }
       };
       const x = pos(m.fin) + 5;
-      const finMarca = marcas[i + 1] ? pos(marcas[i + 1].ini) : it.x + it.w + 160;
+      const finMarca = marcas[i + 1] ? pos(marcas[i + 1].ini) : it.x + it.w + (valor.trim() ? 0 : 160);
       out.push({ key: m.key, x, y: it.y, w: Math.max(22, finMarca - x - 4) });
     });
   }
@@ -91,14 +96,18 @@ export async function rellenarRegistroPdf(buffer: Buffer, o: RellenoOpts): Promi
     citacion: hora12(o.horaCitacion, true),
     horaEvento: hora12(o.horaEvento, true),
     fin: hora12(o.horaFin ?? salida, true),
+    general: cleanSpaces(o.general ?? ""),
+    coordinador: cleanSpaces(o.coordinador ?? ""),
   };
   const helv = await doc.embedFont(StandardFonts.HelveticaBold);
   const penHeader = nuevaPluma(esc, 11);
+  const penFirma = nuevaPluma(esc, 15);
   for (const c of camposVacios(layout.pages[layout.p0].filter((it) => it.y > layout.headY + 22), helv)) {
     // Poco espacio entre rótulos: la hora va compacta ("6:30pm").
-    const v = c.w < 45 && c.key !== "evento" && c.key !== "fecha" ? valores[c.key].replace(/\s/g, "") : valores[c.key];
+    const v = c.w < 45 && (c.key === "citacion" || c.key === "horaEvento" || c.key === "fin") ? valores[c.key].replace(/\s/g, "") : valores[c.key];
     if (!v) continue;
-    escribir(esc, paginas[layout.p0], v, c.x, c.y, c.w, penHeader);
+    const firma = c.key === "general" || c.key === "coordinador";
+    escribir(esc, paginas[layout.p0], v, c.x, c.y + (firma ? 1 : 2), c.w, firma ? penFirma : penHeader, firma ? "center" : "left");
     rellenadas++;
   }
 

@@ -14,8 +14,8 @@ const fecha = (v: FormDataEntryValue | null) => (/^\d{4}-\d{2}-\d{2}$/.test(Stri
 
 /**
  * Coordinación general: recibe el registro en PDF y lo devuelve con lo que venía vacío escrito a mano
- * (fecha, horas, valores, P.P, DESEMP, totales). No toca nombres, cédulas, teléfonos ni firmas.
- * Todo en memoria: nada se guarda. Multipart: file, evento, fecha, horaCitacion, horaEvento, horaFin, salida, semilla.
+ * (encabezado, firmas de coordinadores, llegada, salida, horas, valores, totales). No toca nombres, cédulas, teléfonos ni firmas.
+ * Todo en memoria: nada se guarda. Multipart: file, evento, general (por defecto tu nombre), coordinador, fecha, horaCitacion, horaEvento, horaFin, salida, semilla.
  */
 export async function POST(req: Request) {
   try {
@@ -28,10 +28,13 @@ export async function POST(req: Request) {
     if (file.size > MAX_UPLOAD_BYTES) throw new HttpError(413, "El archivo supera el máximo de 10 MB.", "MUY_GRANDE");
     if (!/\.pdf$/i.test(file.name)) throw new HttpError(415, "Sube el registro en PDF.", "TIPO_NO_PERMITIDO");
 
-    const d = withDefaults((await adminDb().collection("users").doc(user.uid).get()).data()?.defaults);
+    const perfil = (await adminDb().collection("users").doc(user.uid).get()).data();
+    const d = withDefaults(perfil?.defaults);
     try {
       const r = await rellenarRegistroPdf(Buffer.from(await file.arrayBuffer()), {
         evento: String(form?.get("evento") ?? "").trim().slice(0, 160),
+        general: String(form?.get("general") ?? "").trim().slice(0, 80) || String(perfil?.nombre ?? ""),
+        coordinador: String(form?.get("coordinador") ?? "").trim().slice(0, 80),
         fecha: fecha(form?.get("fecha") ?? null),
         horaCitacion: hora(form?.get("horaCitacion") ?? null),
         horaEvento: hora(form?.get("horaEvento") ?? null),
