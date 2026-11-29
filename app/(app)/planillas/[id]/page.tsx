@@ -455,9 +455,14 @@ export default function PlanillaPage() {
             </section>
           )}
 
-          <button onClick={() => setConfirmDelete(true)} className="inline-flex items-center gap-1.5 text-[13px] text-faint hover:text-danger">
-            <IconTrash width={14} height={14} /> Eliminar planilla
-          </button>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            <Link href={`/?editar=${id}`} className="inline-flex items-center gap-1.5 text-[13px] font-medium text-muted hover:text-fg">
+              <IconPencil width={14} height={14} /> Editar planilla
+            </Link>
+            <button onClick={() => setConfirmDelete(true)} className="inline-flex items-center gap-1.5 text-[13px] text-faint hover:text-danger">
+              <IconTrash width={14} height={14} /> Eliminar planilla
+            </button>
+          </div>
         </aside>
       </div>
 

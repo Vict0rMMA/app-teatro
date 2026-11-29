@@ -57,6 +57,8 @@ export const generateSchema = z.object({
   workLog: workLogInputSchema.nullable(),
   /** Si ya hay una planilla del mismo evento y fecha: preguntar (409), reemplazarla u otra aparte. */
   siExiste: z.enum(["preguntar", "reemplazar", "otra"]).default("preguntar"),
+  /** Editar: id de la planilla que esta reemplaza (se borra con sus horas después de guardar). */
+  reemplazaId: z.string().regex(/^[A-Za-z0-9]{1,64}$/).nullable().optional(),
 });
 
 export type GenerateInput = z.infer<typeof generateSchema>;

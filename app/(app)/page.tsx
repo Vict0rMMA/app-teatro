@@ -13,8 +13,9 @@ import { horasDe, nuevaPersona, RegistroTable, type PersonaDraft } from "@/compo
 import { useToast } from "@/components/toast";
 import { Badge, Button, Card, Field, Input, Modal, Notice, PageHeader, Select, Textarea, cx } from "@/components/ui";
 import { apiFetch } from "@/lib/firebase/client";
-import { diffHoras, fechaWhatsapp, findBestNameMatch, formatCOP, formatMiles, hora12, isIsoDate, parseDuracion, formatDuracion } from "@/lib/format";
-import { calcularRegistro, fromMin, HORAS_BASE, mensajeSupuestas, prepararPersonal, salidaSugerida, toMin } from "@/lib/registro/calculo";
+import { getPlanillaParaEditar } from "@/lib/data";
+import { diffHoras, duracionCampo, fechaWhatsapp, findBestNameMatch, formatCOP, formatMiles, hora12, isIsoDate, parseDuracion, formatDuracion } from "@/lib/format";
+import { calcularRegistro, fromMin, HORAS_BASE, horasBase, mensajeSupuestas, prepararPersonal, salidaSugerida, toMin } from "@/lib/registro/calculo";
 import type { Registro, StaffRow } from "@/lib/registro/types";
 import { guardarRegistro, base64ToBlob } from "@/lib/registro-memoria";
 import { borrarBorrador, guardarBorrador, leerBorrador } from "@/lib/borrador";
@@ -88,6 +89,8 @@ export default function NuevaPlanillaPage() {
   const [generating, setGenerating] = useState(false);
   // Bloqueo inmediato (el estado tarda un render): un doble toque o Enter + clic no envía dos veces.
   const enviando = useRef(false);
+  // Editando una planilla del historial: al generar, la reemplaza (con sus horas).
+  const [editando, setEditando] = useState<{ id: string; nombre: string } | null>(null);
   // Ya existe una planilla del mismo evento y fecha: se pregunta qué hacer.
   const [existe, setExiste] = useState<{ nombre: string } | null>(null);
   const formTop = useRef<HTMLDivElement>(null);
@@ -97,7 +100,7 @@ export default function NuevaPlanillaPage() {
   const [restaurado, setRestaurado] = useState(false);
   useEffect(() => {
     let vivo = true;
-    leerBorrador<{ draft: Draft; mine: MyHours; manualReason: string | null; firmaEvento: Blob | null; showLocs: boolean }>(claveBorrador).then((b) => {
+    leerBorrador<{ draft: Draft; mine: MyHours; manualReason: string | null; firmaEvento: Blob | null; showLocs: boolean; editando?: { id: string; nombre: string } | null }>(claveBorrador).then((b) => {
       if (!vivo) return;
       if (b?.draft) {
         // Borradores de versiones anteriores no traen los campos nuevos: se completan vacíos.
@@ -106,6 +109,7 @@ export default function NuevaPlanillaPage() {
         setManualReason(b.manualReason);
         setFirmaEvento(b.firmaEvento);
         setShowLocs(b.showLocs);
+        setEditando(b.editando ?? null);
         toast.info("Seguimos donde ibas", "Recuperamos la planilla que estabas llenando.");
       }
       setRestaurado(true);
@@ -120,11 +124,82 @@ export default function NuevaPlanillaPage() {
     const t = window.setTimeout(() => {
       // El borrador nunca guarda cédulas ni celulares.
       const sinDatos = draft && { ...draft, personas: draft.personas.map((p) => ({ ...p, cedula: "", telefono: "" })) };
-      if (sinDatos && mine) void guardarBorrador(claveBorrador, { draft: sinDatos, mine, manualReason, firmaEvento, showLocs });
+      if (sinDatos && mine) void guardarBorrador(claveBorrador, { draft: sinDatos, mine, manualReason, firmaEvento, showLocs, editando });
       else void borrarBorrador(claveBorrador);
     }, 400);
     return () => window.clearTimeout(t);
-  }, [restaurado, claveBorrador, draft, mine, manualReason, firmaEvento, showLocs]);
+  }, [restaurado, claveBorrador, draft, mine, manualReason, firmaEvento, showLocs, editando]);
+
+  // Editar desde el Historial (/?editar=<id>): se abre la planilla con todos sus datos.
+  useEffect(() => {
+    if (!restaurado) return;
+    const id = new URLSearchParams(window.location.search).get("editar");
+    if (!id) return;
+    window.history.replaceState(null, "", "/");
+    void abrirParaEditar(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [restaurado]);
+
+  async function abrirParaEditar(id: string) {
+    const p = await getPlanillaParaEditar(id, user.uid).catch(() => null);
+    if (!p) return toast.error("No se pudo abrir la planilla", "Puede que ya no exista. Revisa el Historial.");
+    const ev = p.evento;
+    const personas: PersonaDraft[] = p.staff.map((s) => ({
+      ...nuevaPersona(),
+      nombre: s.nombre,
+      cargo: s.cargo,
+      horas: s.horas != null ? duracionCampo(s.horas) : "",
+      auto: false,
+      pp: s.pp || "5",
+      desempeno: s.desempeno || "5",
+      observacion: s.observacion ?? "",
+      ubi: s.ubi ?? "",
+      // Solo quien salió a otra hora conserva su salida propia.
+      salida: s.salida && s.salida !== ev.salida ? s.salida : "",
+    }));
+    const loc = (k: LocKey) => {
+      const l = ev.localidades?.[k];
+      return l ? { boletas: l.boletas != null ? String(l.boletas) : "", valor: l.valor != null ? formatMiles(l.valor) : "", observacion: l.observacion ?? "" } : emptyLoc();
+    };
+    const base = horasBase(p.staff.map((s) => ({ cargo: s.cargo, llegada: s.llegada, salida: s.salida, horas: s.horas, pp: s.pp, desempeno: s.desempeno })));
+    start(
+      {
+        evento: ev.evento,
+        fecha: ev.fecha,
+        horaEvento: ev.horaEvento,
+        salida: ev.salida,
+        salidaEditada: true,
+        base: String(base),
+        aforo: ev.aforo != null ? String(ev.aforo) : "",
+        notaLlaves: ev.notaLlaves ?? "",
+        reclamos: ev.evaluacion?.reclamos ?? "",
+        aspectosMejorar: ev.evaluacion?.aspectosMejorar ?? "",
+        aspectosPermanecer: ev.evaluacion?.aspectosPermanecer ?? "",
+        sugerencias: ev.evaluacion?.sugerencias ?? "",
+        notas: ev.evaluacion?.notas ?? [],
+        localidades: { lc: loc("lc"), ll: loc("ll"), bc: loc("bc"), bl: loc("bl") },
+        observaciones: ev.observaciones ?? "",
+        objetosPerdidos: ev.objetosPerdidos ?? "",
+      },
+      personas,
+      ev.horaCitacion,
+      ev.salida,
+    );
+    // Mis horas: igual que antes (si tenía horas guardadas, se vuelven a guardar en el mismo lugar).
+    const idx = findBestNameMatch(profile.nombre, personas);
+    setMine({
+      guardar: !!p.workLog,
+      fila: idx >= 0 ? personas[idx].key : "",
+      placeId: p.workLog?.placeId || teatroId,
+      llegada: "",
+      salida: "",
+      horas: "",
+      valor: "",
+    });
+    setShowLocs(Object.values(ev.localidades ?? {}).length > 0);
+    setFirmaEvento(ev.firmaEvento ? base64ToBlob(ev.firmaEvento, "image/png") : null);
+    setEditando({ id, nombre: ev.nombre });
+  }
   // Paso visible en pantalla, para el stepper.
   const [paso, setPaso] = useState<string>("paso-archivo");
   const hayDraft = !!draft;
@@ -240,6 +315,7 @@ export default function NuevaPlanillaPage() {
   }
 
   function reset() {
+    setEditando(null);
     setDraft(null);
     setMine(null);
     setManualReason(null);
@@ -338,6 +414,7 @@ export default function NuevaPlanillaPage() {
             }
         : null,
       siExiste,
+      reemplazaId: editando?.id ?? null,
     };
 
     const body = new FormData();
@@ -364,7 +441,11 @@ export default function NuevaPlanillaPage() {
         sinFirma: !!data.sinFirma,
       });
       await borrarBorrador(claveBorrador);
-      toast.success("Planillas generadas", mine.guardar ? "Tus horas quedaron guardadas en Mis horas." : undefined);
+      toast.success(
+        editando ? "Planilla actualizada" : "Planillas generadas",
+        editando ? "Se reemplazó la anterior." : mine.guardar ? "Tus horas quedaron guardadas en Mis horas." : undefined,
+      );
+      setEditando(null);
       router.push(`/planillas/${data.eventId}`);
     } catch (err) {
       toast.error("No se pudieron generar", (err as Error).message);
@@ -457,8 +538,24 @@ export default function NuevaPlanillaPage() {
         </aside>
       )}
       <div ref={formTop} className="scroll-mt-28" />
+      {editando && (
+        <div className="mb-6 flex flex-col gap-3 rounded-box border border-brand/30 bg-brand-soft/40 px-4 py-3 text-[13px] sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="font-bold">
+              Editando «{editando.nombre}»
+            </p>
+            <p className="mt-0.5 text-muted">
+              Al generar, se reemplaza la planilla anterior y sus horas. El REGISTRO sale sin cédulas ni teléfonos; si los necesitas, vuelve a subir el archivo
+              del registro.
+            </p>
+          </div>
+          <Button type="button" size="sm" onClick={reset} className="shrink-0">
+            Cancelar edición
+          </Button>
+        </div>
+      )}
       <PageHeader
-        eyebrow="Nueva planilla"
+        eyebrow={editando ? "Editar planilla" : "Nueva planilla"}
         title={draft.evento.trim() || "Evento sin nombre"}
         description={draft.fecha ? `${fechaWhatsapp(draft.fecha)} de ${draft.fecha.slice(0, 4)}` : "Completa los datos y genera las cuatro planillas."}
         action={

@@ -4,6 +4,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocFromServer,
   getDocs,
   limit,
@@ -244,6 +245,20 @@ export function watchEvent(id: string, cb: (e: EventDoc | null) => void, onError
  * Personal de un evento. Las reglas solo permiten listar documentos propios, así que la
  * consulta debe filtrar por uid; el orden se aplica aquí para no necesitar otro índice.
  */
+/** Todo lo necesario para volver a abrir una planilla en el formulario (editar). */
+export async function getPlanillaParaEditar(eventId: string, uid: string) {
+  const ev = await getDoc(doc(db(), "events", eventId));
+  if (!ev.exists() || ev.data().uid !== uid) return null;
+  const [staff, horas] = await Promise.all([
+    getStaff(eventId, uid),
+    // Si no tiene Mis horas habilitado, las reglas niegan la lectura: simplemente no hay horas.
+    getDocs(query(collection(db(), "workLogs"), where("uid", "==", uid), where("eventId", "==", eventId), limit(1))).catch(() => null),
+  ]);
+  const evento = { id: ev.id, ...(ev.data() as Omit<EventDoc, "id">) } as EventDoc & { localidades?: GenerateInput["localidades"] };
+  const wl = horas && !horas.empty ? (horas.docs[0].data() as { placeId?: string }) : null;
+  return { evento, staff, workLog: wl ? { placeId: wl.placeId ?? "" } : null };
+}
+
 export async function getStaff(eventId: string, uid: string): Promise<StaffDoc[]> {
   const s = await getDocs(query(collection(db(), "events", eventId, "staff"), where("uid", "==", uid)));
   return s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<StaffDoc, "id">) })).sort((a, b) => a.orden - b.orden);

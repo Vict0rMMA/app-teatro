@@ -39,7 +39,14 @@ export async function POST(req: Request) {
     // ¿Ya hay una planilla de este mismo evento y fecha? (evita duplicados y horas dobles en Mis horas)
     const mismaNorm = normalize(titleCase(input.evento));
     const delDia = await db.collection("events").where("uid", "==", user.uid).where("fecha", "==", input.fecha).get();
-    const anterior = delDia.docs.find((d) => (d.data().nombreNorm ?? normalize(String(d.data().nombre ?? ""))) === mismaNorm);
+    const anterior = delDia.docs.find(
+      (d) => d.id !== input.reemplazaId && (d.data().nombreNorm ?? normalize(String(d.data().nombre ?? ""))) === mismaNorm,
+    );
+    // Editar: la planilla que se reemplaza debe ser de esta cuenta.
+    const editada = input.reemplazaId ? await db.collection("events").doc(input.reemplazaId).get() : null;
+    if (editada && (!editada.exists || editada.data()?.uid !== user.uid)) {
+      throw new HttpError(404, "La planilla que estás editando ya no existe.", "EDITAR_NO_EXISTE");
+    }
     if (anterior && input.siExiste === "preguntar") {
       throw new HttpError(409, "Ya hiciste la planilla de este evento en esa fecha.", "PLANILLA_EXISTE", {
         eventId: anterior.id,
@@ -171,12 +178,15 @@ export async function POST(req: Request) {
     await batch.commit();
 
     // Reemplazo: la anterior se borra solo cuando la nueva ya quedó guardada (con su personal y sus horas).
-    if (anterior && input.siExiste === "reemplazar") {
-      const logs = await db.collection("workLogs").where("uid", "==", user.uid).where("eventId", "==", anterior.id).get();
+    const reemplazadas = [anterior && input.siExiste === "reemplazar" ? anterior.ref : null, editada?.exists ? editada.ref : null].filter(
+      (r): r is NonNullable<typeof r> => !!r,
+    );
+    for (const ref of reemplazadas) {
+      const logs = await db.collection("workLogs").where("uid", "==", user.uid).where("eventId", "==", ref.id).get();
       const borrar = db.batch();
       logs.docs.forEach((d) => borrar.delete(d.ref));
       await borrar.commit();
-      await db.recursiveDelete(anterior.ref);
+      await db.recursiveDelete(ref);
     }
 
     return NextResponse.json({

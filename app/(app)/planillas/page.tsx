@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useSession } from "@/components/auth-provider";
-import { IconChevron, IconPlus, IconSearch, IconTrash } from "@/components/icons";
+import { IconChevron, IconPencil, IconPlus, IconSearch, IconTrash } from "@/components/icons";
 import { useToast } from "@/components/toast";
 import { Button, EmptyState, Input, Modal, PageHeader, Select, Skeleton, Stat, StatRow } from "@/components/ui";
 import { apiJson } from "@/lib/firebase/client";
@@ -121,11 +121,19 @@ export default function HistorialPage() {
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-[15px] font-medium">{e.nombre}</p>
                         <p className="tabular text-xs text-muted">
-                          {e.staffCount} personas · {formatDuracion(e.totalHoras)} · aforo {e.aforo ?? "—"}
+                          {e.staffCount} personas · {formatDuracion(e.totalHoras)} · aforo {e.aforo != null ? e.aforo.toLocaleString("es-CO") : "—"}
                         </p>
                       </div>
                       <div className="tabular hidden w-28 text-right text-[13px] sm:block">{formatCOP(e.totalPagado)}</div>
                       <IconChevron className="text-faint" />
+                    </Link>
+                    <Link
+                      href={`/?editar=${e.id}`}
+                      className="grid h-9 w-9 shrink-0 place-items-center rounded-ctl text-faint transition-colors duration-100 hover:bg-subtle hover:text-fg sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
+                      aria-label={`Editar la planilla ${e.nombre}`}
+                      title="Editar planilla"
+                    >
+                      <IconPencil width={15} height={15} />
                     </Link>
                     <button
                       onClick={() => setABorrar(e)}
