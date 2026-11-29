@@ -71,8 +71,6 @@ export interface Defaults {
   reclamos: string;
   sugerencias: string;
   valorHora: number;
-  /** nombre que sale como "Firma coordinador general" en la planilla a mano */
-  coordinadorGeneral: string;
   /** horas extra sobre la base: AC = base + extraAC, C = base + extraC */
   extraAC: number;
   extraC: number;
@@ -91,7 +89,6 @@ export const DEFAULTS: Defaults = {
   reclamos: "El público asistente no presentó ninguna queja ni sugerencias.",
   sugerencias: "No hay sugerencias por parte de los coordinadores.",
   valorHora: 10_000,
-  coordinadorGeneral: "",
   extraAC: 1,
   extraC: 2,
   ubicaciones: { S: "Seguidores" },

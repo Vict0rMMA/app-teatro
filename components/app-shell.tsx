@@ -7,7 +7,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { rutaInicial, type Seccion } from "@/lib/permisos";
 import { useSession } from "./auth-provider";
 import { usePermisos } from "./permisos";
-import { IconClock, IconHistory, IconLogout, IconPlus, IconReceipt, IconSettings, IconUsers } from "./icons";
+import { IconClock, IconHistory, IconLogout, IconPencil, IconPlus, IconReceipt, IconSettings, IconUsers } from "./icons";
 import { ReportarProblema } from "./reportar";
 import { ThemeToggle } from "./theme";
 import { cx } from "./ui";
@@ -16,6 +16,7 @@ const NAV: Array<{ href: string; label: string; icon: typeof IconClock; seccion?
   { href: "/planillas", label: "Historial", icon: IconHistory, seccion: "planillas" },
   { href: "/horas", label: "Mis horas", icon: IconClock, seccion: "horas" },
   { href: "/cuenta-cobro", label: "Cuenta de cobro", icon: IconReceipt, seccion: "cobro" },
+  { href: "/general", label: "Coordinación general", icon: IconPencil, seccion: "general" },
   { href: "/ajustes", label: "Ajustes", icon: IconSettings, seccion: "ajustes" },
   { href: "/admin", label: "Administración", icon: IconUsers, admin: true },
 ];
@@ -88,6 +89,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     { href: "/horas", label: "Horas", icon: IconClock, seccion: "horas" },
     "nueva",
     { href: "/cuenta-cobro", label: "Cobro", icon: IconReceipt, seccion: "cobro" },
+    { href: "/general", label: "General", icon: IconPencil, seccion: "general" },
     { href: "/ajustes", label: "Ajustes", icon: IconSettings, seccion: "ajustes" },
   ];
   const pestanas = todas.filter((t) => puede(t === "nueva" ? "planillas" : t.seccion));

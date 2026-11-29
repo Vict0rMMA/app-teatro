@@ -187,6 +187,7 @@ function garabato(ctx: Ctx, page: PDFPage, x: number, y: number, w: number, h: n
 }
 
 function fechaDMA(iso: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
   const [y, m, d] = iso.split("-");
   return `${d}/${m}/${y}`;
 }

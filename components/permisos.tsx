@@ -4,7 +4,7 @@ import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { watchPermisos } from "@/lib/data";
-import { esAdminEmail, rutaInicial, sanearSecciones, seccionDeRuta, TODAS, type Seccion } from "@/lib/permisos";
+import { esAdminEmail, rutaInicial, sanearSecciones, seccionDeRuta, SOLO_EXPLICITAS, TODAS, type Seccion } from "@/lib/permisos";
 import { useSession } from "./auth-provider";
 
 type Permisos = { secciones: Seccion[]; esAdmin: boolean; puede: (s: Seccion) => boolean };
@@ -45,7 +45,7 @@ export function GuardaPermisos({ children }: { children: ReactNode }) {
   }, [user.uid, esAdmin, clave]);
 
   // Sin permisos guardados = acceso completo (por defecto). El administrador quita secciones después.
-  const efectivas = esAdmin || secciones === null ? TODAS : secciones;
+  const efectivas = esAdmin ? TODAS : secciones === null ? TODAS.filter((s) => !SOLO_EXPLICITAS.includes(s)) : secciones;
   const seccion = seccionDeRuta(pathname);
   const permitido = !!efectivas && (seccion === null ? pathname !== "/admin" || esAdmin : efectivas.includes(seccion));
 

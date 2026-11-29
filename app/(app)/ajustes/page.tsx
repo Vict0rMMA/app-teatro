@@ -126,9 +126,6 @@ function DefaultsCard() {
             />
           )}
         </Field>
-        <Field label="Coordinador general" hint="Firma que aparece en la planilla a mano.">
-          {(id) => <Input id={id} maxLength={80} className="sm:w-72" value={d.coordinadorGeneral} placeholder="Sara Ríos" onChange={(e) => set("coordinadorGeneral", e.target.value)} />}
-        </Field>
         <div className="grid grid-cols-2 gap-4 sm:w-96">
           <Field label="Apoyo (AC)" hint="horas sobre la base">
             {(id) => (

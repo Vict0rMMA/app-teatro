@@ -5,14 +5,21 @@
  * puede usar todo; el administrador quita secciones después). La administradora siempre tiene todo.
  */
 
-export type Seccion = "planillas" | "horas" | "cobro" | "ajustes";
+export type Seccion = "planillas" | "horas" | "cobro" | "ajustes" | "general";
 
 export const SECCIONES: Array<{ id: Seccion; label: string; rutas: string[] }> = [
   { id: "planillas", label: "Planillas e historial", rutas: ["/", "/planillas"] },
   { id: "horas", label: "Mis horas", rutas: ["/horas"] },
   { id: "cobro", label: "Cuenta de cobro", rutas: ["/cuenta-cobro"] },
   { id: "ajustes", label: "Ajustes", rutas: ["/ajustes"] },
+  { id: "general", label: "Coordinación general", rutas: ["/general"] },
 ];
+
+/** Secciones que nadie tiene por defecto: solo con permiso explícito (o la administradora). */
+export const SOLO_EXPLICITAS: Seccion[] = ["general"];
+
+/** Coordinadoras generales: firman la planilla a mano. */
+export const COORDINADORAS_GENERALES = ["Laura Petro", "Sara Ríos", "Valeria Areiza", "Valentina Maya"] as const;
 
 export const TODAS: Seccion[] = SECCIONES.map((s) => s.id);
 
