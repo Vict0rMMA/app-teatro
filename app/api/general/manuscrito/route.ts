@@ -1,5 +1,7 @@
 import { handleError, HttpError, rateLimit, requireSeccion, requireUser } from "@/lib/api";
-import { moda } from "@/lib/registro/calculo";
+import { adminDb } from "@/lib/firebase/admin";
+import { calcularRegistro, prepararPersonal } from "@/lib/registro/calculo";
+import { withDefaults } from "@/lib/schemas";
 import { MAX_UPLOAD_BYTES, parseRegistro, RegistroError } from "@/lib/registro";
 import { renderRegistroManuscrito } from "@/lib/registro/manuscrito";
 import { COORDINADORAS_GENERALES } from "@/lib/permisos";
@@ -23,6 +25,7 @@ export async function POST(req: Request) {
     const file = form?.get("file");
     const general = String(form?.get("general") ?? "");
     const coordinador = String(form?.get("coordinador") ?? "").trim().slice(0, 80);
+    const salidaForm = /^\d{2}:\d{2}$/.test(String(form?.get("salida") ?? "")) ? String(form?.get("salida")) : null;
     const semilla = String(form?.get("semilla") ?? "").slice(0, 40) || undefined;
     if (!(file instanceof File)) throw new HttpError(400, "No se recibió ningún archivo.", "SIN_ARCHIVO");
     if (file.size > MAX_UPLOAD_BYTES) throw new HttpError(413, "El archivo supera el máximo de 10 MB.", "MUY_GRANDE");
@@ -30,17 +33,22 @@ export async function POST(req: Request) {
 
     try {
       const r = await parseRegistro(file.name, Buffer.from(await file.arrayBuffer()));
-      const personas = r.staff.map((s) => ({ ...s, cargo: s.cargo as string }));
+      // Horas, llegada, salida y valor: las del archivo; lo que falte se completa con las reglas de las otras planillas.
+      const d = withDefaults((await adminDb().collection("users").doc(user.uid).get()).data()?.defaults);
+      const prep = prepararPersonal(r.staff, r.horaCitacion, { ac: d.extraAC, c: d.extraC });
+      const salida = salidaForm ?? prep.salida;
+      const calc = calcularRegistro(prep.rows, { salida, horaCitacion: r.horaCitacion, valorHora: d.valorHora });
+      const personas = prep.rows.map((p, i) => ({ ...p, ...calc.filas[i], cargo: p.cargo as string }));
       const pdf = await renderRegistroManuscrito({
         evento: r.evento,
         fecha: r.fecha ?? r.fechaTexto,
         horaCitacion: r.horaCitacion ?? "",
         horaEvento: r.horaEvento ?? "",
-        salida: moda(personas.map((p) => p.salida).filter((x): x is string => !!x)) ?? "",
+        salida: salida ?? "",
         coordinadorGeneral: general,
         coordinadorEvento: coordinador,
         personas,
-        totals: { horas: personas.reduce((a, p) => a + (p.horas ?? 0), 0), valor: personas.reduce((a, p) => a + (p.valor ?? 0), 0) },
+        totals: { horas: calc.totalHoras, valor: calc.totalValor },
         semilla,
       });
       const name = `REGISTRO_${eventoArchivo(r.evento) || "EVENTO"}_A_MANO.pdf`;

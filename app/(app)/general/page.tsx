@@ -21,6 +21,7 @@ export default function GeneralPage() {
     }
   });
   const [coordinador, setCoordinador] = useState("");
+  const [salida, setSalida] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -41,6 +42,7 @@ export default function GeneralPage() {
       body.append("file", f);
       body.append("general", general);
       body.append("coordinador", coordinador);
+      body.append("salida", salida);
       body.append("semilla", Math.random().toString(36).slice(2, 10));
       const res = await apiFetch("/api/general/manuscrito", { method: "POST", body });
       if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? "No se pudo generar.");
@@ -76,6 +78,9 @@ export default function GeneralPage() {
         </Field>
         <Field label="Coordinador del evento" hint="Opcional: sale firmado a mano en su casilla.">
           {(id) => <Input id={id} maxLength={80} className="sm:w-72" value={coordinador} onChange={(e) => setCoordinador(e.target.value)} />}
+        </Field>
+        <Field label="Hora de salida" hint="Opcional: si el registro no la trae. Las horas faltantes se calculan como en las otras planillas.">
+          {(id) => <Input id={id} type="time" className="sm:w-40" value={salida} onChange={(e) => setSalida(e.target.value)} />}
         </Field>
         {file ? (
           <div className="flex flex-wrap items-center gap-3 rounded-box border border-border p-3">
