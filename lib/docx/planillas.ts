@@ -96,8 +96,73 @@ export function fitInBox(img: { width: number; height: number }, box: { width: n
   return [Math.max(1, Math.round(img.width * scale)), Math.max(1, Math.round(img.height * scale))];
 }
 
+// ---------------------------------------------------------------------------
+// Firma centrada sobre su rótulo
+//
+// En las plantillas la firma iba pegada a un texto o detrás de espacios, así que su lugar dependía
+// del ancho de la letra del programa que abría el archivo (Word, Google Docs, el celular...) y salía
+// corrida. Aquí se ubica con una tabulación centrada en una posición fija (twips desde el margen),
+// la misma del rótulo que firma.
+
+const ARIAL = '<w:rPr><w:rFonts w:ascii="Arial" w:eastAsia="Arial" w:hAnsi="Arial" w:cs="Arial"/></w:rPr>';
+/** Párrafo con una tabulación centrada en `pos` y, centrado en ella, el contenido dado. */
+const centradoEn = (pos: number, runs: string, extraPPr = "") =>
+  `<w:p><w:pPr><w:tabs><w:tab w:val="center" w:pos="${pos}"/></w:tabs>${extraPPr}</w:pPr><w:r>${ARIAL}<w:tab/></w:r>${runs}</w:p>`;
+const FIRMA_RUN = `<w:r>${ARIAL}<w:t>{{%firma}}</w:t></w:r>`;
+
+/** Límites del párrafo <w:p> que contiene `marca`. */
+function parrafoCon(xml: string, marca: string): [number, number] | null {
+  const i = xml.indexOf(marca);
+  if (i < 0) return null;
+  const a = Math.max(xml.lastIndexOf("<w:p ", i), xml.lastIndexOf("<w:p>", i));
+  const b = xml.indexOf("</w:p>", i);
+  return a < 0 || b < 0 ? null : [a, b + 6];
+}
+
+/** Run (<w:r>…</w:r>) que contiene `marca` dentro de `parrafo`. */
+function quitarRun(parrafo: string, marca: string): string {
+  const i = parrafo.indexOf(marca);
+  const a = Math.max(parrafo.lastIndexOf("<w:r>", i), parrafo.lastIndexOf("<w:r ", i));
+  const b = parrafo.indexOf("</w:r>", i);
+  return a < 0 || b < 0 ? parrafo : parrafo.slice(0, a) + parrafo.slice(b + 6);
+}
+
+export function ubicarFirma(name: TemplateName, xml: string): string {
+  const marca = "{{%firma}}";
+  const p = parrafoCon(xml, marca);
+  if (!p) return xml;
+  const parrafo = xml.slice(p[0], p[1]);
+  if (name === "COLILLAS") {
+    // La firma sale del renglón "Firma personas que realizaron el conteo:" y va en su propio renglón,
+    // centrada sobre COORDINADOR (6 tabulaciones + 7 espacios + la palabra, Arial 12 ≈ 5724 twips).
+    const sinFirma = quitarRun(parrafo, marca).replace(/<w:r>(?:(?!<\/w:r>)[\s\S])*?<w:t xml:space="preserve">\s+<\/w:t><\/w:r>(?=<\/w:p>)/, "");
+    return xml.slice(0, p[0]) + sinFirma + centradoEn(5724, FIRMA_RUN, '<w:spacing w:before="60" w:after="0"/>') + xml.slice(p[1]);
+  }
+  if (name === "EVALUACION") {
+    // Firma y rótulo "FIRMA COORDINADOR" centrados en la misma tabulación de la plantilla (8587),
+    // sin la rayita suelta de los espacios subrayados ni los 107 espacios del rótulo.
+    let out = xml.slice(0, p[0]) + centradoEn(8587, FIRMA_RUN, '<w:spacing w:after="0"/>') + xml.slice(p[1]);
+    const r = parrafoCon(out, "FIRMA COORDINADOR");
+    if (r) {
+      const rotulo = `<w:r><w:rPr><w:rFonts w:ascii="Arial" w:eastAsia="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:b/></w:rPr><w:t>FIRMA COORDINADOR</w:t></w:r>`;
+      out = out.slice(0, r[0]) + centradoEn(8587, rotulo) + out.slice(r[1]);
+    }
+    return out;
+  }
+  // LLAVES: la firma va dentro de la celda "ENTREGA"; centrada como los "Firma" de las demás celdas.
+  const centrado = parrafo.includes("<w:pPr>")
+    ? parrafo.replace("<w:pPr>", '<w:pPr><w:jc w:val="center"/>')
+    : parrafo.replace(/^<w:p(\s[^>]*)?>/, (m) => `${m}<w:pPr><w:jc w:val="center"/></w:pPr>`);
+  return xml.slice(0, p[0]) + centrado + xml.slice(p[1]);
+}
+
 function render(template: string, data: Record<string, unknown>, modules: unknown[] = []): Buffer {
-  const doc = new Docxtemplater(new PizZip(loadTemplate(template)), {
+  const zip = new PizZip(loadTemplate(template));
+  if (template in meta) {
+    const parte = "word/document.xml";
+    zip.file(parte, ubicarFirma(template as TemplateName, zip.file(parte)!.asText()));
+  }
+  const doc = new Docxtemplater(zip, {
     modules: modules as never[],
     paragraphLoop: true,
     linebreaks: true,

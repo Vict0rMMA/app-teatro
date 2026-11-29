@@ -120,6 +120,19 @@ describe("generarPlanillas", () => {
     }
   });
 
+  it("la firma queda centrada sobre su rótulo, sin depender del ancho del texto", () => {
+    // COLILLAS: renglón propio centrado sobre COORDINADOR.
+    expect(colillas.doc).toContain('<w:tab w:val="center" w:pos="5724"/>');
+    expect(colillas.lines.some((l) => l.trim() === "Firma personas que realizaron el conteo:")).toBe(true);
+    // EVALUACIÓN: firma y rótulo en la misma tabulación, sin los 107 espacios.
+    expect(evaluacion.doc.match(/<w:tab w:val="center" w:pos="8587"\/>/g)!.length).toBeGreaterThanOrEqual(2);
+    expect(evaluacion.doc).not.toMatch(/ {20,}FIRMA COORDINADOR/);
+    // LLAVES: el párrafo de la firma, centrado en su celda.
+    const i = llaves.doc.indexOf("<w:drawing>", llaves.doc.indexOf("ENTREGA"));
+    const pIni = llaves.doc.lastIndexOf("<w:p", i);
+    expect(llaves.doc.slice(pIni, i)).toContain('<w:jc w:val="center"/>');
+  });
+
   it("sin firma deja el recuadro en blanco; sin aforo pone ____", () => {
     const [ll, col] = generarPlanillas({ ...base, firma: null, aforo: null, notaLlaves: "" }).map((f) => open(f.buffer));
     expect(ll.lines).toContain("NOTA: ");
