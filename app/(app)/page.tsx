@@ -439,6 +439,7 @@ export default function NuevaPlanillaPage() {
         blob: base64ToBlob(data.registro.base64, "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
         alertas: data.alertas ?? [],
         sinFirma: !!data.sinFirma,
+        manuscrito: data.manuscrito ? { name: data.manuscrito.name, blob: base64ToBlob(data.manuscrito.base64, "application/pdf") } : undefined,
       });
       await borrarBorrador(claveBorrador);
       toast.success(

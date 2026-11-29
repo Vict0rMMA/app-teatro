@@ -8,6 +8,7 @@ import type { EventoGuardado, StaffGuardado } from "@/lib/planillas-evento";
 import { MAX_UPLOAD_BYTES, parseRegistro, RegistroError } from "@/lib/registro";
 import { calcularRegistro } from "@/lib/registro/calculo";
 import { fillRegistroDocx, type RegistroPersona } from "@/lib/registro/docx";
+import { renderRegistroManuscrito } from "@/lib/registro/manuscrito";
 import { FIRMA_MAX_BYTES, generateSchema, withDefaults } from "@/lib/schemas";
 
 export const runtime = "nodejs";
@@ -102,6 +103,19 @@ export async function POST(req: Request) {
       registro = renderRegistro({ ...datosRegistro, personas });
     }
 
+    // Planilla "a mano" (PDF): lleva cédulas y teléfonos, así que solo viaja en esta respuesta.
+    const manuscrito = await renderRegistroManuscrito({
+      evento: input.evento,
+      fecha: input.fecha,
+      horaCitacion: input.horaCitacion,
+      horaEvento: input.horaEvento,
+      salida: input.salida,
+      coordinadorGeneral: defaults.coordinadorGeneral,
+      coordinadorEvento: profile.nombre,
+      personas,
+      totals,
+    });
+
     const nombre = titleCase(input.evento);
     const whatsapp = mensajeWhatsapp({ ...input, evento: nombre });
     const evento: EventoGuardado = {
@@ -193,6 +207,7 @@ export async function POST(req: Request) {
       eventId: eventRef.id,
       whatsapp,
       registro: { name: nombresArchivo(input.evento, input.fecha).registro, base64: registro.toString("base64") },
+      manuscrito: { name: nombresArchivo(input.evento, input.fecha).registro.replace(/\.docx$/i, "_A_MANO.pdf"), base64: manuscrito.toString("base64") },
       alertas: calc.alertas,
       sinFirma: !firmaEvento && !profile.firma,
     });

@@ -266,6 +266,11 @@ export default function PlanillaPage() {
                   <Button icon={<IconEye width={15} height={15} />} onClick={() => setPreview("registro")}>
                     Ver
                   </Button>
+                  {completo?.manuscrito && (
+                    <Button icon={<IconPencil width={15} height={15} />} onClick={() => saveBlob(completo.manuscrito!.blob, completo.manuscrito!.name)}>
+                      Descargar a mano (PDF)
+                    </Button>
+                  )}
                 </div>
               </div>
             </div>

@@ -20,7 +20,7 @@ const nextConfig = {
     serverComponentsExternalPackages: ["pdf-parse", "firebase-admin"],
     // Las rutas que generan .docx leen /templates en tiempo de ejecución.
     outputFileTracingIncludes: {
-      "/api/generate": ["./templates/**/*"],
+      "/api/generate": ["./templates/**/*", "./assets/fuentes/*", "./public/logo-teatro-udem.png"],
       "/api/planillas/[eventId]/[file]": ["./templates/**/*"],
       "/api/cuenta-cobro/generar": ["./plantilla/**/*"],
     },

@@ -4,9 +4,17 @@
  * El REGISTRO completado lleva cédulas y teléfonos: no se guarda en ningún lado.
  * Vive solo en la memoria de esta pestaña para descargarlo en la pantalla de resultado.
  */
-const store = new Map<string, { name: string; blob: Blob; alertas: string[]; sinFirma: boolean }>();
+interface Registro {
+  name: string;
+  blob: Blob;
+  alertas: string[];
+  sinFirma: boolean;
+  /** planilla a mano (PDF) */
+  manuscrito?: { name: string; blob: Blob };
+}
+const store = new Map<string, Registro>();
 
-export function guardarRegistro(eventId: string, value: { name: string; blob: Blob; alertas: string[]; sinFirma: boolean }) {
+export function guardarRegistro(eventId: string, value: Registro) {
   store.set(eventId, value);
 }
 
