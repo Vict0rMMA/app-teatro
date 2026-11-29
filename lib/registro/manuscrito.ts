@@ -75,9 +75,10 @@ export function escribir(e: Escritura, page: PDFPage, text: string, x: number, y
   if (!text) return;
   const p = { ...base };
   const w0 = ancho(p, text);
-  if (w0 > maxW) p.size *= maxW / w0;
+  // 8 % de margen: el ancho real varía un poco por letra
+  if (w0 > maxW * 0.92) p.size *= (maxW * 0.92) / w0;
   const { rng } = e;
-  let cx = align === "center" ? x + (maxW - Math.min(w0, maxW)) / 2 : x;
+  let cx = align === "center" ? x + (maxW - Math.min(w0, maxW * 0.92)) / 2 : x;
   let deriva = rng.between(-0.5, 0.5);
   for (const raw of text) {
     const ch = seguro(p.font, raw);

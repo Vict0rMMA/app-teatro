@@ -1,4 +1,4 @@
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument, StandardFonts, type PDFFont } from "pdf-lib";
 import { cleanSpaces, formatCOP, formatHoras, hora12, MESES, normalize } from "../format";
 import { parseHeader, buildRow, type Column } from "./build";
 import { calcularRegistro, prepararPersonal, type Extras } from "./calculo";
@@ -35,7 +35,7 @@ function fechaEscrita(iso: string): string {
 }
 
 /** Campos del encabezado que están vacíos, con la posición donde escribir (después del rótulo). */
-function camposVacios(items: Item[]) {
+function camposVacios(items: Item[], helv: PDFFont) {
   const out: Array<{ key: CampoKey; x: number; y: number; w: number }> = [];
   for (const it of items) {
     const marcas = CAMPOS_ENCABEZADO.flatMap((c) => {
@@ -45,10 +45,18 @@ function camposVacios(items: Item[]) {
     marcas.forEach((m, i) => {
       const valor = it.str.slice(m.fin, marcas[i + 1]?.ini ?? it.str.length);
       if (!/^[\s_.\-]*$/.test(valor)) return; // ya tiene valor: no se toca
-      const len = it.str.length || 1;
-      const x = it.x + (it.w * m.fin) / len + 10;
-      const finMarca = marcas[i + 1] ? it.x + (it.w * marcas[i + 1].ini) / len : it.x + it.w + 160;
-      out.push({ key: m.key, x, y: it.y, w: Math.max(40, finMarca - x - 4) });
+      // Posición real de cada trozo del texto: ancho medido con Helvetica y escalado al ancho del PDF.
+      const pos = (n: number) => {
+        try {
+          const total = helv.widthOfTextAtSize(it.str, 1);
+          return it.x + (it.w * helv.widthOfTextAtSize(it.str.slice(0, n), 1)) / (total || 1);
+        } catch {
+          return it.x + (it.w * n) / (it.str.length || 1);
+        }
+      };
+      const x = pos(m.fin) + 5;
+      const finMarca = marcas[i + 1] ? pos(marcas[i + 1].ini) : it.x + it.w + 160;
+      out.push({ key: m.key, x, y: it.y, w: Math.max(22, finMarca - x - 4) });
     });
   }
   return out;
@@ -84,9 +92,11 @@ export async function rellenarRegistroPdf(buffer: Buffer, o: RellenoOpts): Promi
     horaEvento: hora12(o.horaEvento, true),
     fin: hora12(o.horaFin ?? salida, true),
   };
+  const helv = await doc.embedFont(StandardFonts.HelveticaBold);
   const penHeader = nuevaPluma(esc, 11);
-  for (const c of camposVacios(layout.pages[layout.p0].filter((it) => it.y > layout.headY + 22))) {
-    const v = valores[c.key];
+  for (const c of camposVacios(layout.pages[layout.p0].filter((it) => it.y > layout.headY + 22), helv)) {
+    // Poco espacio entre rótulos: la hora va compacta ("6:30pm").
+    const v = c.w < 45 && c.key !== "evento" && c.key !== "fecha" ? valores[c.key].replace(/\s/g, "") : valores[c.key];
     if (!v) continue;
     escribir(esc, paginas[layout.p0], v, c.x, c.y, c.w, penHeader);
     rellenadas++;
@@ -101,7 +111,7 @@ export async function rellenarRegistroPdf(buffer: Buffer, o: RellenoOpts): Promi
     const sig = layout.cols[i + 1];
     const izq = ant ? (ant.end + c.start) / 2 : c.start - 12;
     const der = sig ? (c.end + sig.start) / 2 : c.end + 12;
-    return { x: izq + 2, w: Math.max(12, der - izq - 4) };
+    return { x: izq + 4, w: Math.max(12, der - izq - 8) };
   };
 
   // --- Filas de personal
@@ -126,17 +136,24 @@ export async function rellenarRegistroPdf(buffer: Buffer, o: RellenoOpts): Promi
     }
   });
 
-  // --- Total: primera fila numerada sin nombre después del último de la misma página
+  // --- Total: la primera fila sin nombre bajo el último de la página (con N° o sin él)
   const ultima = personas[personas.length - 1]?.f;
-  const totalF = ultima && layout.filas.find((f) => f.page === ultima.page && f.y < ultima.y && vacio(f.cells.nombre));
-  if (totalF) {
-    const pen = nuevaPluma(esc, 10.5);
-    const base = filaBase(layout.pages[totalF.page], totalF.y);
-    for (const [col, v] of [["horas", formatHoras(calc.totalHoras)], ["valor", formatCOP(calc.totalValor)]] as Array<[Column, string]>) {
-      const g = geom(col);
-      if (!g || !vacio(totalF.cells[col])) continue;
-      escribir(esc, paginas[totalF.page], v, g.x, base, g.w, pen, "center");
-      rellenadas++;
+  if (ultima) {
+    const mismaPagina = layout.filas.filter((f) => f.page === ultima.page);
+    const gaps = mismaPagina.slice(1).map((f, k) => mismaPagina[k].y - f.y).filter((g) => g > 0);
+    const paso = gaps.length ? [...gaps].sort((a, b) => a - b)[Math.floor(gaps.length / 2)] : 24;
+    const numerada = mismaPagina.find((f) => f.y < ultima.y && vacio(f.cells.nombre));
+    const baseUltima = filaBase(layout.pages[ultima.page], ultima.y);
+    const base = numerada ? filaBase(layout.pages[numerada.page], numerada.y) : baseUltima - paso * 0.62;
+    const celdas = numerada?.cells ?? {};
+    if (base > 20) {
+      const pen = nuevaPluma(esc, 10.5);
+      for (const [col, v] of [["horas", formatHoras(calc.totalHoras)], ["valor", formatCOP(calc.totalValor)]] as Array<[Column, string]>) {
+        const g = geom(col);
+        if (!g || !vacio(celdas[col])) continue;
+        escribir(esc, paginas[ultima.page], v, g.x, base, g.w, pen, "center");
+        rellenadas++;
+      }
     }
   }
 
