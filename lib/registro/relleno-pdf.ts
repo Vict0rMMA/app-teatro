@@ -2,7 +2,7 @@ import { PDFDocument, StandardFonts, type PDFFont } from "pdf-lib";
 import { cleanSpaces, formatCOP, formatHoras, hora12, normalize } from "../format";
 import { parseHeader, buildRow, type Column } from "./build";
 import { calcularRegistro, prepararPersonal, type Extras } from "./calculo";
-import { layoutPdf, type Item } from "./pdf";
+import { isHeaderAnchor, layoutPdf, type Item } from "./pdf";
 import { escribir, nuevaPluma, prepararEscritura } from "./manuscrito";
 import type { StaffRowRaw } from "./types";
 
@@ -41,6 +41,9 @@ function fechaEscrita(iso: string): string {
 
 /** Campos del encabezado que están vacíos, con la posición donde escribir (después del rótulo). */
 function camposVacios(items: Item[], helv: PDFFont) {
+  // Un rótulo suelto (sin texto de valor) llega hasta el siguiente texto de su misma línea.
+  const siguiente = (it: Item, desde: number) =>
+    items.filter((o) => o !== it && Math.abs(o.y - it.y) <= 3 && o.x > desde).reduce((m, o) => Math.min(m, o.x), Infinity);
   const out: Array<{ key: CampoKey; x: number; y: number; w: number }> = [];
   for (const it of items) {
     const marcas = CAMPOS_ENCABEZADO.flatMap((c) => {
@@ -60,7 +63,7 @@ function camposVacios(items: Item[], helv: PDFFont) {
         }
       };
       const x = pos(m.fin) + 5;
-      const finMarca = marcas[i + 1] ? pos(marcas[i + 1].ini) : it.x + it.w + (valor.trim() ? 0 : 160);
+      const finMarca = marcas[i + 1] ? pos(marcas[i + 1].ini) : valor.trim() ? it.x + it.w : Math.min(it.x + it.w + 160, siguiente(it, it.x + it.w - 1));
       out.push({ key: m.key, x, y: it.y, w: Math.max(22, finMarca - x - 4) });
     });
   }
@@ -102,25 +105,24 @@ export async function rellenarRegistroPdf(buffer: Buffer, o: RellenoOpts): Promi
   const helv = await doc.embedFont(StandardFonts.HelveticaBold);
   const penHeader = nuevaPluma(esc, 11);
   const penFirma = nuevaPluma(esc, 15);
-  for (const c of camposVacios(layout.pages[layout.p0].filter((it) => it.y > layout.headY + 22), helv)) {
-    // Poco espacio entre rótulos: la hora va compacta ("6:30pm").
-    const v = c.w < 45 && (c.key === "citacion" || c.key === "horaEvento" || c.key === "fin") ? valores[c.key].replace(/\s/g, "") : valores[c.key];
-    if (!v) continue;
-    const firma = c.key === "general" || c.key === "coordinador";
-    escribir(esc, paginas[layout.p0], v, c.x, c.y + (firma ? 1 : 2), c.w, firma ? penFirma : penHeader, firma ? "center" : "left");
-    rellenadas++;
+  // El encabezado se repite en cada página con tabla.
+  for (let pi = layout.p0; pi < layout.pages.length; pi++) {
+    const ancla = layout.pages[pi].find(isHeaderAnchor);
+    if (!ancla) continue;
+    for (const c of camposVacios(layout.pages[pi].filter((it) => it.y > ancla.y + 22), helv)) {
+      // Poco espacio entre rótulos: la hora va compacta ("6:30pm").
+      const v = c.w < 45 && (c.key === "citacion" || c.key === "horaEvento" || c.key === "fin") ? valores[c.key].replace(/\s/g, "") : valores[c.key];
+      if (!v) continue;
+      const firma = c.key === "general" || c.key === "coordinador";
+      escribir(esc, paginas[pi], v, c.x, c.y + (firma ? 1 : 2), c.w, firma ? penFirma : penHeader, firma ? "center" : "left");
+      rellenadas++;
+    }
   }
 
   // --- Columnas: centro y ancho disponible de cada una
   const geom = (col: Column) => {
-    const i = layout.cols.findIndex((c) => c.col === col);
-    if (i < 0) return null;
-    const c = layout.cols[i];
-    const ant = layout.cols[i - 1];
-    const sig = layout.cols[i + 1];
-    const izq = ant ? (ant.end + c.start) / 2 : c.start - 12;
-    const der = sig ? (c.end + sig.start) / 2 : c.end + 12;
-    return { x: izq + 4, w: Math.max(12, der - izq - 8) };
+    const c = layout.cols.find((x) => x.col === col);
+    return c ? { x: c.x0 + 4, w: Math.max(12, c.x1 - c.x0 - 8) } : null;
   };
 
   // --- Filas de personal
