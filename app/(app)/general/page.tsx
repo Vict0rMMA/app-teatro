@@ -56,7 +56,7 @@ export default function GeneralPage() {
 
   return (
     <>
-      <PageHeader title="Coordinación general" description="Sube el registro y descarga la planilla como escrita a mano, con tu firma." />
+      <PageHeader title="Coordinación general" description="Sube el registro y descarga la planilla como escrita a mano. La columna FIRMA queda en blanco." />
       <Card className="grid gap-5 p-4 sm:p-5">
         <Field label="Coordinadora general">
           {() => (

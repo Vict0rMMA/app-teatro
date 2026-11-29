@@ -147,45 +147,6 @@ function sans(page: PDFPage, font: PDFFont, text: string, x: number, y: number, 
   page.drawText(text, { x: x + dx, y, size, font, color: rgb(0, 0, 0) });
 }
 
-/** Rúbrica: iniciales + apellido, nombre con inicial, o garabato; imita las firmas de la planilla real. */
-function firmar(ctx: Ctx, page: PDFPage, nombre: string, x: number, y: number, w: number, h: number) {
-  const { rng } = ctx;
-  const partes = titleCase(nombre).split(/\s+/).filter(Boolean);
-  const primero = partes[0] ?? "";
-  const apellido = partes.length > 2 ? partes[partes.length - 2] : partes[1] ?? "";
-  const modo = rng.next();
-  if (modo < 0.45) {
-    const texto = `${primero} ${apellido ? apellido[0] + "." : ""}`.trim();
-    escribir(ctx, page, texto, x + 6, y + 3, w - 12, nuevaPluma(ctx, 11));
-  } else if (modo < 0.62) {
-    escribir(ctx, page, `${primero} ${apellido}`.trim(), x + 4, y + 3, w - 8, nuevaPluma(ctx, 10.5));
-  } else {
-    garabato(ctx, page, x + 4, y + 2, w - 8, h - 5, primero);
-  }
-}
-
-/** Trazo continuo con curvas: empieza con la letra inicial y termina en un rasgo largo. */
-function garabato(ctx: Ctx, page: PDFPage, x: number, y: number, w: number, h: number, primero: string) {
-  const { rng } = ctx;
-  const color = rng.pick(TINTAS);
-  if (primero) escribir(ctx, page, primero[0], x, y + 1, 10, nuevaPluma(ctx, 11), "left");
-  const n = Math.round(rng.between(5, 9));
-  const pts: Array<[number, number]> = [];
-  for (let i = 0; i <= n; i++) pts.push([x + 8 + (i / n) * (w - 12) * rng.between(0.8, 0.98), y + h * rng.between(0.1, 0.9)]);
-  let d = `M ${pts[0][0]} ${-pts[0][1]}`;
-  for (let i = 1; i < pts.length; i++) {
-    const [px, py] = pts[i - 1];
-    const [cx, cy] = pts[i];
-    const qy = Math.min(y + h, Math.max(y, py + rng.between(-h, h) * 0.8));
-    d += ` Q ${px + (cx - px) * 0.5} ${-qy} ${cx} ${-cy}`;
-  }
-  page.drawSvgPath(d, { x: 0, y: 0, borderColor: color, borderWidth: rng.between(0.6, 1.1), borderOpacity: 0.9 });
-  if (rng.next() < 0.5) {
-    const yl = y + h * rng.between(0.2, 0.45);
-    page.drawSvgPath(`M ${x + w * 0.3} ${-yl} L ${x + w} ${-(yl + rng.between(-2, 2))}`, { x: 0, y: 0, borderColor: color, borderWidth: 0.6 });
-  }
-}
-
 function fechaDMA(iso: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
   const [y, m, d] = iso.split("-");
@@ -283,8 +244,7 @@ function escribirFila(ctx: Ctx, page: PDFPage, r: number, p: RegistroPersona) {
   put("salida", hora12(p.salida, true), texto, true);
   put("horas", p.horas == null ? "" : String(p.horas).replace(".", ","), texto, true);
   put("valor", p.valor == null ? "" : formatCOP(p.valor).replace("$", ""), texto, true);
-  const f = col("firma");
-  firmar(ctx, page, p.nombre, f.x, filaY(r), f.w, ROW_H);
+  // La columna FIRMA no se toca: cada persona firma la suya.
 }
 
 /** Genera el PDF (una página por cada 20 personas; el total va en la fila siguiente a la última persona). */
