@@ -3,7 +3,7 @@ import { normalize } from "../format";
 import { buildRow, columnFor, finalizeRegistro, type Column } from "./build";
 import { RegistroError, type Registro, type StaffRowRaw } from "./types";
 
-interface Item {
+export interface Item {
   x: number;
   y: number;
   w: number;
@@ -16,7 +16,7 @@ interface TextItem {
   width: number;
 }
 
-async function extractItems(buffer: Buffer): Promise<Item[][]> {
+export async function extractItems(buffer: Buffer): Promise<Item[][]> {
   const pages: Item[][] = [];
   try {
     await pdf(buffer, {
@@ -38,12 +38,12 @@ async function extractItems(buffer: Buffer): Promise<Item[][]> {
 
 const center = (it: Item) => it.x + it.w / 2;
 
-function isHeaderAnchor(it: Item) {
+export function isHeaderAnchor(it: Item) {
   const t = normalize(it.str);
   return t.includes("nombre") && t.includes("completo");
 }
 
-function groupLines(items: Item[]): string {
+export function groupLines(items: Item[]): string {
   const sorted = [...items].sort((a, b) => b.y - a.y || a.x - b.x);
   const lines: Item[][] = [];
   for (const it of sorted) {
@@ -60,7 +60,26 @@ function median(values: number[]): number {
   return s[Math.floor(s.length / 2)];
 }
 
-export async function parseRegistroPdf(buffer: Buffer): Promise<Registro> {
+export interface FilaPdf {
+  page: number;
+  /** y del número de la fila (N°) */
+  y: number;
+  cells: Partial<Record<Column, string>>;
+}
+
+export interface LayoutPdf {
+  pages: Item[][];
+  p0: number;
+  headY: number;
+  /** columnas con su extensión X (según el encabezado), de izquierda a derecha */
+  cols: Array<{ col: Column; start: number; end: number }>;
+  columnAt: (x: number) => Column;
+  filas: FilaPdf[];
+  headerText: string;
+}
+
+/** Localiza la tabla del PDF: columnas por encabezado y filas por el número N°. */
+export async function layoutPdf(buffer: Buffer): Promise<LayoutPdf> {
   if (buffer.subarray(0, 5).toString("latin1") !== "%PDF-") {
     throw new RegistroError("ARCHIVO_INVALIDO", "El archivo no es un PDF válido.");
   }
@@ -96,7 +115,7 @@ export async function parseRegistroPdf(buffer: Buffer): Promise<Registro> {
   const columnAt = (x: number): Column => cols[bounds.findIndex((b) => x < b)].col;
 
   const anchorCol: Column = acc.has("n") ? "n" : "nombre";
-  const staff: StaffRowRaw[] = [];
+  const filas: FilaPdf[] = [];
 
   pages.forEach((items, pi) => {
     if (pi < p0) return;
@@ -126,7 +145,7 @@ export async function parseRegistroPdf(buffer: Buffer): Promise<Registro> {
       if (best >= 0 && bestDy <= tol) rows[best].push(it);
     }
 
-    rows.forEach((rowItems) => {
+    rows.forEach((rowItems, i) => {
       const cells: Partial<Record<Column, string>> = {};
       rowItems
         .sort((a, b) => b.y - a.y || a.x - b.x)
@@ -134,11 +153,20 @@ export async function parseRegistroPdf(buffer: Buffer): Promise<Registro> {
           const col = columnAt(center(it));
           cells[col] = cells[col] ? `${cells[col]} ${it.str}` : it.str;
         });
-      const row = buildRow(cells, staff.length + 1);
-      if (row) staff.push(row);
+      filas.push({ page: pi, y: anchors[i].y, cells });
     });
   });
 
   const headerText = groupLines(pages[p0].filter((it) => it.y > headY + 22));
+  return { pages, p0, headY, cols, columnAt, filas, headerText };
+}
+
+export async function parseRegistroPdf(buffer: Buffer): Promise<Registro> {
+  const { filas, headerText } = await layoutPdf(buffer);
+  const staff: StaffRowRaw[] = [];
+  for (const f of filas) {
+    const row = buildRow(f.cells, staff.length + 1);
+    if (row) staff.push(row);
+  }
   return finalizeRegistro(headerText, staff);
 }

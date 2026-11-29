@@ -1,20 +1,21 @@
 import { handleError, HttpError, rateLimit, requireSeccion, requireUser } from "@/lib/api";
 import { adminDb } from "@/lib/firebase/admin";
-import { calcularRegistro, prepararPersonal } from "@/lib/registro/calculo";
-import { withDefaults } from "@/lib/schemas";
-import { MAX_UPLOAD_BYTES, parseRegistro, RegistroError } from "@/lib/registro";
-import { renderRegistroManuscrito } from "@/lib/registro/manuscrito";
-import { COORDINADORAS_GENERALES } from "@/lib/permisos";
 import { eventoArchivo } from "@/lib/format";
+import { MAX_UPLOAD_BYTES, RegistroError } from "@/lib/registro";
+import { rellenarRegistroPdf } from "@/lib/registro/relleno-pdf";
+import { withDefaults } from "@/lib/schemas";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
+const hora = (v: FormDataEntryValue | null) => (/^\d{2}:\d{2}$/.test(String(v ?? "")) ? String(v) : null);
+const fecha = (v: FormDataEntryValue | null) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v ?? "")) ? String(v) : null);
+
 /**
- * Coordinación general: recibe el registro (.docx/.pdf) y devuelve el PDF "a mano" con su firma.
- * Todo en memoria: ni el archivo ni el PDF (con cédulas y teléfonos) se guardan.
- * Multipart: file, general (una de COORDINADORAS_GENERALES), coordinador (opcional), semilla (opcional).
+ * Coordinación general: recibe el registro en PDF y lo devuelve con lo que venía vacío escrito a mano
+ * (fecha, horas, valores, P.P, DESEMP, totales). No toca nombres, cédulas, teléfonos ni firmas.
+ * Todo en memoria: nada se guarda. Multipart: file, evento, fecha, horaCitacion, horaEvento, horaFin, salida, semilla.
  */
 export async function POST(req: Request) {
   try {
@@ -23,39 +24,29 @@ export async function POST(req: Request) {
 
     const form = await req.formData().catch(() => null);
     const file = form?.get("file");
-    const general = String(form?.get("general") ?? "");
-    const coordinador = String(form?.get("coordinador") ?? "").trim().slice(0, 80);
-    const salidaForm = /^\d{2}:\d{2}$/.test(String(form?.get("salida") ?? "")) ? String(form?.get("salida")) : null;
-    const semilla = String(form?.get("semilla") ?? "").slice(0, 40) || undefined;
     if (!(file instanceof File)) throw new HttpError(400, "No se recibió ningún archivo.", "SIN_ARCHIVO");
     if (file.size > MAX_UPLOAD_BYTES) throw new HttpError(413, "El archivo supera el máximo de 10 MB.", "MUY_GRANDE");
-    if (!(COORDINADORAS_GENERALES as readonly string[]).includes(general)) throw new HttpError(400, "Elige la coordinadora general.", "GENERAL_INVALIDA");
+    if (!/\.pdf$/i.test(file.name)) throw new HttpError(415, "Sube el registro en PDF.", "TIPO_NO_PERMITIDO");
 
+    const d = withDefaults((await adminDb().collection("users").doc(user.uid).get()).data()?.defaults);
     try {
-      const r = await parseRegistro(file.name, Buffer.from(await file.arrayBuffer()));
-      // Horas, llegada, salida y valor: las del archivo; lo que falte se completa con las reglas de las otras planillas.
-      const d = withDefaults((await adminDb().collection("users").doc(user.uid).get()).data()?.defaults);
-      const prep = prepararPersonal(r.staff, r.horaCitacion, { ac: d.extraAC, c: d.extraC });
-      const salida = salidaForm ?? prep.salida;
-      const calc = calcularRegistro(prep.rows, { salida, horaCitacion: r.horaCitacion, valorHora: d.valorHora });
-      const personas = prep.rows.map((p, i) => ({ ...p, ...calc.filas[i], cargo: p.cargo as string }));
-      const pdf = await renderRegistroManuscrito({
-        evento: r.evento,
-        fecha: r.fecha ?? r.fechaTexto,
-        horaCitacion: r.horaCitacion ?? "",
-        horaEvento: r.horaEvento ?? "",
-        salida: salida ?? "",
-        coordinadorGeneral: general,
-        coordinadorEvento: coordinador,
-        personas,
-        totals: { horas: calc.totalHoras, valor: calc.totalValor },
-        semilla,
+      const r = await rellenarRegistroPdf(Buffer.from(await file.arrayBuffer()), {
+        evento: String(form?.get("evento") ?? "").trim().slice(0, 160),
+        fecha: fecha(form?.get("fecha") ?? null),
+        horaCitacion: hora(form?.get("horaCitacion") ?? null),
+        horaEvento: hora(form?.get("horaEvento") ?? null),
+        horaFin: hora(form?.get("horaFin") ?? null),
+        salida: hora(form?.get("salida") ?? null),
+        valorHora: d.valorHora,
+        extras: { ac: d.extraAC, c: d.extraC },
+        semilla: String(form?.get("semilla") ?? "").slice(0, 40) || undefined,
       });
-      const name = `REGISTRO_${eventoArchivo(r.evento) || "EVENTO"}_A_MANO.pdf`;
-      return new Response(new Uint8Array(pdf), {
+      const name = `${eventoArchivo(file.name.replace(/\.pdf$/i, "")) || "REGISTRO"}_COMPLETO.pdf`;
+      return new Response(new Uint8Array(r.pdf), {
         headers: {
           "Content-Type": "application/pdf",
-          "Content-Disposition": `attachment; filename="REGISTRO_A_MANO.pdf"; filename*=UTF-8''${encodeURIComponent(name)}`,
+          "Content-Disposition": `attachment; filename="REGISTRO_COMPLETO.pdf"; filename*=UTF-8''${encodeURIComponent(name)}`,
+          "X-Rellenadas": String(r.rellenadas),
           "Cache-Control": "private, no-store",
         },
       });

@@ -7,46 +7,32 @@ import { IconDownload } from "@/components/icons";
 import { useToast } from "@/components/toast";
 import { Button, Card, Field, Input, PageHeader } from "@/components/ui";
 import { apiFetch } from "@/lib/firebase/client";
-import { COORDINADORAS_GENERALES } from "@/lib/permisos";
 
-const CLAVE = "general:nombre";
+const CAMPOS = [
+  { k: "fecha", label: "Fecha", type: "date" },
+  { k: "horaCitacion", label: "Hora citación", type: "time" },
+  { k: "horaEvento", label: "Hora evento", type: "time" },
+  { k: "salida", label: "Hora de salida", type: "time" },
+] as const;
 
 export default function GeneralPage() {
   const toast = useToast();
-  const [general, setGeneral] = useState<string>(() => {
-    try {
-      return localStorage.getItem(CLAVE) ?? COORDINADORAS_GENERALES[0];
-    } catch {
-      return COORDINADORAS_GENERALES[0];
-    }
-  });
-  const [coordinador, setCoordinador] = useState("");
-  const [salida, setSalida] = useState("");
+  const [v, setV] = useState<Record<string, string>>({ evento: "", fecha: "", horaCitacion: "", horaEvento: "", salida: "" });
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
 
-  function elegir(n: string) {
-    setGeneral(n);
-    try {
-      localStorage.setItem(CLAVE, n);
-    } catch {
-      /* solo se pierde el atajo */
-    }
-  }
-
-  /** Cada clic usa otra semilla: la misma planilla sale con otro "pulso". */
+  /** Cada descarga usa otra semilla: la misma planilla sale con otro "pulso". */
   async function generar(f: File) {
     setBusy(true);
     try {
       const body = new FormData();
       body.append("file", f);
-      body.append("general", general);
-      body.append("coordinador", coordinador);
-      body.append("salida", salida);
+      Object.entries(v).forEach(([k, val]) => body.append(k, val));
+      body.append("horaFin", v.salida);
       body.append("semilla", Math.random().toString(36).slice(2, 10));
       const res = await apiFetch("/api/general/manuscrito", { method: "POST", body });
       if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? "No se pudo generar.");
-      saveBlob(await res.blob(), filenameFrom(res, "REGISTRO_A_MANO.pdf"));
+      saveBlob(await res.blob(), filenameFrom(res, "REGISTRO_COMPLETO.pdf"));
     } catch (e) {
       toast.error("No se pudo generar", (e as Error).message);
     } finally {
@@ -56,37 +42,22 @@ export default function GeneralPage() {
 
   return (
     <>
-      <PageHeader title="Coordinación general" description="Sube el registro y descarga la planilla como escrita a mano. La columna FIRMA queda en blanco." />
+      <PageHeader title="Coordinación general" description="Sube el registro en PDF: se escribe a mano solo lo que viene vacío. Nombres, cédulas y firmas no se tocan." />
       <Card className="grid gap-5 p-4 sm:p-5">
-        <Field label="Coordinadora general">
-          {() => (
-            <div role="radiogroup" className="flex flex-wrap gap-2">
-              {COORDINADORAS_GENERALES.map((n) => (
-                <button
-                  key={n}
-                  type="button"
-                  role="radio"
-                  aria-checked={general === n}
-                  onClick={() => elegir(n)}
-                  className={`h-9 rounded-ctl border px-3 text-sm font-medium transition-colors duration-100 ${general === n ? "border-brand bg-brand text-white" : "border-border hover:bg-subtle"}`}
-                >
-                  {n}
-                </button>
-              ))}
-            </div>
-          )}
-        </Field>
-        <Field label="Coordinador del evento" hint="Opcional: sale firmado a mano en su casilla.">
-          {(id) => <Input id={id} maxLength={80} className="sm:w-72" value={coordinador} onChange={(e) => setCoordinador(e.target.value)} />}
-        </Field>
-        <Field label="Hora de salida" hint="Opcional: si el registro no la trae. Las horas faltantes se calculan como en las otras planillas.">
-          {(id) => <Input id={id} type="time" className="sm:w-40" value={salida} onChange={(e) => setSalida(e.target.value)} />}
-        </Field>
+        <p className="text-xs text-muted">Los datos de abajo solo se usan si el registro los trae vacíos. Horas, valores, P.P y DESEMP se calculan con las reglas de las otras planillas.</p>
+        <Field label="Nombre del evento">{(id) => <Input id={id} maxLength={160} value={v.evento} onChange={(e) => setV({ ...v, evento: e.target.value })} />}</Field>
+        <div className="grid gap-4 sm:grid-cols-4">
+          {CAMPOS.map((c) => (
+            <Field key={c.k} label={c.label}>
+              {(id) => <Input id={id} type={c.type} value={v[c.k]} onChange={(e) => setV({ ...v, [c.k]: e.target.value })} />}
+            </Field>
+          ))}
+        </div>
         {file ? (
           <div className="flex flex-wrap items-center gap-3 rounded-box border border-border p-3">
             <p className="min-w-0 flex-1 truncate text-sm font-medium">{file.name}</p>
             <Button variant="primary" loading={busy} icon={<IconDownload width={15} height={15} />} onClick={() => generar(file)}>
-              Descargar a mano (PDF)
+              Descargar completo (PDF)
             </Button>
             <Button variant="ghost" disabled={busy} onClick={() => setFile(null)}>
               Cambiar archivo

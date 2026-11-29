@@ -18,8 +18,6 @@ export const SECCIONES: Array<{ id: Seccion; label: string; rutas: string[] }> =
 /** Secciones que nadie tiene por defecto: solo con permiso explícito (o la administradora). */
 export const SOLO_EXPLICITAS: Seccion[] = ["general"];
 
-/** Coordinadoras generales: firman la planilla a mano. */
-export const COORDINADORAS_GENERALES = ["Laura Petro", "Sara Ríos", "Valeria Areiza", "Valentina Maya"] as const;
 
 export const TODAS: Seccion[] = SECCIONES.map((s) => s.id);
 
