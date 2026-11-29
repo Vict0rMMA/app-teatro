@@ -539,16 +539,8 @@ export default function NuevaPlanillaPage() {
       )}
       <div ref={formTop} className="scroll-mt-28" />
       {editando && (
-        <div className="mb-6 flex flex-col gap-3 rounded-box border border-brand/30 bg-brand-soft/40 px-4 py-3 text-[13px] sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <p className="font-bold">
-              Editando «{editando.nombre}»
-            </p>
-            <p className="mt-0.5 text-muted">
-              Al generar, se reemplaza la planilla anterior y sus horas. El REGISTRO sale sin cédulas ni teléfonos; si los necesitas, vuelve a subir el archivo
-              del registro.
-            </p>
-          </div>
+        <div className="mb-6 flex items-center justify-between gap-3 rounded-box border border-brand/30 bg-brand-soft/40 px-4 py-2.5 text-[13px]">
+          <p className="font-bold">Editando «{editando.nombre}»</p>
           <Button type="button" size="sm" onClick={reset} className="shrink-0">
             Cancelar edición
           </Button>
