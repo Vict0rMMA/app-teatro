@@ -208,7 +208,8 @@ export default function PlanillaOpcPage() {
   const [vista, setVista] = useState<"opc" | "slya">("opc");
   // ?vista=slya abre directo la SLYA (enlace o recarga).
   useEffect(() => {
-    if (new URLSearchParams(location.search).get("vista") === "slya") setVista("slya");
+    if (new URLSearchParams(location.search).get("vista") === "slya")
+      setVista("slya");
   }, []);
   const [precargada, setPrecargada] = useState(false);
   const [hoja, setHoja] = useState<{
@@ -541,6 +542,28 @@ export default function PlanillaOpcPage() {
     () => guardadas.map((g) => g.dependencia),
     [guardadas],
   );
+  // Números que más se repiten (centro de costos, área, proyecto, cuenta): se sugieren al escribir,
+  // el más usado primero. Salen de las dependencias ya usadas (se guardan al descargar).
+  const repetidos = useMemo(() => {
+    const lista = (campo: "centroCostos" | "area" | "proyecto" | "cuenta") => {
+      const cuenta = new Map<string, number>();
+      for (const g of guardadas) {
+        const v = (g[campo] ?? "").trim();
+        if (v)
+          cuenta.set(
+            v,
+            (cuenta.get(v) ?? 0) + ((g as { usos?: number }).usos ?? 1),
+          );
+      }
+      return [...cuenta].sort((a, b) => b[1] - a[1]).map(([v]) => v);
+    };
+    return {
+      centroCostos: lista("centroCostos"),
+      area: lista("area"),
+      proyecto: lista("proyecto"),
+      cuenta: lista("cuenta"),
+    };
+  }, [guardadas]);
   const eventoListo = !!evento.trim() || escritos.has("evento");
   const horarioListo = !!horaCitacion && !!horaFin;
   const pendientes: Array<[string, boolean]> = [
@@ -773,10 +796,17 @@ export default function PlanillaOpcPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(d),
     }).catch(() => undefined);
-    setGuardadas((g) => [
-      d,
-      ...g.filter((x) => normalize(x.dependencia) !== normalize(d.dependencia)),
-    ]);
+    setGuardadas((g) => {
+      const antes = g.find(
+        (x) => normalize(x.dependencia) === normalize(d.dependencia),
+      ) as (Dependencia & { usos?: number }) | undefined;
+      return [
+        { ...d, usos: (antes?.usos ?? 0) + 1 } as Dependencia,
+        ...g.filter(
+          (x) => normalize(x.dependencia) !== normalize(d.dependencia),
+        ),
+      ];
+    });
   }
 
   /** Dependencia de la SLYA: si ya se usó, se precargan sus datos (a la vista y editables). */
@@ -1020,6 +1050,34 @@ export default function PlanillaOpcPage() {
         description="Dos planillas, cada una con sus datos: la OPC del personal logístico (sube la hoja firmada y se completa a mano) y la SLYA del coordinador."
       />
 
+      {/* Sugerencias para las dos pestañas (dependencias y números que más se repiten) */}
+      <div hidden>
+        <datalist id="opc-dependencias">
+          {sugerencias.map((s) => (
+            <option key={s} value={s} />
+          ))}
+        </datalist>
+        {(Object.keys(repetidos) as Array<keyof typeof repetidos>).map(
+          (campo) => (
+            <datalist
+              key={campo}
+              id={
+                {
+                  centroCostos: "opc-sug-cc",
+                  area: "opc-sug-area",
+                  proyecto: "opc-sug-proyecto",
+                  cuenta: "opc-sug-cuenta",
+                }[campo]
+              }
+            >
+              {repetidos[campo].map((v) => (
+                <option key={v} value={v} />
+              ))}
+            </datalist>
+          ),
+        )}
+      </div>
+
       <div
         role="tablist"
         aria-label="Planilla"
@@ -1176,11 +1234,6 @@ export default function PlanillaOpcPage() {
                         placeholder="Escribe o elige la dependencia"
                         autoComplete="off"
                       />
-                      <datalist id="opc-dependencias">
-                        {sugerencias.map((s) => (
-                          <option key={s} value={s} />
-                        ))}
-                      </datalist>
                     </>
                   )}
                 </Field>
@@ -1204,6 +1257,8 @@ export default function PlanillaOpcPage() {
                     <Input
                       id={id}
                       inputMode="numeric"
+                      list="opc-sug-cc"
+                      autoComplete="off"
                       value={dep.centroCostos}
                       onChange={(e) =>
                         setDep({ ...dep, centroCostos: e.target.value })
@@ -1216,6 +1271,8 @@ export default function PlanillaOpcPage() {
                   {(id) => (
                     <Input
                       id={id}
+                      list="opc-sug-area"
+                      autoComplete="off"
                       value={dep.area}
                       onChange={(e) => setDep({ ...dep, area: e.target.value })}
                     />
@@ -1225,6 +1282,8 @@ export default function PlanillaOpcPage() {
                   {(id) => (
                     <Input
                       id={id}
+                      list="opc-sug-proyecto"
+                      autoComplete="off"
                       value={dep.proyecto}
                       onChange={(e) =>
                         setDep({ ...dep, proyecto: e.target.value })
@@ -1855,6 +1914,8 @@ export default function PlanillaOpcPage() {
                     <Input
                       id={id}
                       inputMode="numeric"
+                      list="opc-sug-cc"
+                      autoComplete="off"
                       value={depSlya.centroCostos}
                       onChange={(e) =>
                         setDepSlya({ ...depSlya, centroCostos: e.target.value })
@@ -1867,6 +1928,8 @@ export default function PlanillaOpcPage() {
                   {(id) => (
                     <Input
                       id={id}
+                      list="opc-sug-area"
+                      autoComplete="off"
                       value={depSlya.area}
                       onChange={(e) =>
                         setDepSlya({ ...depSlya, area: e.target.value })
@@ -1878,6 +1941,8 @@ export default function PlanillaOpcPage() {
                   {(id) => (
                     <Input
                       id={id}
+                      list="opc-sug-proyecto"
+                      autoComplete="off"
                       value={depSlya.proyecto}
                       onChange={(e) =>
                         setDepSlya({ ...depSlya, proyecto: e.target.value })
@@ -1920,6 +1985,8 @@ export default function PlanillaOpcPage() {
                   {(id) => (
                     <Input
                       id={id}
+                      list="opc-sug-cuenta"
+                      autoComplete="off"
                       value={depSlya.cuenta}
                       onChange={(e) =>
                         setDepSlya({ ...depSlya, cuenta: e.target.value })

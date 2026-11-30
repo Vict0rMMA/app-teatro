@@ -8,8 +8,10 @@ export async function recordarDependencia(uid: string, d: Dependencia) {
   await adminDb().runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     const lista: Dependencia[] = Array.isArray(snap.data()?.lista) ? snap.data()!.lista : [];
+    const anterior = lista.find((x) => normalize(x.dependencia) === normalize(d.dependencia)) as (Dependencia & { usos?: number }) | undefined;
     const otras = lista.filter((x) => normalize(x.dependencia) !== normalize(d.dependencia));
-    const nueva = { dependencia: d.dependencia, centroCostos: d.centroCostos, area: d.area, proyecto: d.proyecto, cuenta: d.cuenta };
+    // usos: cuántas veces se ha descargado con esta dependencia (para sugerir primero lo más usado).
+    const nueva = { dependencia: d.dependencia, centroCostos: d.centroCostos, area: d.area, proyecto: d.proyecto, cuenta: d.cuenta, usos: (anterior?.usos ?? 0) + 1 };
     tx.set(ref, { uid, lista: [nueva, ...otras].slice(0, 40), actualizado: Date.now() });
   });
 }
