@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSession } from "@/components/auth-provider";
 import { saveBlob } from "@/components/hooks";
+import { borrarBorrador, guardarBorrador, leerBorrador } from "@/lib/borrador";
 import { IconAlert, IconCheck, IconDownload, IconFile, IconUpload } from "@/components/icons";
 import { useToast } from "@/components/toast";
 import { Button, Field, Input, Notice, PageHeader, Select, cx } from "@/components/ui";
@@ -58,6 +59,21 @@ interface FilaUI {
   texto: string;
 }
 
+/** Lo que se guarda en el equipo para no perder el avance (sin cédulas ni celulares del REGISTRO). */
+interface Borrador {
+  hoja: { nombre: string; bytes: Uint8Array };
+  filas: FilaUI[];
+  registro: RegistroCoord | null;
+  citacion: string;
+  evento: string;
+  fecha: string;
+  horaEvento: string;
+  llenarEncabezado: boolean;
+  salida: string;
+  valorHora: string;
+  semilla: number;
+}
+
 interface RegistroCoord {
   nombre: string;
   personas: PersonaRegistro[];
@@ -102,7 +118,7 @@ function conEmparejamiento(filas: FilaUI[], registro: RegistroCoord | null): Fil
 }
 
 export default function CoordinacionGeneralPage() {
-  const { profile } = useSession();
+  const { profile, user } = useSession();
   const toast = useToast();
   const defaults = withDefaults(profile.defaults);
 
@@ -140,6 +156,74 @@ export default function CoordinacionGeneralPage() {
   // Misma semilla para la vista previa y la descarga: se descarga exactamente lo que se ve.
   const [semilla, setSemilla] = useState(() => Math.floor(Math.random() * 2 ** 31));
 
+  // ---- Borrador: lo que se lleva sobrevive a recargar, cerrar la pestaña o que la app se actualice ----
+  // Solo en este equipo (12 h). Del REGISTRO se guarda nombre, cargo y horas: nunca cédulas ni celulares.
+  const claveBorrador = `completar:${user.uid}`;
+  const [restaurado, setRestaurado] = useState(false);
+  const [recuperado, setRecuperado] = useState(false);
+  useEffect(() => {
+    let vivo = true;
+    void leerBorrador<Borrador>(claveBorrador)
+      .then(async (b) => {
+        if (!b || !vivo) return;
+        setLeyendo("hoja");
+        const pags = await analizar(b.hoja.bytes).catch(() => null);
+        if (!vivo || !pags?.length) return;
+        setHoja(b.hoja);
+        setPaginas(pags);
+        setFilas(b.filas);
+        setRegistro(b.registro);
+        setCitacion(b.citacion);
+        setEvento(b.evento);
+        setFecha(b.fecha);
+        setHoraEvento(b.horaEvento);
+        setLlenarEncabezado(b.llenarEncabezado);
+        setSalida(b.salida);
+        setValorHora(b.valorHora);
+        setSemilla(b.semilla);
+        setRecuperado(true);
+      })
+      .finally(() => {
+        if (!vivo) return;
+        setLeyendo("");
+        setRestaurado(true);
+      });
+    return () => {
+      vivo = false;
+    };
+  }, [claveBorrador]);
+  useEffect(() => {
+    if (!restaurado) return; // no pisar el borrador antes de leerlo
+    const t = window.setTimeout(() => {
+      if (!hoja) return void borrarBorrador(claveBorrador);
+      const reg = registro && {
+        ...registro,
+        personas: registro.personas.map((p) => ({ nombre: p.nombre, cargo: p.cargo, llegada: p.llegada, salida: p.salida, horas: p.horas, valor: p.valor })),
+      };
+      void guardarBorrador<Borrador>(claveBorrador, { hoja, filas, registro: reg, citacion, evento, fecha, horaEvento, llenarEncabezado, salida, valorHora, semilla });
+    }, 500);
+    return () => window.clearTimeout(t);
+  }, [restaurado, claveBorrador, hoja, filas, registro, citacion, evento, fecha, horaEvento, llenarEncabezado, salida, valorHora, semilla]);
+
+  function empezarDeNuevo() {
+    setHoja(null);
+    setPaginas(null);
+    setFilas([]);
+    setRegistro(null);
+    setCitacion("");
+    setEvento("");
+    setFecha("");
+    setHoraEvento("");
+    setLlenarEncabezado(true);
+    setSalida("");
+    setValorHora(formatMiles(defaults.valorHora));
+    setPrevia(null);
+    setError("");
+    setRecuperado(false);
+    setSemilla(Math.floor(Math.random() * 2 ** 31));
+    void borrarBorrador(claveBorrador);
+  }
+
   // Las letras manuscritas se piden una sola vez (y quedan en caché del navegador).
   useEffect(() => {
     void Promise.all(FUENTES.map((f) => fetch(`/fonts/manuscrita/${f}`).then((r) => r.arrayBuffer()))).then((b) => setFuentes(b.map((x) => new Uint8Array(x))));
@@ -148,6 +232,7 @@ export default function CoordinacionGeneralPage() {
   async function elegirHoja(f: File | null | undefined) {
     if (!f) return;
     setError("");
+    setRecuperado(false);
     setPrevia(null);
     setSemilla(Math.floor(Math.random() * 2 ** 31));
     const esPdf = f.type === "application/pdf" || /\.pdf$/i.test(f.name);
@@ -392,8 +477,19 @@ export default function CoordinacionGeneralPage() {
       <PageHeader
         eyebrow="Completar planillas"
         title="Completar la hoja firmada"
-        description="Sube la hoja que firmó el personal y el REGISTRO del coordinador: se copian cargo, llegada, salida, horas y valor de cada persona, con letra a mano. Nada se guarda."
+        description="Sube la hoja que firmó el personal y el REGISTRO del coordinador: se copian cargo, llegada, salida, horas y valor de cada persona, con letra a mano. Lo que llevas queda guardado en este equipo por 12 horas, por si se recarga la página."
       />
+
+      {recuperado && hoja && (
+        <Notice tone="ok" className="mb-4">
+          <span className="flex flex-wrap items-center justify-between gap-2">
+            <span>Se recuperó lo que llevabas con «{hoja.nombre}».</span>
+            <button type="button" onClick={empezarDeNuevo} className="font-bold underline underline-offset-2">
+              Empezar otra hoja
+            </button>
+          </span>
+        </Notice>
+      )}
 
       {/* 1 y 2 · Archivos */}
       <section className="grid gap-4 border-t border-border pb-8 pt-6 md:grid-cols-2">
@@ -694,7 +790,7 @@ function Subida({
       >
         {archivo ? <IconFile width={20} height={20} className="text-ok" /> : <IconUpload width={20} height={20} className="text-muted" />}
         <span className="text-[14px] font-bold">{leyendo ? "Leyendo…" : archivo ? "Cambiar" : vacio}</span>
-        <span className="max-w-full truncate text-[12px] text-muted">{archivo ?? `${ayuda} · hasta 10 MB · no se guarda`}</span>
+        <span className="max-w-full truncate text-[12px] text-muted">{archivo ?? `${ayuda} · hasta 10 MB`}</span>
         <input type="file" accept={accept} className="sr-only" onChange={(e) => void onFile(e.target.files?.[0]).finally(() => (e.target.value = ""))} />
       </label>
     </div>
