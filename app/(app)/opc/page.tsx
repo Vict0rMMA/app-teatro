@@ -227,7 +227,7 @@ export default function PlanillaOpcPage() {
   );
   const [previa, setPrevia] = useState<string[] | null>(null);
   const [actualizando, setActualizando] = useState(false);
-  const [slyaAbierta, setSlyaAbierta] = useState(false);
+  const [slyaAbierta, setSlyaAbierta] = useState(true);
   // Encabezado de la hoja: lo que Goodnotes leyó en cada línea y qué líneas se corrigen (se tapan y se reescriben).
   const [leidos, setLeidos] = useState<Partial<Record<CampoOpc, string>>>({});
   const [corregir, setCorregir] = useState<CampoOpc[]>([]);
@@ -683,35 +683,81 @@ export default function PlanillaOpcPage() {
     cedulaCoordinador,
     eventos,
     slyaValorHora,
+    semilla,
   ]);
   const slyaVigente = slyaLista?.clave === claveSlya;
 
-  async function verSlya() {
-    if (faltaSlya) return toast.error("Falta un dato", faltaSlya);
-    setViendoSlya(true);
-    try {
-      const { blob, nombre } = await pedirServidor("slya");
-      const { vistaPrevia } = await import("@/lib/general/navegador");
-      const imagenes = await vistaPrevia(
-        new Uint8Array(await blob.arrayBuffer()),
-      );
-      setSlyaLista({ clave: claveSlya, blob, nombre, imagenes });
-    } catch (e) {
-      toast.error("No se pudo preparar", (e as Error).message);
-    } finally {
-      setViendoSlya(false);
-    }
+  /** Arma la SLYA en el equipo, sobre la plantilla oficial (la cédula del coordinador no sale del equipo). */
+  async function armarSlya(): Promise<{ blob: Blob; nombre: string } | null> {
+    if (!fuentes) return null;
+    const plantilla = new Uint8Array(
+      await (await fetch("/plantillas-opc/Plantilla_SLYA.pdf")).arrayBuffer(),
+    );
+    const { generarSlya } = await import("@/lib/opc/generar");
+    const datos = {
+      ...dep,
+      coordinador: slyaCoordinador.trim(),
+      cedulaCoordinador,
+      eventos: eventos
+        .map((e, i) => ({ e, c: calcEventos[i] }))
+        .filter(({ e }) => e.evento.trim())
+        .map(({ e, c }) => ({
+          evento: e.evento.trim(),
+          fecha: e.fecha,
+          llegada: c.llegada,
+          salida: c.salida,
+          horas: c.horas,
+          valor: c.valor,
+        })),
+    };
+    const out = await generarSlya(datos, plantilla, fuentes, semilla + 1);
+    const nombre =
+      `SLYA ${dep.dependencia}`
+        .replace(/[<>:"/\\|?*\u0000-\u001f]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim() + ".pdf";
+    return {
+      blob: new Blob([new Uint8Array(out)], { type: "application/pdf" }),
+      nombre,
+    };
   }
+
+  // La vista previa de la SLYA siempre a la vista: se rehace sola con cada cambio.
+  useEffect(() => {
+    if (faltaSlya || !fuentes) return;
+    let vigente = true;
+    setViendoSlya(true);
+    const t = window.setTimeout(async () => {
+      try {
+        const r = await armarSlya();
+        if (!r || !vigente) return;
+        const { vistaPrevia } = await import("@/lib/general/navegador");
+        const imagenes = await vistaPrevia(
+          new Uint8Array(await r.blob.arrayBuffer()),
+        );
+        if (vigente) setSlyaLista({ clave: claveSlya, ...r, imagenes });
+      } catch {
+        /* la descarga mostrará el error */
+      } finally {
+        if (vigente) setViendoSlya(false);
+      }
+    }, 500);
+    return () => {
+      vigente = false;
+      window.clearTimeout(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [claveSlya, faltaSlya, !!fuentes, semilla]);
 
   async function descargarSlya() {
     if (faltaSlya) return toast.error("Falta un dato", faltaSlya);
     setGenerando("slya");
     try {
-      if (slyaLista && slyaVigente) saveBlob(slyaLista.blob, slyaLista.nombre);
-      else {
-        const { blob, nombre } = await pedirServidor("slya");
-        saveBlob(blob, nombre);
-      }
+      const r = slyaLista && slyaVigente ? slyaLista : await armarSlya();
+      if (!r)
+        throw new Error("Se están cargando las letras; intenta de nuevo.");
+      saveBlob(r.blob, r.nombre);
+      recordarDependencia();
       toast.success("Planilla SLYA descargada");
     } catch (e) {
       toast.error("No se pudo generar", (e as Error).message);
@@ -925,13 +971,15 @@ export default function PlanillaOpcPage() {
             </Paso>
             <p className="mt-1 text-[13px] text-muted">
               Cada dependencia tiene su propio centro de costos: revísalo
-              siempre. Va en la OPC y en la SLYA.
+              siempre. Va en la OPC y en la SLYA (la cuenta se pide abajo, en la
+              SLYA).
             </p>
             <p className="mt-2 border-l-2 border-brand pl-3 text-[13px]">
-              Estas casillas y las del paso 3 son las líneas de arriba de la hoja
-              (encabezado). Si en la hoja están <b>vacías</b>, se escriben con
-              lo que pongas aquí. Si ya están <b>escritas</b>, se leen de la hoja;
-              para cambiar una, usa «Corregir en la hoja» debajo de la casilla.
+              Estas casillas y las del paso 3 son las líneas de arriba de la
+              hoja (encabezado). Si en la hoja están <b>vacías</b>, se escriben
+              con lo que pongas aquí. Si ya están <b>escritas</b>, se leen de la
+              hoja; para cambiar una, usa «Corregir en la hoja» debajo de la
+              casilla.
             </p>
             <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               <Field
@@ -1002,15 +1050,6 @@ export default function PlanillaOpcPage() {
                     onChange={(e) =>
                       setDep({ ...dep, proyecto: e.target.value })
                     }
-                  />
-                )}
-              </Field>
-              <Field label="Cuenta" hint="Solo va en la SLYA">
-                {(id) => (
-                  <Input
-                    id={id}
-                    value={dep.cuenta}
-                    onChange={(e) => setDep({ ...dep, cuenta: e.target.value })}
                   />
                 )}
               </Field>
@@ -1479,10 +1518,10 @@ export default function PlanillaOpcPage() {
             </summary>
             <p className="mt-1 text-[13px] text-muted">
               Una fila por evento que hiciste en esta dependencia (hasta 12 por
-              hoja), con la dependencia, el centro de costos y la cuenta del
+              hoja), con la dependencia y el centro de costos del
               paso 2.
             </p>
-            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <div className="mt-4 grid gap-4 sm:grid-cols-3">
               <Field label="Nombre del coordinador">
                 {(id) => (
                   <Input
@@ -1503,6 +1542,15 @@ export default function PlanillaOpcPage() {
                         soloDigitos(e.target.value).slice(0, 12),
                       )
                     }
+                  />
+                )}
+              </Field>
+              <Field label="Cuenta" hint="Se recuerda con la dependencia">
+                {(id) => (
+                  <Input
+                    id={id}
+                    value={dep.cuenta}
+                    onChange={(e) => setDep({ ...dep, cuenta: e.target.value })}
                   />
                 )}
               </Field>
@@ -1627,16 +1675,6 @@ export default function PlanillaOpcPage() {
               </div>
               <div className="flex flex-wrap gap-2">
                 <Button
-                  size="lg"
-                  loading={viendoSlya}
-                  disabled={!!generando || viendoSlya || !!faltaSlya}
-                  onClick={verSlya}
-                >
-                  {slyaVigente
-                    ? "Actualizar vista previa"
-                    : "Ver antes de descargar"}
-                </Button>
-                <Button
                   variant="primary"
                   size="lg"
                   icon={<IconDownload width={16} height={16} />}
@@ -1649,38 +1687,49 @@ export default function PlanillaOpcPage() {
                 </Button>
               </div>
             </div>
-            {slyaLista && (
-              <div className="mt-5">
-                <p className="mb-2 flex items-center gap-1.5 text-[13px] font-bold">
-                  {slyaVigente ? (
-                    <>
-                      <IconCheck width={15} height={15} className="text-ok" />{" "}
-                      Así queda la SLYA
-                    </>
-                  ) : (
-                    <span className="text-muted">
-                      Cambiaste algo: actualiza la vista previa.
-                    </span>
-                  )}
-                </p>
-                <div className={cx("space-y-3", !slyaVigente && "opacity-50")}>
-                  {slyaLista.imagenes.map((src, k) => (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      key={k}
-                      src={src}
-                      alt={`Vista previa de la SLYA, página ${k + 1}`}
-                      className="w-full rounded-box border border-border bg-white"
-                    />
-                  ))}
-                </div>
-              </div>
-            )}
-            {faltaSlya && (
-              <p className="mt-2 text-right text-[12px] text-muted">
-                {faltaSlya}
+            <div className="mt-5">
+              <p className="mb-2 flex items-center gap-1.5 text-[13px] font-bold">
+                {faltaSlya ? (
+                  <span className="text-muted">Vista previa: {faltaSlya}</span>
+                ) : viendoSlya || !slyaVigente ? (
+                  <span className="text-muted">
+                    Actualizando la vista previa…
+                  </span>
+                ) : (
+                  <>
+                    <IconCheck width={15} height={15} className="text-ok" /> Así
+                    queda la SLYA (se actualiza sola)
+                  </>
+                )}
               </p>
-            )}
+              {!slyaLista && (
+                <div className="grid h-40 place-items-center rounded-box border border-dashed border-border text-[13px] text-muted">
+                  {faltaSlya
+                    ? "Aparece cuando completes los datos de arriba."
+                    : "Preparando la vista previa…"}
+                </div>
+              )}
+              {slyaLista && (
+                <div>
+                  <div
+                    className={cx(
+                      "space-y-3 transition-opacity",
+                      !slyaVigente && "opacity-60",
+                    )}
+                  >
+                    {slyaLista.imagenes.map((src, k) => (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        key={k}
+                        src={src}
+                        alt={`Vista previa de la SLYA, página ${k + 1}`}
+                        className="w-full rounded-box border border-border bg-white"
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
           </details>
         </div>
 
