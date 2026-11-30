@@ -121,3 +121,45 @@ describe("Planilla OPC y SLYA", () => {
     expect(generarOpcSchema.safeParse({ ...base, comun: { ...base.comun, centroCostos: "35010001" } }).success).toBe(true);
   });
 });
+
+describe("Planilla OPC firmada", () => {
+  it("encuentra las filas (hoja de 10), quién tiene nombre y firma, cuáles ya traen horas y el total", async () => {
+    const { detectarHojaOpc, trazosHojaOpc } = await import("@/lib/opc/hoja");
+    const k = 2;
+    const w = 792 * k;
+    const h = 612 * k;
+    const gris = new Uint8Array(w * h).fill(255);
+    const pinta = (x0: number, y0: number, x1: number, y1: number) => {
+      for (let y = Math.round(y0 * k); y <= Math.round(y1 * k); y++) for (let x = Math.round(x0 * k); x <= Math.round(x1 * k); x++) gris[y * w + x] = 0;
+    };
+    // Tabla de 10 filas de 19 pt (como la hoja ampliada) y recuadro del total.
+    const bordes = Array.from({ length: 11 }, (_, i) => 364.2 + i * 19);
+    for (const y of [336.9, ...bordes]) pinta(41.4, y, 760.1, y + 0.5);
+    for (const x of OPC.bordesX) pinta(x, 336.9, x + 0.5, bordes[10]);
+    pinta(445.4, 573.2, 539, 573.7);
+    // Tinta: nombre en filas 1-3, firma en 1-2, horas ya escritas en la 3; encabezado: evento escrito.
+    const garabato = (x0: number, x1: number, y: number) => {
+      for (let x = x0; x < x1; x += 3) pinta(x, y + 6, x + 1, y + 13);
+    };
+    for (const i of [0, 1, 2]) garabato(70, 200, bordes[i]);
+    for (const i of [0, 1]) garabato(560, 700, bordes[i]);
+    garabato(450, 480, bordes[2]);
+    garabato(180, 400, OPC.campos.evento.linea - 12);
+
+    const d = detectarHojaOpc({ w, h, gris, k })!;
+    expect(d.filas).toHaveLength(10);
+    expect(d.filas.map((f) => f.conNombre)).toEqual([true, true, true, false, false, false, false, false, false, false]);
+    expect(d.filas.map((f) => f.conFirma).slice(0, 3)).toEqual([true, true, false]);
+    expect(d.filas.map((f) => f.yaLlena).slice(0, 3)).toEqual([false, false, true]);
+    expect(Math.round(d.total!.y0)).toBe(554);
+    expect(d.encabezadoEscrito).toEqual(["evento"]);
+
+    // Solo se escribe LLEGADA…VALOR, el total y el encabezado que falta; nunca NOMBRE, CÉDULA, TELÉFONO ni FIRMA.
+    const filas = d.filas.filter((f) => f.conNombre && !f.yaLlena).map((f) => ({ pagina: 0, y0: f.y0, y1: f.y1, llegada: "08:00", salida: "12:00", horas: 4, valor: 40000 }));
+    const t = trazosHojaOpc(filas, { pagina: 0, celda: d.total!, valor: 80000 }, [{ pagina: 0, campo: "centroCostos", texto: "35010001" }]);
+    const tabla = t.filter((x) => x.celda.y0 > 360);
+    expect(tabla.every((x) => x.celda.x0 >= OPC.columnas.llegada.x0 && x.celda.x1 <= OPC.columnas.valor.x1)).toBe(true);
+    expect(t.find((x) => x.texto === "80.000")).toBeTruthy();
+    expect(t.some((x) => x.texto === "35010001")).toBe(true);
+  });
+});

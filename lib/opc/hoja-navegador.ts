@@ -1,0 +1,87 @@
+/**
+ * Planilla OPC firmada, en el navegador: pdf.js dibuja cada página, se detectan las filas y se lee el
+ * nombre que Goodnotes reconoció en cada una (capa de texto invisible). Nada sale del equipo.
+ */
+import type { PaginaGeo } from "@/lib/general/completar";
+import { escalaSegura, liberar, pdfjs } from "@/lib/general/navegador";
+import { detectarHojaOpc, type HojaDetectada } from "./hoja";
+import { OPC } from "./plantillas";
+
+export interface PaginaHoja extends HojaDetectada {
+  /** índice de la página en el PDF */
+  n: number;
+  /** nombre reconocido por fila ("" si no hay) */
+  nombres: string[];
+  geo: PaginaGeo;
+}
+
+interface ItemTexto {
+  str: string;
+  transform: number[];
+  width: number;
+}
+
+/** Junta los trozos de una fila de izquierda a derecha, con espacio solo donde hay hueco entre ellos. */
+function unir(trozos: Array<{ x0: number; x1: number; t: string; alto: number }>): string {
+  const orden = [...trozos].sort((a, b) => a.x0 - b.x0);
+  let out = "";
+  orden.forEach((p, i) => {
+    const antes = orden[i - 1];
+    out += antes && p.x0 - antes.x1 > Math.max(1.2, p.alto * 0.18) ? ` ${p.t}` : p.t;
+  });
+  return out.replace(/\s+/g, " ").trim();
+}
+
+export async function analizarHojaOpc(bytes: Uint8Array): Promise<PaginaHoja[]> {
+  const lib = await pdfjs();
+  const doc = await lib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise;
+  const out: PaginaHoja[] = [];
+  try {
+    for (let n = 1; n <= doc.numPages; n++) {
+      const page = await doc.getPage(n);
+      const vp1 = page.getViewport({ scale: 1 });
+      // La plantilla es carta horizontal: otra medida no es esta hoja (p. ej. una foto).
+      if (Math.abs(vp1.width - 792) > 12 || Math.abs(vp1.height - 612) > 12) continue;
+      const k = escalaSegura(vp1.width, vp1.height, 3);
+      const vp = page.getViewport({ scale: k });
+      const canvas = Object.assign(document.createElement("canvas"), { width: Math.round(vp.width), height: Math.round(vp.height) });
+      const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvasContext: ctx, viewport: vp }).promise;
+      const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      liberar(canvas);
+      const gris = new Uint8Array(img.width * img.height);
+      for (let i = 0, j = 0; i < img.data.length; i += 4, j++) gris[j] = (img.data[i] * 299 + img.data[i + 1] * 587 + img.data[i + 2] * 114) / 1000;
+      const det = detectarHojaOpc({ w: img.width, h: img.height, gris, k });
+      if (!det) continue;
+
+      // Nombre reconocido por fila: cada palabra va a la fila y columna NOMBRE donde cae su centro, y se
+      // unen por su posición (un espacio solo donde hay hueco: hay PDF que traen cada letra aparte).
+      const nombres = det.filas.map(() => [] as Array<{ x0: number; x1: number; t: string; alto: number }>);
+      const col = OPC.columnas.nombre;
+      const contenido = await page.getTextContent().catch(() => ({ items: [] as unknown[] }));
+      for (const raw of contenido.items) {
+        const it = raw as ItemTexto;
+        if (!it.str?.trim() || !it.transform) continue;
+        const [x, y] = vp1.convertToViewportPoint(it.transform[4], it.transform[5]);
+        const alto = Math.hypot(it.transform[2], it.transform[3]);
+        const cy = y - alto * 0.35;
+        const fila = det.filas.findIndex((f) => cy >= f.y0 && cy <= f.y1);
+        if (fila < 0) continue;
+        let pos = 0;
+        const porLetra = it.width / Math.max(it.str.length, 1);
+        for (const palabra of it.str.split(/(\s+)/)) {
+          const x0 = x + pos * porLetra;
+          const x1 = x0 + palabra.length * porLetra;
+          pos += palabra.length;
+          if (palabra.trim() && (x0 + x1) / 2 >= col.x0 && (x0 + x1) / 2 <= col.x1) nombres[fila].push({ x0, x1, t: palabra.trim(), alto });
+        }
+      }
+      out.push({ ...det, n: n - 1, nombres: nombres.map(unir), geo: { pxPorPt: 1, aPdf: (x, y) => vp1.convertToPdfPoint(x, y) as [number, number] } });
+    }
+  } finally {
+    await doc.destroy();
+  }
+  return out;
+}

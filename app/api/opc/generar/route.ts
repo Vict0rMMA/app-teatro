@@ -2,10 +2,9 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { handleError, HttpError, rateLimit, requireSeccion, requireUser } from "@/lib/api";
-import { adminDb } from "@/lib/firebase/admin";
-import { normalize } from "@/lib/format";
 import { generarOpc, generarSlya } from "@/lib/opc/generar";
-import { generarOpcSchema, type Dependencia } from "@/lib/opc/schema";
+import { recordarDependencia } from "@/lib/opc/dependencias";
+import { generarOpcSchema } from "@/lib/opc/schema";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,18 +18,6 @@ const leer = (...p: string[]) => readFile(path.join(process.cwd(), ...p)).then((
 /** Nombre de archivo seguro: "OPC Énfasis II.pdf". */
 const archivo = (prefijo: string, nombre: string) =>
   `${prefijo} ${nombre.replace(/[<>:"/\\|?*\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim()}`.slice(0, 90).trim() + ".pdf";
-
-/** Recuerda los datos de la dependencia (sin cédulas ni teléfonos), máximo 40, la más reciente primero. */
-async function recordar(uid: string, d: Dependencia) {
-  const ref = adminDb().collection("opcDependencias").doc(uid);
-  await adminDb().runTransaction(async (tx) => {
-    const snap = await tx.get(ref);
-    const lista: Dependencia[] = Array.isArray(snap.data()?.lista) ? snap.data()!.lista : [];
-    const otras = lista.filter((x) => normalize(x.dependencia) !== normalize(d.dependencia));
-    const nueva = { dependencia: d.dependencia, centroCostos: d.centroCostos, area: d.area, proyecto: d.proyecto, cuenta: d.cuenta };
-    tx.set(ref, { uid, lista: [nueva, ...otras].slice(0, 40), actualizado: Date.now() });
-  });
-}
 
 /**
  * Genera la planilla OPC y/o la SLYA escritas a mano sobre las plantillas. Devuelve un PDF (una sola)
@@ -67,7 +54,7 @@ export async function POST(req: Request) {
     }
 
     // Si no se pudiera recordar, la descarga igual sale.
-    await recordar(user.uid, d.comun).catch((e) => console.error("[opc] recordar dependencia", e));
+    await recordarDependencia(user.uid, d.comun).catch((e) => console.error("[opc] recordar dependencia", e));
 
     if (pdfs.length === 1) {
       return new NextResponse(Buffer.from(pdfs[0].bytes), {

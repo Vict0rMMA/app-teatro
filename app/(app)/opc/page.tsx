@@ -1,17 +1,20 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSession } from "@/components/auth-provider";
 import { filenameFrom, saveBlob } from "@/components/hooks";
-import { IconCheck, IconDownload, IconPlus, IconTrash, IconUpload } from "@/components/icons";
+import { IconAlert, IconCheck, IconDownload, IconPlus, IconTrash, IconUpload } from "@/components/icons";
 import { useToast } from "@/components/toast";
 import { Button, Field, Input, Notice, PageHeader, cx } from "@/components/ui";
 import { borrarBorrador, guardarBorrador, leerBorrador } from "@/lib/borrador";
 import { apiFetch } from "@/lib/firebase/client";
-import { diffHoras, formatMiles, normalize, titleCase } from "@/lib/format";
-import { horasOpc, valorOpc } from "@/lib/opc/formato";
+import { diffHoras, formatMiles, normalize } from "@/lib/format";
+import type { PaginaGeo } from "@/lib/general/completar";
+import { similitud } from "@/lib/general/emparejar";
+import { fechaOpc, horaOpc, horasOpc, valorOpc } from "@/lib/opc/formato";
+import { trazosHojaOpc, type CampoOpc } from "@/lib/opc/hoja";
+import type { PaginaHoja } from "@/lib/opc/hoja-navegador";
 import type { Dependencia } from "@/lib/opc/schema";
-import { fromMin, toMin } from "@/lib/registro/calculo";
 import { withDefaults } from "@/lib/schemas";
 
 /** Persona de la planilla OPC. Llegada/salida vacías = las del evento; horas/valor vacíos = calculados. */
@@ -26,6 +29,8 @@ interface Persona {
   salida: string;
   horas: string;
   valor: string;
+  /** fila de la hoja firmada donde está la persona (página y fila detectadas) */
+  ref?: { pagina: number; fila: number };
 }
 
 interface EventoSlya {
@@ -38,9 +43,10 @@ interface EventoSlya {
   valor: string;
 }
 
-/** Lo que se guarda en el equipo (12 h) por si se recarga: nunca cédulas ni teléfonos. */
+/** Lo que se guarda en el equipo (12 h) por si se recarga: nunca cédulas ni teléfonos escritos aquí. */
 interface Borrador {
   dep: Dependencia;
+  hoja?: { nombre: string; bytes: Uint8Array } | null;
   evento: string;
   fecha: string;
   horaCitacion: string;
@@ -55,6 +61,7 @@ interface Borrador {
 }
 
 const VACIA: Dependencia = { dependencia: "", centroCostos: "", area: "", proyecto: "", cuenta: "" };
+const FUENTES = ["PatrickHand-Regular.ttf", "GochiHand-Regular.ttf"];
 let siguiente = 1;
 const nuevaPersona = (p: Partial<Persona> = {}): Persona => ({ id: siguiente++, coord: false, nombre: "", cedula: "", telefono: "", llegada: "", salida: "", horas: "", valor: "", ...p });
 const nuevoEvento = (p: Partial<EventoSlya> = {}): EventoSlya => ({ id: siguiente++, evento: "", fecha: "", llegada: "", salida: "", horas: "", valor: "", ...p });
@@ -76,6 +83,32 @@ function efectivos(f: { llegada: string; salida: string; horas: string; valor: s
   return { llegada, salida, horas, valor };
 }
 
+/** Personas de la hoja firmada: filas con nombre que aún no traen horas. El coordinador queda marcado. */
+function personasDeHoja(paginas: PaginaHoja[], coordinador: string): Persona[] {
+  const out: Persona[] = [];
+  paginas.forEach((pg, i) =>
+    pg.filas.forEach((f, j) => {
+      if (!f.conNombre || f.yaLlena) return;
+      const nombre = pg.nombres[j] || "";
+      out.push(nuevaPersona({ nombre, ref: { pagina: i, fila: j }, coord: !!coordinador.trim() && !!nombre && similitud(nombre, coordinador) >= 0.6 }));
+    }),
+  );
+  return out;
+}
+
+const NOMBRE_CAMPO: Record<CampoOpc, string> = {
+  evento: "evento",
+  area: "área",
+  dependencia: "dependencia",
+  proyecto: "proyecto",
+  fecha: "fecha",
+  centroCostos: "centro de costos",
+  horaCitacion: "citación",
+  horaEvento: "hora del evento",
+  horaFin: "finalización",
+  firmaCoordinador: "firma del coordinador",
+};
+
 export default function PlanillaOpcPage() {
   const { profile, user } = useSession();
   const toast = useToast();
@@ -84,6 +117,9 @@ export default function PlanillaOpcPage() {
   const [guardadas, setGuardadas] = useState<Dependencia[]>([]);
   const [dep, setDep] = useState<Dependencia>(VACIA);
   const [precargada, setPrecargada] = useState(false);
+  const [hoja, setHoja] = useState<{ nombre: string; bytes: Uint8Array } | null>(null);
+  const [paginas, setPaginas] = useState<PaginaHoja[] | null>(null);
+  const [manual, setManual] = useState(false);
   const [evento, setEvento] = useState("");
   const [fecha, setFecha] = useState("");
   const [horaCitacion, setHoraCitacion] = useState("");
@@ -91,17 +127,23 @@ export default function PlanillaOpcPage() {
   const [horaFin, setHoraFin] = useState("");
   const [coordinador, setCoordinador] = useState(profile.nombre ?? "");
   const [valorHora, setValorHora] = useState(formatMiles(defaults.valorHora));
-  const [personal, setPersonal] = useState<Persona[]>([nuevaPersona()]);
+  const [personal, setPersonal] = useState<Persona[]>([]);
   const [slyaCoordinador, setSlyaCoordinador] = useState(profile.nombre ?? "");
   const [cedulaCoordinador, setCedulaCoordinador] = useState("");
   // Valor por hora del coordinador: su fila en la OPC y la SLYA (en los formatos llenos: 2 h = 22.000).
   const [slyaValorHora, setSlyaValorHora] = useState("11.000");
   const [eventos, setEventos] = useState<EventoSlya[]>([nuevoEvento()]);
   const [leyendo, setLeyendo] = useState(false);
-  const [registroNombre, setRegistroNombre] = useState("");
-  const [generando, setGenerando] = useState<"" | "opc" | "slya" | "ambos">("");
+  const [generando, setGenerando] = useState<"" | "opc" | "slya">("");
   const [error, setError] = useState("");
   const [restaurado, setRestaurado] = useState(false);
+  const [fuentes, setFuentes] = useState<Uint8Array[] | null>(null);
+  const [semilla, setSemilla] = useState(() => Math.floor(Math.random() * 2 ** 31));
+  const [previa, setPrevia] = useState<string[] | null>(null);
+  const [actualizando, setActualizando] = useState(false);
+  const ultimoPdf = useRef<{ clave: string; out: Uint8Array } | null>(null);
+
+  const conHoja = !!hoja && !!paginas;
 
   // Dependencias ya usadas (centro de costos, área, proyecto, cuenta).
   useEffect(() => {
@@ -111,12 +153,20 @@ export default function PlanillaOpcPage() {
       .catch(() => undefined);
   }, []);
 
+  // Letras manuscritas (una vez; quedan en caché del navegador).
+  useEffect(() => {
+    void Promise.all(FUENTES.map((f) => fetch(`/fonts/manuscrita/${f}`).then((r) => r.arrayBuffer())))
+      .then((b) => setFuentes(b.map((x) => new Uint8Array(x))))
+      .catch(() => undefined);
+  }, []);
+
   // ---- Borrador en el equipo ----
   const claveBorrador = `opc:${user.uid}`;
   useEffect(() => {
+    let vivo = true;
     void leerBorrador<Borrador>(claveBorrador)
-      .then((b) => {
-        if (!b) return;
+      .then(async (b) => {
+        if (!b || !vivo) return;
         setDep(b.dep);
         setEvento(b.evento);
         setFecha(b.fecha);
@@ -125,18 +175,40 @@ export default function PlanillaOpcPage() {
         setHoraFin(b.horaFin);
         setCoordinador(b.coordinador);
         setValorHora(b.valorHora);
-        if (b.personal.length) setPersonal(b.personal.map((p) => nuevaPersona({ ...p, cedula: "", telefono: "" })));
         setSlyaCoordinador(b.slyaCoordinador);
-        setSlyaValorHora(b.slyaValorHora);
+        setSlyaValorHora(b.slyaValorHora || "11.000");
         if (b.eventos.length) setEventos(b.eventos.map((e) => nuevoEvento(e)));
+        const personas = b.personal.map((p) => nuevaPersona({ ...p, cedula: "", telefono: "" }));
+        if (b.hoja) {
+          setLeyendo(true);
+          const { analizarHojaOpc } = await import("@/lib/opc/hoja-navegador");
+          const pags = await analizarHojaOpc(b.hoja.bytes).catch(() => null);
+          if (!vivo) return;
+          if (pags?.length) {
+            setHoja(b.hoja);
+            setPaginas(pags);
+            setPersonal(personas.filter((p) => p.ref && pags[p.ref.pagina]?.filas[p.ref.fila]));
+          }
+        } else if (personas.length) {
+          setManual(true);
+          setPersonal(personas);
+        }
       })
-      .finally(() => setRestaurado(true));
+      .finally(() => {
+        if (!vivo) return;
+        setLeyendo(false);
+        setRestaurado(true);
+      });
+    return () => {
+      vivo = false;
+    };
   }, [claveBorrador]);
   useEffect(() => {
     if (!restaurado) return;
     const t = window.setTimeout(() => {
       void guardarBorrador<Borrador>(claveBorrador, {
         dep,
+        hoja,
         evento,
         fecha,
         horaCitacion,
@@ -151,19 +223,22 @@ export default function PlanillaOpcPage() {
       });
     }, 500);
     return () => window.clearTimeout(t);
-  }, [restaurado, claveBorrador, dep, evento, fecha, horaCitacion, horaEvento, horaFin, coordinador, valorHora, personal, slyaCoordinador, slyaValorHora, eventos]);
+  }, [restaurado, claveBorrador, dep, hoja, evento, fecha, horaCitacion, horaEvento, horaFin, coordinador, valorHora, personal, slyaCoordinador, slyaValorHora, eventos]);
 
   function empezarDeNuevo() {
     setDep(VACIA);
     setPrecargada(false);
+    setHoja(null);
+    setPaginas(null);
+    setManual(false);
     setEvento("");
     setFecha("");
     setHoraCitacion("");
     setHoraEvento("");
     setHoraFin("");
-    setPersonal([nuevaPersona()]);
+    setPersonal([]);
     setEventos([nuevoEvento()]);
-    setRegistroNombre("");
+    setPrevia(null);
     setError("");
     void borrarBorrador(claveBorrador);
   }
@@ -180,105 +255,151 @@ export default function PlanillaOpcPage() {
     }
   }
 
-  async function subirRegistro(f: File | null | undefined) {
+  async function subirHoja(f: File | null | undefined) {
     if (!f) return;
     setError("");
-    if (!/\.(docx|pdf)$/i.test(f.name)) return setError("El registro debe ser Word (.docx) o PDF.");
-    if (f.size > 10 * 1024 * 1024) return setError("El archivo supera 10 MB.");
+    if (!(f.type === "application/pdf" || /\.pdf$/i.test(f.name))) return setError("Sube el PDF de la planilla OPC (el que exporta Goodnotes).");
+    if (f.size > 15 * 1024 * 1024) return setError("El archivo supera 15 MB.");
     setLeyendo(true);
+    setPrevia(null);
     try {
-      const body = new FormData();
-      body.append("file", f);
-      const res = await apiFetch("/api/opc/leer", { method: "POST", body });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error ?? "No se pudo leer el registro.");
-      if (data.evento) setEvento(titleCase(String(data.evento)));
-      if (data.fecha) setFecha(String(data.fecha));
-      if (data.horaCitacion) setHoraCitacion(String(data.horaCitacion));
-      if (data.horaEvento) setHoraEvento(String(data.horaEvento));
-      if (data.salida) setHoraFin(String(data.salida));
-      const filas = (data.personal as Array<{ nombre: string; cedula: string; telefono: string; cargo: string; llegada: string | null; salida: string | null; horas: number | null }>)
-        .filter((p) => p.nombre?.trim())
-        .map((p) => {
-          // Quien trae horas distintas: su llegada sale de su salida menos sus horas.
-          const salida = p.salida ?? "";
-          const fin = salida || data.salida || "";
-          const llegada = p.llegada ?? (p.horas && fin ? fromMin(toMin(fin) - p.horas * 60) : "");
-          return nuevaPersona({
-            coord: p.cargo === "C",
-            nombre: titleCase(p.nombre),
-            cedula: soloDigitos(p.cedula ?? ""),
-            telefono: soloDigitos(p.telefono ?? ""),
-            llegada: llegada === data.horaCitacion ? "" : llegada,
-            salida: salida === data.salida ? "" : salida,
-          });
-        });
-      if (!filas.length) throw new Error("El registro no trae personal.");
-      // El coordinador va primero, como en los formatos llenos.
-      setPersonal([...filas.filter((x) => x.coord), ...filas.filter((x) => !x.coord)]);
-      setRegistroNombre(`${f.name} · ${filas.length} personas`);
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      const { analizarHojaOpc } = await import("@/lib/opc/hoja-navegador");
+      const pags = await analizarHojaOpc(bytes);
+      if (!pags.length) throw new Error("No encontré la tabla de la planilla OPC. Sube el PDF de la hoja (no una foto ni otro formato).");
+      const personas = personasDeHoja(pags, coordinador);
+      setHoja({ nombre: f.name.replace(/\.[^.]+$/, ""), bytes });
+      setPaginas(pags);
+      setManual(false);
+      // El coordinador primero en la lista (en la hoja queda donde lo escribieron).
+      setPersonal(personas);
+      setSemilla(Math.floor(Math.random() * 2 ** 31));
+      if (!personas.length) setError("La hoja no tiene filas por llenar: o está vacía o todas ya traen horas.");
     } catch (e) {
-      setError((e as Error).message);
+      setHoja(null);
+      setPaginas(null);
+      setError((e as Error).message || "No se pudo abrir la hoja.");
     } finally {
       setLeyendo(false);
     }
   }
 
   const vh = Number(soloDigitos(valorHora)) || 0;
-  const vhSlya = Number(soloDigitos(slyaValorHora)) || 0;
-  const calcPersonal = personal.map((p) => efectivos(p, horaCitacion, horaFin, p.coord ? vhSlya : vh));
+  const vhCoord = Number(soloDigitos(slyaValorHora)) || 0;
+  const calcPersonal = personal.map((p) => efectivos(p, horaCitacion, horaFin, p.coord ? vhCoord : vh));
   const hayCoordinador = personal.some((p) => p.coord);
-  const calcEventos = eventos.map((e) => efectivos(e, "", "", vhSlya));
+  const calcEventos = eventos.map((e) => efectivos(e, "", "", vhCoord));
   const totalOpc = calcPersonal.reduce((a, f) => a + (f.valor ?? 0), 0);
   const totalSlya = calcEventos.reduce((a, f) => a + (f.valor ?? 0), 0);
 
-  const faltaDep = !dep.dependencia.trim() ? "Escribe la dependencia encargada." : !dep.centroCostos.trim() ? "Falta el centro de costos (cada dependencia tiene uno distinto)." : "";
-  const personasValidas = personal.filter((p) => p.nombre.trim());
+  // Lo que la hoja ya trae escrito en el encabezado (no se toca).
+  const escritos = useMemo(() => new Set<CampoOpc>(paginas?.[0]?.encabezadoEscrito ?? []), [paginas]);
+  const yaLlenas = paginas?.reduce((a, p) => a + p.filas.filter((f) => f.conNombre && f.yaLlena).length, 0) ?? 0;
+  const sinFirma = conHoja ? personal.filter((p) => p.ref && !paginas![p.ref.pagina].filas[p.ref.fila].conFirma) : [];
+
+  const faltaDep = !dep.dependencia.trim() && !escritos.has("dependencia") ? "Escribe la dependencia encargada." : !dep.centroCostos.trim() && !escritos.has("centroCostos") ? "Falta el centro de costos (cada dependencia tiene uno distinto)." : "";
+  const personasValidas = conHoja ? personal : personal.filter((p) => p.nombre.trim());
+  const sinHoras = personal.filter((p, i) => personasValidas.includes(p) && calcPersonal[i].horas == null).length;
   const eventosValidos = eventos.filter((e) => e.evento.trim());
-  const faltaOpc = faltaDep || (!evento.trim() ? "Escribe el nombre del evento." : !personasValidas.length ? "Agrega al menos una persona." : "");
-  const faltaSlya = faltaDep || (!slyaCoordinador.trim() ? "Escribe el nombre del coordinador." : !eventosValidos.length ? "Agrega al menos un evento a la SLYA." : "");
+  const faltaOpc =
+    faltaDep ||
+    (!conHoja && !manual
+      ? "Sube la planilla OPC firmada."
+      : !evento.trim() && !escritos.has("evento")
+        ? "Escribe el nombre del evento."
+        : !personasValidas.length
+          ? "No hay personas por llenar."
+          : sinHoras
+            ? "Falta la hora de citación o de finalización (o las horas de alguien)."
+            : "");
+  const faltaSlya = !dep.dependencia.trim() ? "Escribe la dependencia encargada." : !dep.centroCostos.trim() ? "Falta el centro de costos." : !slyaCoordinador.trim() ? "Escribe el nombre del coordinador." : !eventosValidos.length ? "Agrega al menos un evento a la SLYA." : "";
 
   const sugerencias = useMemo(() => guardadas.map((g) => g.dependencia), [guardadas]);
 
-  async function descargar(documento: "opc" | "slya" | "ambos") {
-    const falta = documento === "opc" ? faltaOpc : documento === "slya" ? faltaSlya : faltaOpc || faltaSlya;
-    if (falta) return toast.error("Falta un dato", falta);
-    setGenerando(documento);
-    try {
-      const body = {
-        documento,
-        comun: dep,
-        opc: {
-          evento,
-          fecha,
-          horaCitacion,
-          horaEvento,
-          horaFin,
-          coordinador,
-          personal: personal
-            .map((p, i) => ({ p, c: calcPersonal[i] }))
-            .filter(({ p }) => p.nombre.trim())
-            .map(({ p, c }) => ({ nombre: p.nombre, cedula: p.cedula, telefono: p.telefono, llegada: c.llegada, salida: c.salida, horas: c.horas, valor: c.valor })),
-        },
-        slya: {
-          coordinador: slyaCoordinador,
-          cedulaCoordinador,
-          eventos: eventos
-            .map((e, i) => ({ e, c: calcEventos[i] }))
-            .filter(({ e }) => e.evento.trim())
-            .map(({ e, c }) => ({ evento: e.evento, fecha: e.fecha, llegada: c.llegada, salida: c.salida, horas: c.horas, valor: c.valor })),
-        },
-      };
-      const res = await apiFetch("/api/opc/generar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.error ?? "No se pudo generar la planilla.");
+  /** Valores del encabezado tal como se escriben a mano. */
+  const encabezado: Record<CampoOpc, string> = {
+    evento,
+    area: dep.area,
+    dependencia: dep.dependencia,
+    proyecto: dep.proyecto,
+    fecha: fechaOpc(fecha),
+    centroCostos: dep.centroCostos,
+    horaCitacion: horaOpc(horaCitacion),
+    horaEvento: horaOpc(horaEvento),
+    horaFin: horaOpc(horaFin),
+    firmaCoordinador: coordinador,
+  };
+
+  /** La hoja firmada con llegada, salida, horas, valor, total y el encabezado que falte. */
+  async function armarHoja(): Promise<Uint8Array | null> {
+    if (!hoja || !paginas || !fuentes) return null;
+    const filas = personal
+      .map((p, i) => ({ p, c: calcPersonal[i] }))
+      .filter(({ p }) => p.ref)
+      .map(({ p, c }) => {
+        const pg = paginas[p.ref!.pagina];
+        const f = pg.filas[p.ref!.fila];
+        return { pagina: pg.n, y0: f.y0, y1: f.y1, llegada: c.llegada, salida: c.salida, horas: c.horas, valor: c.valor };
+      });
+    const usadas = paginas.filter((_, i) => personal.some((p) => p.ref?.pagina === i));
+    const ultima = usadas[usadas.length - 1];
+    const total = ultima?.total ? { pagina: ultima.n, celda: ultima.total, valor: totalOpc } : null;
+    const enc = paginas.flatMap((pg) =>
+      (Object.keys(encabezado) as CampoOpc[]).filter((c) => !pg.encabezadoEscrito.includes(c) && encabezado[c].trim()).map((campo) => ({ pagina: pg.n, campo, texto: encabezado[campo] })),
+    );
+    const geos: PaginaGeo[] = [];
+    paginas.forEach((p) => (geos[p.n] = p.geo));
+    const { escribirPdf } = await import("@/lib/general/escribir");
+    return escribirPdf(hoja.bytes, trazosHojaOpc(filas, total, enc), geos, fuentes, semilla);
+  }
+
+  // Vista previa en vivo de la hoja firmada.
+  const clave = JSON.stringify([hoja?.nombre, personal, horaCitacion, horaFin, horaEvento, evento, fecha, dep, coordinador, valorHora, slyaValorHora, semilla, !!fuentes]);
+  useEffect(() => {
+    if (!conHoja || !fuentes || !personal.length) return;
+    let vigente = true;
+    setActualizando(true);
+    const t = window.setTimeout(async () => {
+      try {
+        const out = await armarHoja();
+        if (!out || !vigente) return;
+        ultimoPdf.current = { clave, out };
+        const { vistaPrevia } = await import("@/lib/general/navegador");
+        const imgs = await vistaPrevia(out);
+        if (vigente) setPrevia(imgs);
+      } catch {
+        /* la descarga mostrará el error */
+      } finally {
+        if (vigente) setActualizando(false);
       }
-      const blob = await res.blob();
-      saveBlob(blob, filenameFrom(res, documento === "ambos" ? "Planillas OPC.zip" : `${documento.toUpperCase()}.pdf`));
-      toast.success("Descargada", documento === "ambos" ? "Van la OPC y la SLYA en un .zip." : undefined);
-      // La dependencia quedó guardada: se suma a las sugerencias.
-      setGuardadas((g) => [dep, ...g.filter((x) => normalize(x.dependencia) !== normalize(dep.dependencia))]);
+    }, 600);
+    return () => {
+      vigente = false;
+      window.clearTimeout(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clave, conHoja]);
+
+  /** Recuerda la dependencia (sin datos de personas) para precargarla la próxima vez. */
+  function recordarDependencia() {
+    if (!dep.dependencia.trim() || !dep.centroCostos.trim()) return;
+    void apiFetch("/api/opc/datos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(dep) }).catch(() => undefined);
+    setGuardadas((g) => [dep, ...g.filter((x) => normalize(x.dependencia) !== normalize(dep.dependencia))]);
+  }
+
+  async function descargarOpc() {
+    if (faltaOpc) return toast.error("Falta un dato", faltaOpc);
+    setGenerando("opc");
+    try {
+      if (conHoja) {
+        const out = ultimoPdf.current?.clave === clave ? ultimoPdf.current.out : await armarHoja();
+        if (!out) throw new Error("Se están cargando las letras; intenta de nuevo.");
+        saveBlob(new Blob([new Uint8Array(out)], { type: "application/pdf" }), `${hoja!.nombre} - completa.pdf`);
+        recordarDependencia();
+      } else {
+        await descargarServidor("opc");
+      }
+      toast.success("Planilla OPC descargada");
     } catch (e) {
       toast.error("No se pudo generar", (e as Error).message);
     } finally {
@@ -286,28 +407,132 @@ export default function PlanillaOpcPage() {
     }
   }
 
+  async function descargarSlya() {
+    if (faltaSlya) return toast.error("Falta un dato", faltaSlya);
+    setGenerando("slya");
+    try {
+      await descargarServidor("slya");
+      toast.success("Planilla SLYA descargada");
+    } catch (e) {
+      toast.error("No se pudo generar", (e as Error).message);
+    } finally {
+      setGenerando("");
+    }
+  }
+
+  /** OPC desde cero o SLYA: se arman en el servidor sobre la plantilla en blanco. */
+  async function descargarServidor(documento: "opc" | "slya") {
+    const body = {
+      documento,
+      comun: dep,
+      opc: {
+        evento,
+        fecha,
+        horaCitacion,
+        horaEvento,
+        horaFin,
+        coordinador,
+        personal: personal
+          .map((p, i) => ({ p, c: calcPersonal[i] }))
+          .filter(({ p }) => p.nombre.trim())
+          .map(({ p, c }) => ({ nombre: p.nombre, cedula: p.cedula, telefono: p.telefono, llegada: c.llegada, salida: c.salida, horas: c.horas, valor: c.valor })),
+      },
+      slya: {
+        coordinador: slyaCoordinador,
+        cedulaCoordinador,
+        eventos: eventos
+          .map((e, i) => ({ e, c: calcEventos[i] }))
+          .filter(({ e }) => e.evento.trim())
+          .map(({ e, c }) => ({ evento: e.evento, fecha: e.fecha, llegada: c.llegada, salida: c.salida, horas: c.horas, valor: c.valor })),
+      },
+    };
+    const res = await apiFetch("/api/opc/generar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error ?? "No se pudo generar la planilla.");
+    }
+    saveBlob(await res.blob(), filenameFrom(res, `${documento.toUpperCase()}.pdf`));
+    setGuardadas((g) => [dep, ...g.filter((x) => normalize(x.dependencia) !== normalize(dep.dependencia))]);
+  }
+
   const cambiarP = (id: number, patch: Partial<Persona>) => setPersonal((l) => l.map((p) => (p.id === id ? { ...p, ...patch } : p)));
   const cambiarE = (id: number, patch: Partial<EventoSlya>) => setEventos((l) => l.map((e) => (e.id === id ? { ...e, ...patch } : e)));
+  const yaEscrito = (c: CampoOpc) => (conHoja && escritos.has(c) ? "Ya viene escrito en la hoja" : undefined);
 
   return (
     <>
       <PageHeader
         eyebrow="Planilla OPC"
         title="Operación de evento"
-        description="Llena a mano, sobre los formatos oficiales, la planilla OPC del personal logístico y la SLYA del coordinador. Las cédulas y teléfonos no se guardan; lo demás queda en este equipo por 12 horas por si se recarga la página."
+        description="Sube la planilla OPC que firmó el personal: se escriben a mano la llegada, la salida, las horas, el valor, el total y lo que falte del encabezado. Lo que ya está escrito y las firmas no se tocan."
       />
 
-      {/* 1 · Dependencia */}
+      {/* 1 · Hoja firmada */}
       <section className="border-t border-border pb-8 pt-6">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="text-[17px] font-bold">1. Dependencia</h2>
+          <h2 className="text-[17px] font-bold">1. Planilla OPC firmada</h2>
           <button type="button" onClick={empezarDeNuevo} className="text-[13px] text-muted underline-offset-2 hover:text-fg hover:underline">
             Empezar de nuevo
           </button>
         </div>
-        <p className="mt-1 text-[13px] text-muted">Va en las dos planillas. Cada dependencia tiene su propio centro de costos: revísalo siempre.</p>
+        <label
+          className={cx(
+            "mt-4 flex min-h-[110px] cursor-pointer flex-col items-center justify-center gap-2 rounded-box border border-dashed px-5 py-6 text-center transition-colors duration-100 hover:border-fg/30",
+            conHoja ? "border-ok/50 bg-ok/5" : "border-border",
+            leyendo && "pointer-events-none opacity-60",
+          )}
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault();
+            void subirHoja(e.dataTransfer.files?.[0]);
+          }}
+        >
+          {conHoja ? <IconCheck width={20} height={20} className="text-ok" /> : <IconUpload width={20} height={20} className="text-muted" />}
+          <span className="text-[14px] font-bold">{leyendo ? "Leyendo la hoja…" : conHoja ? "Cambiar hoja" : "Elige la planilla OPC firmada"}</span>
+          <span className="max-w-full truncate text-[12px] text-muted">{conHoja ? hoja!.nombre : "PDF de Goodnotes con nombre, cédula, teléfono y firma de cada persona"}</span>
+          <input type="file" accept="application/pdf,.pdf" className="sr-only" onChange={(e) => void subirHoja(e.target.files?.[0]).finally(() => (e.target.value = ""))} />
+        </label>
+        {conHoja && (
+          <ul className="mt-3 space-y-1 text-[13px]">
+            <li className="flex items-center gap-2">
+              <span className="h-1.5 w-1.5 rounded-full bg-ok" />
+              {personal.length} {personal.length === 1 ? "persona por llenar" : "personas por llenar"}
+              {paginas!.length > 1 && ` en ${paginas!.length} hojas`}
+            </li>
+            {yaLlenas > 0 && (
+              <li className="flex items-center gap-2 text-muted">
+                <span className="h-1.5 w-1.5 rounded-full bg-border" />
+                {yaLlenas} {yaLlenas === 1 ? "fila ya trae" : "filas ya traen"} horas: no se tocan
+              </li>
+            )}
+            {sinFirma.length > 0 && (
+              <li className="flex items-start gap-2">
+                <span className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-warn" />
+                <span>
+                  Sin firma: {sinFirma.map((p) => p.nombre || `fila ${paginas![p.ref!.pagina].filas[p.ref!.fila].n}`).join(", ")}
+                </span>
+              </li>
+            )}
+          </ul>
+        )}
+        {error && (
+          <Notice tone="danger" className="mt-3">
+            {error}
+          </Notice>
+        )}
+        {!conHoja && !manual && (
+          <button type="button" onClick={() => (setManual(true), setPersonal((l) => (l.length ? l : [nuevaPersona()])))} className="mt-3 text-[13px] text-muted underline underline-offset-2 hover:text-fg">
+            ¿No tienes la hoja firmada? Llénala desde cero
+          </button>
+        )}
+      </section>
+
+      {/* 2 · Dependencia */}
+      <section className="border-t border-border pb-8 pt-6">
+        <h2 className="text-[17px] font-bold">2. Dependencia</h2>
+        <p className="mt-1 text-[13px] text-muted">Cada dependencia tiene su propio centro de costos: revísalo siempre. Va en la OPC y en la SLYA.</p>
         <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <Field label="Dependencia encargada" className="sm:col-span-2 lg:col-span-1">
+          <Field label="Dependencia encargada" hint={yaEscrito("dependencia")} className="sm:col-span-2 lg:col-span-1">
             {(id) => (
               <>
                 <Input id={id} list="opc-dependencias" value={dep.dependencia} onChange={(e) => cambiarDependencia(e.target.value)} placeholder="Escribe o elige la dependencia" autoComplete="off" />
@@ -321,162 +546,219 @@ export default function PlanillaOpcPage() {
           </Field>
           <Field
             label="Centro de costos *"
-            error={!dep.centroCostos.trim() && dep.dependencia.trim() ? "Obligatorio" : null}
-            hint={precargada ? "El que usaste la última vez con esta dependencia: confírmalo." : "Obligatorio"}
+            error={!dep.centroCostos.trim() && dep.dependencia.trim() && !escritos.has("centroCostos") ? "Obligatorio" : null}
+            hint={yaEscrito("centroCostos") ?? (precargada ? "El que usaste la última vez con esta dependencia: confírmalo." : "Obligatorio")}
           >
             {(id) => <Input id={id} inputMode="numeric" value={dep.centroCostos} onChange={(e) => setDep({ ...dep, centroCostos: e.target.value })} placeholder="Escríbelo cada vez" />}
           </Field>
-          <Field label="Área">{(id) => <Input id={id} value={dep.area} onChange={(e) => setDep({ ...dep, area: e.target.value })} />}</Field>
-          <Field label="Proyecto">{(id) => <Input id={id} value={dep.proyecto} onChange={(e) => setDep({ ...dep, proyecto: e.target.value })} />}</Field>
+          <Field label="Área" hint={yaEscrito("area")}>
+            {(id) => <Input id={id} value={dep.area} onChange={(e) => setDep({ ...dep, area: e.target.value })} />}
+          </Field>
+          <Field label="Proyecto" hint={yaEscrito("proyecto")}>
+            {(id) => <Input id={id} value={dep.proyecto} onChange={(e) => setDep({ ...dep, proyecto: e.target.value })} />}
+          </Field>
           <Field label="Cuenta" hint="Solo va en la SLYA">
             {(id) => <Input id={id} value={dep.cuenta} onChange={(e) => setDep({ ...dep, cuenta: e.target.value })} />}
           </Field>
         </div>
       </section>
 
-      {/* 2 · Evento (OPC) */}
+      {/* 3 · Evento */}
       <section className="border-t border-border pb-8 pt-6">
-        <h2 className="text-[17px] font-bold">2. Evento · planilla OPC</h2>
-        <p className="mt-1 text-[13px] text-muted">Sube el registro del evento para traer el personal, o escríbelo abajo.</p>
-        <label
-          className={cx(
-            "mt-4 flex cursor-pointer items-center gap-3 rounded-box border border-dashed px-4 py-4 transition-colors duration-100 hover:border-fg/30",
-            registroNombre ? "border-ok/50 bg-ok/5" : "border-border",
-            leyendo && "pointer-events-none opacity-60",
-          )}
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => {
-            e.preventDefault();
-            void subirRegistro(e.dataTransfer.files?.[0]);
-          }}
-        >
-          {registroNombre ? <IconCheck width={18} height={18} className="shrink-0 text-ok" /> : <IconUpload width={18} height={18} className="shrink-0 text-muted" />}
-          <span className="min-w-0">
-            <span className="block text-[14px] font-bold">{leyendo ? "Leyendo…" : registroNombre ? "Cambiar registro" : "Subir registro (.docx o .pdf)"}</span>
-            <span className="block truncate text-[12px] text-muted">{registroNombre || "Opcional · hasta 10 MB · no se guarda"}</span>
-          </span>
-          <input
-            type="file"
-            accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-            className="sr-only"
-            onChange={(e) => void subirRegistro(e.target.files?.[0]).finally(() => (e.target.value = ""))}
-          />
-        </label>
-        {error && (
-          <Notice tone="danger" className="mt-3">
-            {error}
-          </Notice>
-        )}
+        <h2 className="text-[17px] font-bold">3. Evento y horario</h2>
+        <p className="mt-1 text-[13px] text-muted">La citación es la llegada de todos y la finalización su salida; si alguien tuvo otro horario, cámbialo abajo.</p>
         <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Field label="Nombre del evento" className="sm:col-span-2">
-            {(id) => <Input id={id} value={evento} onChange={(e) => setEvento(e.target.value)} placeholder="Como aparece en el registro" />}
+          <Field label="Nombre del evento" hint={yaEscrito("evento")} className="sm:col-span-2">
+            {(id) => <Input id={id} value={evento} onChange={(e) => setEvento(e.target.value)} placeholder="Como aparece en la hoja" />}
           </Field>
-          <Field label="Fecha">{(id) => <Input id={id} type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} />}</Field>
-          <Field label="Coordinador del evento" hint="Se escribe en la firma">
+          <Field label="Fecha" hint={yaEscrito("fecha")}>
+            {(id) => <Input id={id} type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} />}
+          </Field>
+          <Field label="Coordinador del evento" hint={yaEscrito("firmaCoordinador") ?? "Se escribe en la firma"}>
             {(id) => <Input id={id} value={coordinador} onChange={(e) => setCoordinador(e.target.value)} />}
           </Field>
-          <Field label="Hora de citación" hint="Llegada de todos">
+          <Field label="Hora de citación" hint={yaEscrito("horaCitacion") ?? "Llegada de todos"}>
             {(id) => <Input id={id} type="time" value={horaCitacion} onChange={(e) => setHoraCitacion(e.target.value)} />}
           </Field>
-          <Field label="Hora del evento">{(id) => <Input id={id} type="time" value={horaEvento} onChange={(e) => setHoraEvento(e.target.value)} />}</Field>
-          <Field label="Hora de finalización" hint="Salida de todos">
+          <Field label="Hora del evento" hint={yaEscrito("horaEvento")}>
+            {(id) => <Input id={id} type="time" value={horaEvento} onChange={(e) => setHoraEvento(e.target.value)} />}
+          </Field>
+          <Field label="Hora de finalización" hint={yaEscrito("horaFin") ?? "Salida de todos"}>
             {(id) => <Input id={id} type="time" value={horaFin} onChange={(e) => setHoraFin(e.target.value)} />}
           </Field>
           <Field label="Valor por hora">
             {(id) => <Input id={id} inputMode="numeric" value={valorHora} onChange={(e) => setValorHora(formatMiles(e.target.value))} />}
           </Field>
-          <Field label="Valor hora coordinador" hint="Tu fila en la OPC y la SLYA">
+          <Field label="Valor hora coordinador" hint="Su fila en la OPC y la SLYA">
             {(id) => <Input id={id} inputMode="numeric" value={slyaValorHora} onChange={(e) => setSlyaValorHora(formatMiles(e.target.value))} />}
           </Field>
         </div>
       </section>
 
-      {/* 3 · Personal */}
-      <section className="border-t border-border pb-8 pt-6">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="text-[17px] font-bold">3. Personal</h2>
-          <p className="text-[13px] text-muted">
-            {personasValidas.length} {personasValidas.length === 1 ? "persona" : "personas"} · Total <span className="font-bold text-fg">${valorOpc(totalOpc) || "0"}</span>
-            {personasValidas.length > 10 && ` · ${Math.ceil(personasValidas.length / 10)} hojas`}
+      {/* 4 · Personal */}
+      {(conHoja || manual) && (
+        <section className="border-t border-border pb-8 pt-6">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-[17px] font-bold">4. Personal</h2>
+            <p className="text-[13px] text-muted">
+              {personasValidas.length} {personasValidas.length === 1 ? "persona" : "personas"} · Total <span className="font-bold text-fg">${valorOpc(totalOpc) || "0"}</span>
+            </p>
+          </div>
+          <p className="mt-1 text-[13px] text-muted">
+            {conHoja
+              ? "Nombre, cédula, teléfono y firma ya están en la hoja. Aquí solo cambias el horario de quien llegó o se fue a otra hora, y marcas «Coord.» en la fila del coordinador."
+              : "Llegada y salida salen del evento; horas y valor se calculan solos. Marca «Coord.» en tu fila. Hasta 10 personas por hoja; la firma queda en blanco."}
           </p>
-        </div>
-        <p className="mt-1 text-[13px] text-muted">Llegada y salida salen del evento; horas y valor se calculan solos. Cambia cualquiera si alguien tuvo otro horario. Marca «Coord.» en tu fila para pagarla con el valor hora coordinador. Hasta 10 personas por hoja; la firma queda en blanco.</p>
-        <div className="mt-4 hidden grid-cols-[1.7fr_1.1fr_1.1fr_0.95fr_0.95fr_0.6fr_0.9fr_36px] gap-2 px-0.5 text-[11px] font-bold uppercase tracking-[0.05em] text-muted lg:grid">
-          <span>Nombre</span>
-          <span>Cédula</span>
-          <span>Teléfono</span>
-          <span>Llegada</span>
-          <span>Salida</span>
-          <span>Horas</span>
-          <span>Valor</span>
-          <span />
-        </div>
-        <ul className="mt-2 divide-y divide-border lg:divide-y-0">
-          {personal.map((p, i) => {
-            const c = calcPersonal[i];
-            return (
-              <li key={p.id} className="grid grid-cols-2 gap-2 py-3 sm:grid-cols-4 lg:grid-cols-[1.7fr_1.1fr_1.1fr_0.95fr_0.95fr_0.6fr_0.9fr_36px] lg:py-1">
-                <Celda etiqueta="Nombre" className="col-span-2 sm:col-span-4 lg:col-span-1">
-                  <div className="flex items-center gap-2">
-                    <Input aria-label="Nombre" value={p.nombre} onChange={(e) => cambiarP(p.id, { nombre: e.target.value })} placeholder={`Persona ${i + 1}`} />
-                    <label className="flex shrink-0 items-center gap-1.5 text-[12px] font-bold text-muted" title="Coordinador: se paga con el valor hora coordinador">
-                      <input type="checkbox" checked={p.coord} onChange={(e) => cambiarP(p.id, { coord: e.target.checked })} className="h-4 w-4 accent-[rgb(var(--brand))]" />
-                      Coord.
-                    </label>
-                  </div>
-                </Celda>
-                <Celda etiqueta="Cédula">
-                  <Input aria-label="Cédula" inputMode="numeric" value={p.cedula} onChange={(e) => cambiarP(p.id, { cedula: soloDigitos(e.target.value).slice(0, 12) })} />
-                </Celda>
-                <Celda etiqueta="Teléfono">
-                  <Input aria-label="Teléfono" inputMode="tel" value={p.telefono} onChange={(e) => cambiarP(p.id, { telefono: soloDigitos(e.target.value).slice(0, 12) })} />
-                </Celda>
-                <Celda etiqueta="Llegada">
-                  <Input aria-label="Llegada" type="time" value={p.llegada || horaCitacion} onChange={(e) => cambiarP(p.id, { llegada: e.target.value === horaCitacion ? "" : e.target.value })} />
-                </Celda>
-                <Celda etiqueta="Salida">
-                  <Input aria-label="Salida" type="time" value={p.salida || horaFin} onChange={(e) => cambiarP(p.id, { salida: e.target.value === horaFin ? "" : e.target.value })} />
-                </Celda>
-                <Celda etiqueta="Horas">
-                  <Input aria-label="Horas" inputMode="decimal" value={p.horas} placeholder={horasOpc(c.horas) || "—"} onChange={(e) => cambiarP(p.id, { horas: e.target.value.replace(/[^\d,.]/g, "") })} />
-                </Celda>
-                <Celda etiqueta="Valor">
-                  <Input aria-label="Valor" inputMode="numeric" value={p.valor} placeholder={valorOpc(c.valor) || "—"} onChange={(e) => cambiarP(p.id, { valor: formatMiles(e.target.value) })} />
-                </Celda>
-                <div className="col-span-2 flex items-end justify-end lg:col-span-1 lg:items-center">
-                  <button
-                    type="button"
-                    aria-label={`Quitar a ${p.nombre || `la persona ${i + 1}`}`}
-                    onClick={() => setPersonal((l) => (l.length > 1 ? l.filter((x) => x.id !== p.id) : [nuevaPersona()]))}
-                    className="grid h-10 w-9 place-items-center rounded-ctl text-muted hover:bg-subtle hover:text-danger"
-                  >
-                    <IconTrash width={16} height={16} />
-                  </button>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-        <div className="mt-3 flex flex-wrap gap-2">
-          <Button icon={<IconPlus width={16} height={16} />} onClick={() => setPersonal((l) => [...l, nuevaPersona()])}>
-            Agregar persona
-          </Button>
-          {!hayCoordinador && (
-            <Button
-              variant="ghost"
-              icon={<IconPlus width={16} height={16} />}
-              onClick={() => setPersonal((l) => [nuevaPersona({ coord: true, nombre: coordinador || slyaCoordinador }), ...l.filter((x) => x.nombre.trim())])}
-            >
-              Agregarme como coordinador
-            </Button>
+          <div
+            className={cx(
+              "mt-4 hidden gap-2 px-0.5 text-[11px] font-bold uppercase tracking-[0.05em] text-muted lg:grid",
+              conHoja ? "grid-cols-[2fr_1fr_1fr_0.6fr_0.9fr]" : "grid-cols-[1.7fr_1.1fr_1.1fr_0.95fr_0.95fr_0.6fr_0.9fr_36px]",
+            )}
+          >
+            <span>Nombre</span>
+            {!conHoja && <span>Cédula</span>}
+            {!conHoja && <span>Teléfono</span>}
+            <span>Llegada</span>
+            <span>Salida</span>
+            <span>Horas</span>
+            <span>Valor</span>
+            {!conHoja && <span />}
+          </div>
+          <ul className="mt-2 divide-y divide-border lg:divide-y-0">
+            {personal.map((p, i) => {
+              const c = calcPersonal[i];
+              const filaHoja = p.ref && paginas ? paginas[p.ref.pagina].filas[p.ref.fila] : null;
+              return (
+                <li
+                  key={p.id}
+                  className={cx(
+                    "grid grid-cols-2 gap-2 py-3 lg:py-1",
+                    conHoja ? "sm:grid-cols-4 lg:grid-cols-[2fr_1fr_1fr_0.6fr_0.9fr]" : "sm:grid-cols-4 lg:grid-cols-[1.7fr_1.1fr_1.1fr_0.95fr_0.95fr_0.6fr_0.9fr_36px]",
+                  )}
+                >
+                  <Celda etiqueta="Nombre" className="col-span-2 sm:col-span-4 lg:col-span-1">
+                    <div className="flex min-h-10 items-center gap-2">
+                      {filaHoja ? (
+                        <span className="min-w-0 flex-1 truncate text-[14px]">
+                          <span className="tabular mr-2 text-muted">{filaHoja.n}.</span>
+                          {p.nombre || <span className="text-muted">Persona en la fila {filaHoja.n}</span>}
+                        </span>
+                      ) : (
+                        <Input aria-label="Nombre" value={p.nombre} onChange={(e) => cambiarP(p.id, { nombre: e.target.value })} placeholder={`Persona ${i + 1}`} />
+                      )}
+                      <label className="flex shrink-0 items-center gap-1.5 text-[12px] font-bold text-muted" title="Coordinador: se paga con el valor hora coordinador">
+                        <input type="checkbox" checked={p.coord} onChange={(e) => cambiarP(p.id, { coord: e.target.checked })} className="h-4 w-4 accent-[rgb(var(--brand))]" />
+                        Coord.
+                      </label>
+                    </div>
+                  </Celda>
+                  {!conHoja && (
+                    <>
+                      <Celda etiqueta="Cédula">
+                        <Input aria-label="Cédula" inputMode="numeric" value={p.cedula} onChange={(e) => cambiarP(p.id, { cedula: soloDigitos(e.target.value).slice(0, 12) })} />
+                      </Celda>
+                      <Celda etiqueta="Teléfono">
+                        <Input aria-label="Teléfono" inputMode="tel" value={p.telefono} onChange={(e) => cambiarP(p.id, { telefono: soloDigitos(e.target.value).slice(0, 12) })} />
+                      </Celda>
+                    </>
+                  )}
+                  <Celda etiqueta="Llegada">
+                    <Input aria-label="Llegada" type="time" value={p.llegada || horaCitacion} onChange={(e) => cambiarP(p.id, { llegada: e.target.value === horaCitacion ? "" : e.target.value })} />
+                  </Celda>
+                  <Celda etiqueta="Salida">
+                    <Input aria-label="Salida" type="time" value={p.salida || horaFin} onChange={(e) => cambiarP(p.id, { salida: e.target.value === horaFin ? "" : e.target.value })} />
+                  </Celda>
+                  <Celda etiqueta="Horas">
+                    <Input aria-label="Horas" inputMode="decimal" value={p.horas} placeholder={horasOpc(c.horas) || "—"} onChange={(e) => cambiarP(p.id, { horas: e.target.value.replace(/[^\d,.]/g, "") })} />
+                  </Celda>
+                  <Celda etiqueta="Valor">
+                    <Input aria-label="Valor" inputMode="numeric" value={p.valor} placeholder={valorOpc(c.valor) || "—"} onChange={(e) => cambiarP(p.id, { valor: formatMiles(e.target.value) })} />
+                  </Celda>
+                  {!conHoja && (
+                    <div className="col-span-2 flex items-end justify-end sm:col-span-2 lg:col-span-1 lg:items-center">
+                      <button
+                        type="button"
+                        aria-label={`Quitar a ${p.nombre || `la persona ${i + 1}`}`}
+                        onClick={() => setPersonal((l) => (l.length > 1 ? l.filter((x) => x.id !== p.id) : [nuevaPersona()]))}
+                        className="grid h-10 w-9 place-items-center rounded-ctl text-muted hover:bg-subtle hover:text-danger"
+                      >
+                        <IconTrash width={16} height={16} />
+                      </button>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          {!conHoja && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button icon={<IconPlus width={16} height={16} />} onClick={() => setPersonal((l) => [...l, nuevaPersona()])}>
+                Agregar persona
+              </Button>
+              {!hayCoordinador && (
+                <Button variant="ghost" icon={<IconPlus width={16} height={16} />} onClick={() => setPersonal((l) => [nuevaPersona({ coord: true, nombre: coordinador || slyaCoordinador }), ...l.filter((x) => x.nombre.trim())])}>
+                  Agregarme como coordinador
+                </Button>
+              )}
+            </div>
           )}
+        </section>
+      )}
+
+      {/* 5 · Descargar OPC */}
+      <section className="border-t border-border pb-8 pt-6">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-[17px] font-bold">5. Descargar la planilla OPC</h2>
+            <p className="mt-1 flex items-center gap-2 text-[13px]">
+              {faltaOpc ? (
+                <>
+                  <IconAlert width={14} height={14} className="shrink-0 text-warn" />
+                  {faltaOpc}
+                </>
+              ) : (
+                <span className="text-muted">Lista para descargar.</span>
+              )}
+            </p>
+          </div>
+          <Button variant="primary" size="lg" icon={<IconDownload width={16} height={16} />} loading={generando === "opc"} disabled={!!generando || !!faltaOpc} onClick={descargarOpc}>
+            Descargar OPC
+          </Button>
         </div>
+        {conHoja && personal.length > 0 && (
+          <div className="mt-6">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <p className="flex items-center gap-1.5 text-[13px] font-bold">
+                {actualizando ? (
+                  <span className="text-muted">Actualizando la vista previa…</span>
+                ) : (
+                  <>
+                    <IconCheck width={15} height={15} className="text-ok" /> Así queda la hoja (se actualiza sola)
+                  </>
+                )}
+              </p>
+              <button type="button" onClick={() => setSemilla(Math.floor(Math.random() * 2 ** 31))} className="text-[13px] text-muted underline-offset-2 hover:text-fg hover:underline">
+                Otra letra
+              </button>
+            </div>
+            {previa ? (
+              <div className="space-y-3">
+                {previa.map((src, i) => (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img key={i} src={src} alt={`Vista previa, página ${i + 1}`} className="w-full rounded-box border border-border bg-white" />
+                ))}
+              </div>
+            ) : (
+              <div className="grid h-40 place-items-center rounded-box border border-dashed border-border text-[13px] text-muted">Preparando la vista previa…</div>
+            )}
+          </div>
+        )}
       </section>
 
-      {/* 4 · SLYA */}
-      <section className="border-t border-border pb-8 pt-6">
-        <h2 className="text-[17px] font-bold">4. Coordinador · planilla SLYA</h2>
-        <p className="mt-1 text-[13px] text-muted">Una fila por evento que hiciste en esta dependencia (hasta 12 por hoja). Usa la dependencia, el centro de costos y la cuenta del paso 1, y el valor hora coordinador del paso 2.</p>
+      {/* 6 · SLYA */}
+      <section className="border-t border-border pb-10 pt-6">
+        <h2 className="text-[17px] font-bold">6. Planilla SLYA del coordinador</h2>
+        <p className="mt-1 text-[13px] text-muted">Una fila por evento que hiciste en esta dependencia (hasta 12 por hoja), con la dependencia, el centro de costos y la cuenta del paso 2.</p>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <Field label="Nombre del coordinador">{(id) => <Input id={id} value={slyaCoordinador} onChange={(e) => setSlyaCoordinador(e.target.value)} />}</Field>
           <Field label="Cédula del coordinador" hint="No se guarda">
@@ -529,45 +811,20 @@ export default function PlanillaOpcPage() {
             );
           })}
         </ul>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <Button icon={<IconPlus width={16} height={16} />} onClick={() => setEventos((l) => [...l, nuevoEvento({ fecha })])}>
-            Agregar evento
-          </Button>
-          <span className="text-[13px] text-muted">
-            Total SLYA <span className="font-bold text-fg">${valorOpc(totalSlya) || "0"}</span>
-          </span>
-        </div>
-      </section>
-
-      {/* 5 · Descargar */}
-      <section className="border-t border-border pb-10 pt-6">
-        <h2 className="text-[17px] font-bold">5. Descargar</h2>
-        <p className="mt-1 text-[13px] text-muted">Cada descarga sale con una letra un poco distinta, como escrita a mano. La dependencia y su centro de costos quedan recordados para la próxima.</p>
-        {(faltaOpc || faltaSlya) && (
-          <ul className="mt-3 space-y-1 text-[13px]">
-            {faltaOpc && (
-              <li className="flex items-center gap-2">
-                <span className="h-1.5 w-1.5 rounded-full bg-warn" /> OPC: {faltaOpc}
-              </li>
-            )}
-            {faltaSlya && faltaSlya !== faltaOpc && (
-              <li className="flex items-center gap-2">
-                <span className="h-1.5 w-1.5 rounded-full bg-warn" /> SLYA: {faltaSlya}
-              </li>
-            )}
-          </ul>
-        )}
-        <div className="mt-4 flex flex-wrap gap-2">
-          <Button variant="primary" size="lg" icon={<IconDownload width={16} height={16} />} loading={generando === "opc"} disabled={!!generando || !!faltaOpc} onClick={() => descargar("opc")}>
-            Planilla OPC
-          </Button>
-          <Button size="lg" icon={<IconDownload width={16} height={16} />} loading={generando === "slya"} disabled={!!generando || !!faltaSlya} onClick={() => descargar("slya")}>
-            Planilla SLYA
-          </Button>
-          <Button size="lg" loading={generando === "ambos"} disabled={!!generando || !!faltaOpc || !!faltaSlya} onClick={() => descargar("ambos")}>
-            Las dos (.zip)
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button icon={<IconPlus width={16} height={16} />} onClick={() => setEventos((l) => [...l, nuevoEvento({ fecha })])}>
+              Agregar evento
+            </Button>
+            <span className="text-[13px] text-muted">
+              Total SLYA <span className="font-bold text-fg">${valorOpc(totalSlya) || "0"}</span>
+            </span>
+          </div>
+          <Button size="lg" icon={<IconDownload width={16} height={16} />} loading={generando === "slya"} disabled={!!generando || !!faltaSlya} onClick={descargarSlya} title={faltaSlya || undefined}>
+            Descargar SLYA
           </Button>
         </div>
+        {faltaSlya && <p className="mt-2 text-right text-[12px] text-muted">{faltaSlya}</p>}
       </section>
     </>
   );

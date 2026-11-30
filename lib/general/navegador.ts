@@ -13,7 +13,7 @@ const ANCHO_PX = 1800;
  * píxeles falla sin avisar): máximo 4096 px por lado y 12 millones de píxeles.
  */
 /** Safari en iPad tarda en soltar la memoria de los canvas: se vacían apenas se usan. */
-function liberar(c: HTMLCanvasElement) {
+export function liberar(c: HTMLCanvasElement) {
   c.width = 0;
   c.height = 0;
 }
@@ -76,7 +76,7 @@ async function textoPorFila(
 }
 
 /** pdf.js solo en esta pantalla (se carga al usarla). */
-async function pdfjs() {
+export async function pdfjs() {
   const lib = await import("pdfjs-dist/legacy/build/pdf.mjs");
   // El worker se sirve tal cual desde /public (empaquetarlo rompe el minificador de Next).
   lib.GlobalWorkerOptions.workerSrc = "/pdfjs/pdf.worker.min.mjs";
