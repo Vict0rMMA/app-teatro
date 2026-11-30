@@ -1,0 +1,115 @@
+/**
+ * Coordinación general en el navegador: pdf.js dibuja cada página, se detecta la tabla y se recortan
+ * los nombres para reconocer las filas. Nada sale del equipo (el registro tiene cédulas y teléfonos).
+ */
+import { aGris, detectarTabla, type Tabla } from "./cuadricula";
+import type { PaginaGeo } from "./completar";
+
+/** Ancho al que se dibuja cada página para detectar la tabla (suficiente para ver la tinta). */
+const ANCHO_PX = 1800;
+
+export interface Pagina {
+  /** número de página en el PDF (puede haber páginas sin tabla en medio) */
+  n: number;
+  tabla: Tabla;
+  geo: PaginaGeo;
+  /** recorte de la celda NOMBRE de cada fila (solo en memoria, para reconocer la fila) */
+  nombres: string[];
+  /** texto reconocido de la celda NOMBRE (Goodnotes guarda el reconocimiento de escritura); "" si no hay */
+  textos: string[];
+}
+
+interface ItemTexto {
+  str: string;
+  transform: number[];
+  width: number;
+}
+
+/**
+ * Texto (invisible) que Goodnotes pone debajo de la tinta, repartido por filas: cada palabra va a la fila
+ * y columna NOMBRE donde cae su centro. Un mismo trozo puede cruzar varias celdas, por eso se reparte
+ * palabra por palabra según su posición dentro del trozo.
+ */
+async function textoPorFila(
+  page: { getTextContent: () => Promise<{ items: unknown[] }> },
+  vp: { convertToViewportPoint: (x: number, y: number) => number[]; scale: number },
+  tabla: Tabla,
+): Promise<string[]> {
+  const out = tabla.filas.map(() => [] as string[]);
+  const contenido = await page.getTextContent().catch(() => ({ items: [] as unknown[] }));
+  for (const raw of contenido.items) {
+    const it = raw as ItemTexto;
+    if (!it.str?.trim() || !it.transform) continue;
+    const [x, y] = vp.convertToViewportPoint(it.transform[4], it.transform[5]);
+    const ancho = it.width * vp.scale;
+    const alto = Math.hypot(it.transform[2], it.transform[3]) * vp.scale;
+    const cy = y - alto * 0.35;
+    const fila = tabla.filas.findIndex((f) => cy >= f.celdas.nombre.y0 && cy <= f.celdas.nombre.y1);
+    if (fila < 0) continue;
+    const c = tabla.filas[fila].celdas.nombre;
+    let pos = 0;
+    for (const palabra of it.str.split(/(\s+)/)) {
+      const centro = x + ((pos + palabra.length / 2) / Math.max(it.str.length, 1)) * ancho;
+      pos += palabra.length;
+      if (palabra.trim() && centro >= c.x0 && centro <= c.x1) out[fila].push(palabra.trim());
+    }
+  }
+  return out.map((p) => p.join(" "));
+}
+
+/** pdf.js solo en esta pantalla (se carga al usarla). */
+async function pdfjs() {
+  const lib = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  // El worker se sirve tal cual desde /public (empaquetarlo rompe el minificador de Next).
+  lib.GlobalWorkerOptions.workerSrc = "/pdfjs/pdf.worker.min.mjs";
+  return lib;
+}
+
+/** Dibuja cada página, detecta la tabla y recorta los nombres. Nada sale del equipo. */
+export async function analizar(bytes: Uint8Array): Promise<Pagina[]> {
+  const lib = await pdfjs();
+  const doc = await lib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise;
+  const out: Pagina[] = [];
+  for (let n = 1; n <= doc.numPages; n++) {
+    const page = await doc.getPage(n);
+    const base = page.getViewport({ scale: 1 });
+    const escala = ANCHO_PX / Math.max(base.width, 1);
+    const vp = page.getViewport({ scale: escala });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(vp.width);
+    canvas.height = Math.round(vp.height);
+    const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvasContext: ctx, viewport: vp }).promise;
+    const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const tabla = detectarTabla(aGris(img.data, img.width, img.height));
+    if (!tabla) continue;
+    const textos = await textoPorFila(page, vp, tabla);
+    const nombres = tabla.filas.map((f) => {
+      const c = f.celdas.nombre;
+      const w = Math.max(1, Math.round(c.x1 - c.x0));
+      const h = Math.max(1, Math.round(c.y1 - c.y0));
+      const recorte = Object.assign(document.createElement("canvas"), { width: w, height: h });
+      recorte.getContext("2d")!.drawImage(canvas, c.x0, c.y0, w, h, 0, 0, w, h);
+      return recorte.toDataURL("image/png");
+    });
+    out.push({ n: n - 1, tabla, nombres, textos, geo: { aPdf: (x, y) => vp.convertToPdfPoint(x, y) as [number, number], pxPorPt: escala } });
+  }
+  await doc.destroy();
+  return out;
+}
+
+/** Primera página del resultado como imagen, para revisarla antes de entregar. */
+export async function vistaPrevia(bytes: Uint8Array): Promise<string> {
+  const lib = await pdfjs();
+  const doc = await lib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise;
+  const page = await doc.getPage(1);
+  const base = page.getViewport({ scale: 1 });
+  const vp = page.getViewport({ scale: 1400 / base.width });
+  const canvas = Object.assign(document.createElement("canvas"), { width: Math.round(vp.width), height: Math.round(vp.height) });
+  await page.render({ canvasContext: canvas.getContext("2d")!, viewport: vp }).promise;
+  await doc.destroy();
+  return canvas.toDataURL("image/jpeg", 0.85);
+}
+

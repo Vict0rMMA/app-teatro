@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cuentaAnterior, esAdminEmail, rutaInicial, sanearSecciones, seccionDeRuta, TODAS } from "@/lib/permisos";
+import { cuentaAnterior, esAdminEmail, POR_DEFECTO, rutaInicial, sanearSecciones, seccionDeRuta, TODAS } from "@/lib/permisos";
 
 describe("permisos por sección", () => {
   it("cada ruta pertenece a su sección", () => {
@@ -33,6 +33,15 @@ describe("permisos por sección", () => {
     expect(cuentaAnterior("Thu, 26 Nov 2026 10:00:00 GMT")).toBe(false);
     expect(cuentaAnterior(undefined)).toBe(false);
     expect(cuentaAnterior("no es fecha")).toBe(false);
+  });
+
+  it("Coordinación general solo con permiso explícito", () => {
+    expect(seccionDeRuta("/general")).toBe("general");
+    expect(TODAS).toContain("general");
+    expect(POR_DEFECTO).not.toContain("general");
+    expect(POR_DEFECTO).toEqual(["planillas", "horas", "cobro", "ajustes"]);
+    expect(sanearSecciones(["general", "horas"])).toEqual(["horas", "general"]);
+    expect(rutaInicial(["general"])).toBe("/general");
   });
 
   it("reconoce a la administradora sin importar mayúsculas", () => {

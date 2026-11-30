@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { HttpError, handleError, requireAdmin, requireUser } from "@/lib/api";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminAuth, adminDb } from "@/lib/firebase/admin";
-import { esAdminEmail, sanearSecciones, TODAS } from "@/lib/permisos";
+import { esAdminEmail, POR_DEFECTO, sanearSecciones, TODAS } from "@/lib/permisos";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -69,9 +69,11 @@ export async function GET(req: Request) {
         esAdmin: esAdminEmail(account.email, process.env.ADMIN_EMAIL),
         // Sin permisos guardados = acceso completo (por defecto).
         secciones:
-          esAdminEmail(account.email, process.env.ADMIN_EMAIL) || completas.has(account.uid) || !permisos[index]?.exists
+          esAdminEmail(account.email, process.env.ADMIN_EMAIL) || completas.has(account.uid)
             ? TODAS
-            : sanearSecciones(permisos[index]!.data()?.secciones),
+            : !permisos[index]?.exists
+              ? POR_DEFECTO
+              : sanearSecciones(permisos[index]!.data()?.secciones),
       };
     });
 

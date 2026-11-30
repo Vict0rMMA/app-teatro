@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSession } from "@/components/auth-provider";
 import { useToast } from "@/components/toast";
 import { apiJson } from "@/lib/firebase/client";
-import { SECCIONES, TODAS, type Seccion } from "@/lib/permisos";
+import { POR_DEFECTO, SECCIONES, TODAS, type Seccion } from "@/lib/permisos";
 import { Badge, Button, EmptyState, Modal, PageHeader, Skeleton, Stat, StatRow } from "@/components/ui";
 
 interface AccountRow {
@@ -379,7 +379,7 @@ function Permisos({
     );
   }
   // Sin permisos guardados = todo (por defecto).
-  const actuales = account.secciones ?? TODAS;
+  const actuales = account.secciones ?? POR_DEFECTO;
   const ninguna = actuales.length === 0;
   const alternar = (s: Seccion) => onCambiar(TODAS.filter((x) => (x === s ? !actuales.includes(s) : actuales.includes(x))));
   return (
@@ -388,13 +388,14 @@ function Permisos({
         <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-muted">
           Secciones {ninguna && <span className="ml-1 normal-case tracking-normal text-warn">· no puede usar nada</span>}
         </p>
-        {actuales.length < TODAS.length && (
-          <button type="button" disabled={guardando} onClick={() => onCambiar(TODAS)} className="text-[12px] font-medium text-brand underline-offset-2 hover:underline disabled:opacity-60">
+        {POR_DEFECTO.some((s) => !actuales.includes(s)) && (
+          // "Dar todo" = las secciones normales; Coordinación general se activa aparte.
+          <button type="button" disabled={guardando} onClick={() => onCambiar(TODAS.filter((s) => POR_DEFECTO.includes(s) || actuales.includes(s)))} className="text-[12px] font-medium text-brand underline-offset-2 hover:underline disabled:opacity-60">
             Dar todo
           </button>
         )}
       </div>
-      <div className="grid grid-cols-1 gap-x-5 gap-y-2 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-x-5 gap-y-2 sm:grid-cols-2 xl:grid-cols-3">
         {SECCIONES.map((s) => {
           const on = actuales.includes(s.id);
           return (

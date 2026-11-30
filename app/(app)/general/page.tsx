@@ -1,0 +1,479 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useSession } from "@/components/auth-provider";
+import { saveBlob } from "@/components/hooks";
+import { IconAlert, IconCheck, IconDownload, IconFile, IconUpload } from "@/components/icons";
+import { useToast } from "@/components/toast";
+import { Button, Field, Input, Notice, PageHeader, Select, cx } from "@/components/ui";
+import { apiFetch } from "@/lib/firebase/client";
+import { emparejar } from "@/lib/general/emparejar";
+import { analizar, vistaPrevia, type Pagina } from "@/lib/general/navegador";
+import {
+  horasBase,
+  pesosPlanilla,
+  planificar,
+  valoresDeRegistro,
+  valoresFila,
+  type FilaElegida,
+  type Opciones,
+  type PaginaGeo,
+  type PersonaRegistro,
+  type Rol,
+  type Valores,
+} from "@/lib/general/completar";
+import { formatMiles } from "@/lib/format";
+import { moda } from "@/lib/registro/calculo";
+import { withDefaults } from "@/lib/schemas";
+
+const MAX = 10 * 1024 * 1024;
+const FUENTES = ["PatrickHand-Regular.ttf", "GochiHand-Regular.ttf"];
+
+const ROLES: Array<{ id: Rol; label: string }> = [
+  { id: "A", label: "A · acomodador" },
+  { id: "AC", label: "AC · apoyo" },
+  { id: "C", label: "C · coordinador" },
+  { id: "G", label: "Coord. general (A + horas de C)" },
+];
+
+interface FilaUI {
+  pagina: number;
+  fila: number;
+  persona: boolean;
+  /** índice de su persona en el REGISTRO del coordinador; -1 = no está (se usa el cargo) */
+  enRegistro: number;
+  rol: Rol;
+  horas: string;
+  conFirma: boolean;
+  yaLlena: boolean;
+  /** texto reconocido del nombre (Goodnotes), para emparejar */
+  texto: string;
+}
+
+interface RegistroCoord {
+  nombre: string;
+  personas: PersonaRegistro[];
+  horaCitacion: string | null;
+}
+
+function parseHoras(s: string): number | null {
+  const n = Number(s.replace(",", "."));
+  return s.trim() && Number.isFinite(n) && n > 0 && n <= 24 ? n : null;
+}
+
+/** Empareja las filas de la hoja con el REGISTRO y marca a la coordinadora general (la última sin pareja). */
+function conEmparejamiento(filas: FilaUI[], registro: RegistroCoord | null): FilaUI[] {
+  const parejas = registro ? emparejar(filas.map((f) => (f.persona ? f.texto : null)), registro.personas.map((p) => p.nombre)) : filas.map(() => -1);
+  const out = filas.map((f, i) => ({ ...f, enRegistro: parejas[i], rol: "A" as Rol }));
+  const ultima = [...out].reverse().find((f) => f.persona);
+  if (ultima && ultima.enRegistro < 0) ultima.rol = "G";
+  return out;
+}
+
+export default function CoordinacionGeneralPage() {
+  const { profile } = useSession();
+  const toast = useToast();
+  const defaults = withDefaults(profile.defaults);
+
+  const [hoja, setHoja] = useState<{ nombre: string; bytes: Uint8Array } | null>(null);
+  const [paginas, setPaginas] = useState<Pagina[] | null>(null);
+  const [filas, setFilas] = useState<FilaUI[]>([]);
+  const [registro, setRegistro] = useState<RegistroCoord | null>(null);
+  const [leyendo, setLeyendo] = useState<"" | "hoja" | "registro">("");
+  const [error, setError] = useState("");
+  const [citacion, setCitacion] = useState("");
+  const [salida, setSalida] = useState("");
+  const [valorHora, setValorHora] = useState(formatMiles(defaults.valorHora));
+  const [verVacias, setVerVacias] = useState(false);
+  const [generando, setGenerando] = useState(false);
+  const [previa, setPrevia] = useState<string | null>(null);
+  const fuentes = useRef<Uint8Array[] | null>(null);
+
+  // Las letras manuscritas se piden una sola vez (y quedan en caché del navegador).
+  useEffect(() => {
+    void Promise.all(FUENTES.map((f) => fetch(`/fonts/manuscrita/${f}`).then((r) => r.arrayBuffer()))).then((b) => (fuentes.current = b.map((x) => new Uint8Array(x))));
+  }, []);
+
+  async function elegirHoja(f: File | null | undefined) {
+    if (!f) return;
+    setError("");
+    setPrevia(null);
+    const esPdf = f.type === "application/pdf" || /\.pdf$/i.test(f.name);
+    const esImagen = /^image\/(jpeg|png)$/.test(f.type);
+    if (!esPdf && !esImagen) return setError("La hoja firmada debe ser PDF o una foto JPG/PNG.");
+    if (f.size > MAX) return setError("El archivo supera 10 MB.");
+    setLeyendo("hoja");
+    try {
+      const crudo = new Uint8Array(await f.arrayBuffer());
+      const bytes = esPdf ? crudo : await (await import("@/lib/general/escribir")).imagenAPdf(crudo, f.type as "image/jpeg" | "image/png");
+      const pags = await analizar(bytes);
+      if (!pags.length) throw new Error("No se reconoció la tabla; sube el PDF sin recortar.");
+      const lista: FilaUI[] = [];
+      pags.forEach((p, i) =>
+        p.tabla.filas.forEach((f2, j) =>
+          lista.push({ pagina: i, fila: j, persona: f2.conNombre && !f2.yaLlena, enRegistro: -1, rol: "A", horas: "", conFirma: f2.conFirma, yaLlena: f2.yaLlena, texto: p.textos[j] ?? "" }),
+        ),
+      );
+      setHoja({ nombre: f.name.replace(/\.[^.]+$/, ""), bytes });
+      setPaginas(pags);
+      setFilas(conEmparejamiento(lista, registro));
+    } catch (e) {
+      setHoja(null);
+      setPaginas(null);
+      setFilas([]);
+      const msg = (e as Error).message;
+      setError(/tabla/i.test(msg) ? msg : "No se pudo abrir la hoja. Prueba con el PDF original o una foto más nítida.");
+    } finally {
+      setLeyendo("");
+    }
+  }
+
+  async function elegirRegistro(f: File | null | undefined) {
+    if (!f) return;
+    setError("");
+    if (!/\.(docx|pdf)$/i.test(f.name)) return setError("El REGISTRO del coordinador debe ser Word (.docx) o PDF.");
+    if (f.size > MAX) return setError("El archivo supera 10 MB.");
+    setLeyendo("registro");
+    try {
+      const body = new FormData();
+      body.append("file", f);
+      const res = await apiFetch("/api/parse", { method: "POST", body });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? "No se pudo leer el REGISTRO.");
+      const personas = (data.staff as PersonaRegistro[]).filter((p) => p.nombre?.trim());
+      const reg: RegistroCoord = { nombre: f.name, personas, horaCitacion: data.horaCitacion ?? null };
+      setRegistro(reg);
+      // Horario del REGISTRO (se puede cambiar).
+      if (reg.horaCitacion) setCitacion(reg.horaCitacion);
+      const sal = moda(personas.map((p) => p.salida).filter((s): s is string => !!s));
+      if (sal) setSalida(sal);
+      setFilas((l) => conEmparejamiento(l, reg));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLeyendo("");
+    }
+  }
+
+  const cambiar = (i: number, patch: Partial<FilaUI>) => setFilas((l) => l.map((f, j) => (j === i ? { ...f, ...patch } : f)));
+
+  const opciones: Opciones = useMemo(
+    () => ({
+      citacion: /^\d{2}:\d{2}$/.test(citacion) ? citacion : null,
+      salida,
+      valorHora: Number(valorHora.replace(/\D/g, "")) || 0,
+      extras: { ac: defaults.extraAC, c: defaults.extraC },
+    }),
+    [citacion, salida, valorHora, defaults.extraAC, defaults.extraC],
+  );
+  const listo = /^\d{2}:\d{2}$/.test(salida) && opciones.valorHora > 0;
+  const valores = (f: FilaUI): Valores | null => {
+    if (!listo || !f.persona) return null;
+    return registro && f.enRegistro >= 0 ? valoresDeRegistro(registro.personas[f.enRegistro], opciones) : valoresFila(f.rol, opciones, parseHoras(f.horas));
+  };
+
+  const personas = filas.filter((f) => f.persona);
+  const sinFirma = personas.filter((f) => !f.conFirma);
+  const yaLlenas = filas.filter((f) => f.yaLlena);
+  const usados = new Set(filas.filter((f) => f.persona).map((f) => f.enRegistro));
+  const noEstanEnHoja = registro ? registro.personas.filter((_, j) => !usados.has(j)) : [];
+  const resumen = listo
+    ? personas.reduce(
+        (a, f) => {
+          const v = valores(f)!;
+          return { horas: a.horas + v.horasNum, valor: a.valor + v.valorNum };
+        },
+        { horas: 0, valor: 0 },
+      )
+    : null;
+
+  // Fila del Total: la primera libre después de la última persona.
+  function celdaTotal() {
+    if (!paginas) return null;
+    const idx = filas.map((f) => f.persona).lastIndexOf(true);
+    const sig = filas[idx + 1];
+    if (!sig || sig.pagina !== filas[idx].pagina || sig.persona || sig.yaLlena) return null;
+    const c = paginas[sig.pagina].tabla.filas[sig.fila].celdas;
+    return { pagina: paginas[sig.pagina].n, horas: c.horas, valor: c.valor };
+  }
+
+  async function descargar() {
+    if (!hoja || !paginas || !listo) return;
+    if (!fuentes.current) return toast.error("Un momento", "Se están cargando las letras; intenta de nuevo.");
+    setGenerando(true);
+    try {
+      const elegidas: FilaElegida[] = personas.map((f) => {
+        const c = paginas[f.pagina].tabla.filas[f.fila].celdas;
+        return {
+          pagina: paginas[f.pagina].n,
+          celdas: { cargo: c.cargo, llegada: c.llegada, salida: c.salida, horas: c.horas, valor: c.valor },
+          rol: f.rol,
+          horasManual: parseHoras(f.horas),
+          valores: valores(f) ?? undefined,
+        };
+      });
+      const total = celdaTotal();
+      const plan = planificar(elegidas, total, opciones);
+      const geos: PaginaGeo[] = [];
+      paginas.forEach((p) => (geos[p.n] = p.geo));
+      // Cada descarga, otra "mano" (otra semilla).
+      const { escribirPdf } = await import("@/lib/general/escribir");
+      const out = await escribirPdf(hoja.bytes, plan.trazos, geos, fuentes.current, Math.floor(Math.random() * 2 ** 31));
+      saveBlob(new Blob([new Uint8Array(out)], { type: "application/pdf" }), `${hoja.nombre}-completo.pdf`);
+      setPrevia(await vistaPrevia(out));
+      toast.success("Registro completo descargado", total ? undefined : "No había fila libre para el Total; escríbelo a mano.");
+    } catch {
+      toast.error("No se pudo completar", "Intenta de nuevo o sube el PDF original.");
+    } finally {
+      setGenerando(false);
+    }
+  }
+
+  return (
+    <>
+      <PageHeader
+        eyebrow="Coordinación general"
+        title="Completar la hoja firmada"
+        description="Sube la hoja que firmó el personal y el REGISTRO del coordinador: se copian cargo, llegada, salida, horas y valor de cada persona, con letra a mano. Nada se guarda."
+      />
+
+      {/* 1 y 2 · Archivos */}
+      <section className="grid gap-4 border-t border-border pb-8 pt-6 md:grid-cols-2">
+        <Subida
+          paso="1. Hoja firmada a mano"
+          ayuda="PDF de Goodnotes, escaneo o foto"
+          vacio="Elige la hoja firmada"
+          archivo={hoja?.nombre}
+          leyendo={leyendo === "hoja"}
+          accept="application/pdf,.pdf,image/jpeg,image/png"
+          onFile={elegirHoja}
+        />
+        <Subida
+          paso="2. REGISTRO del coordinador"
+          ayuda="El Word o PDF que hizo el coordinador del evento"
+          vacio="Elige el REGISTRO"
+          archivo={registro ? `${registro.nombre} · ${registro.personas.length} personas` : undefined}
+          leyendo={leyendo === "registro"}
+          accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+          onFile={elegirRegistro}
+        />
+        {error && (
+          <Notice tone="danger" className="md:col-span-2">
+            {error}
+          </Notice>
+        )}
+      </section>
+
+      {paginas && (
+        <>
+          {/* 3 · Horario y valor */}
+          <section className="border-t border-border pb-8 pt-6">
+            <h2 className="text-[17px] font-bold">3. Horario y valor</h2>
+            <p className="mt-1 text-[13px] text-muted">
+              {registro ? "Vienen del REGISTRO; se usan para quien no esté en él." : "Sin REGISTRO, las horas salen del cargo de cada persona."}
+            </p>
+            <div className="mt-4 grid gap-4 sm:grid-cols-3">
+              <Field label="Hora de citación" hint="Llegada de los acomodadores">
+                {(id) => <Input id={id} type="time" value={citacion} onChange={(e) => setCitacion(e.target.value)} />}
+              </Field>
+              <Field label="Salida de todos" hint="Obligatoria">
+                {(id) => <Input id={id} type="time" value={salida} onChange={(e) => setSalida(e.target.value)} />}
+              </Field>
+              <Field label="Valor por hora" hint="De Ajustes; puedes cambiarlo aquí">
+                {(id) => <Input id={id} inputMode="numeric" value={valorHora} onChange={(e) => setValorHora(formatMiles(e.target.value))} />}
+              </Field>
+            </div>
+            {listo && (
+              <p className="mt-3 text-[13px] text-muted">
+                Por cargo: A = {horasBase(opciones)} h · AC = {horasBase(opciones) + opciones.extras.ac} h · C y coordinación general = {horasBase(opciones) + opciones.extras.c} h
+              </p>
+            )}
+          </section>
+
+          {/* 4 · Personas */}
+          <section className="border-t border-border pb-8 pt-6">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="text-[17px] font-bold">4. Personas ({personas.length})</h2>
+              {filas.some((f) => !f.persona) && (
+                <button type="button" onClick={() => setVerVacias((v) => !v)} className="text-[13px] text-muted underline-offset-2 hover:text-fg hover:underline">
+                  {verVacias ? "Ocultar filas vacías" : "Ver también las filas vacías"}
+                </button>
+              )}
+            </div>
+
+            {sinFirma.length > 0 && (
+              <Aviso titulo={sinFirma.length === 1 ? "1 persona no ha firmado" : `${sinFirma.length} personas no han firmado`}>
+                Pídeles que firmen antes de entregar. La firma es de cada persona: la app no la pone.
+              </Aviso>
+            )}
+            {noEstanEnHoja.length > 0 && (
+              <Aviso titulo={`${noEstanEnHoja.length === 1 ? "1 persona del REGISTRO no está" : `${noEstanEnHoja.length} personas del REGISTRO no están`} en la hoja`}>
+                {noEstanEnHoja.map((p) => p.nombre).join(", ")}. Si sí firmaron, elígelas en su fila.
+              </Aviso>
+            )}
+            {yaLlenas.length > 0 && (
+              <p className="mt-3 text-[13px] text-muted">
+                {yaLlenas.length === 1 ? "1 fila ya tiene" : `${yaLlenas.length} filas ya tienen`} cargo y horas escritos: se dejan como están.
+              </p>
+            )}
+
+            <ul className="mt-4 divide-y divide-border border-y border-border">
+              {filas.map((f, i) => {
+                if (!f.persona && !verVacias && !f.yaLlena) return null;
+                const v = valores(f);
+                const deRegistro = !!registro && f.enRegistro >= 0;
+                return (
+                  <li key={i} className={cx("flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5", !f.persona && "opacity-60")}>
+                    <label className="flex items-center gap-2 text-[12px] text-muted">
+                      <input
+                        type="checkbox"
+                        checked={f.persona}
+                        disabled={f.yaLlena}
+                        onChange={(e) => cambiar(i, { persona: e.target.checked })}
+                        className="h-4 w-4 accent-[rgb(var(--brand))]"
+                        aria-label={`La fila ${f.fila + 1} es una persona`}
+                      />
+                      <span className="tabular w-10">{paginas.length > 1 ? `${f.pagina + 1}·${f.fila + 1}` : f.fila + 1}</span>
+                    </label>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={paginas[f.pagina].nombres[f.fila]}
+                      alt={`Nombre escrito en la fila ${f.fila + 1}`}
+                      className="h-8 w-[190px] max-w-[42vw] rounded border border-border bg-white object-contain object-left"
+                    />
+                    {f.persona ? (
+                      <>
+                        {registro && (
+                          <Select
+                            value={String(f.enRegistro)}
+                            onChange={(e) => cambiar(i, { enRegistro: Number(e.target.value) })}
+                            className="w-auto min-w-[180px] max-w-[240px] flex-1"
+                            aria-label="Persona del REGISTRO"
+                          >
+                            <option value="-1">— No está en el REGISTRO —</option>
+                            {registro.personas.map((p, j) => (
+                              <option key={j} value={j}>
+                                {p.nombre}
+                                {usados.has(j) && j !== f.enRegistro ? " (ya elegida)" : ""}
+                              </option>
+                            ))}
+                          </Select>
+                        )}
+                        {!deRegistro && (
+                          <>
+                            <Select value={f.rol} onChange={(e) => cambiar(i, { rol: e.target.value as Rol })} className="w-auto min-w-[150px]" aria-label="Cargo">
+                              {ROLES.map((r) => (
+                                <option key={r.id} value={r.id}>
+                                  {r.label}
+                                </option>
+                              ))}
+                            </Select>
+                            <Input
+                              inputMode="decimal"
+                              value={f.horas}
+                              placeholder={v ? v.horas : "h"}
+                              onChange={(e) => cambiar(i, { horas: e.target.value.replace(/[^\d.,]/g, "") })}
+                              className="w-20"
+                              aria-label="Horas (solo si no son las del cargo)"
+                              title="Solo si esta persona tuvo otras horas"
+                            />
+                          </>
+                        )}
+                        <span className="tabular text-[12px] text-muted">{v ? `${v.cargo} · ${v.llegada} – ${v.salida} · ${v.horas} h · $${v.valor}` : "Falta la salida"}</span>
+                        {!f.conFirma && <span className="text-[12px] font-bold text-warn">Sin firma</span>}
+                      </>
+                    ) : (
+                      <span className="text-[12px] text-muted">{f.yaLlena ? "Ya tiene datos escritos" : "Vacía"}</span>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+
+          {/* 5 · Descargar */}
+          <section className="border-t border-border pb-10 pt-6">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="text-[17px] font-bold">5. Descargar</h2>
+                <p className="mt-1 text-[13px] text-muted">
+                  {resumen ? (
+                    <>
+                      {personas.length} personas · Total <span className="font-bold text-fg">{resumen.horas} h · ${pesosPlanilla(resumen.valor)}</span>
+                    </>
+                  ) : (
+                    "Escribe la salida y el valor por hora."
+                  )}
+                </p>
+              </div>
+              <Button variant="primary" size="lg" icon={<IconDownload width={16} height={16} />} loading={generando} disabled={!listo || !personas.length} onClick={descargar}>
+                Descargar completo (PDF)
+              </Button>
+            </div>
+            {previa && (
+              <div className="mt-6">
+                <p className="mb-2 flex items-center gap-1.5 text-[13px] font-bold text-ok">
+                  <IconCheck width={15} height={15} /> Así quedó la primera página
+                </p>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={previa} alt="Vista previa de la hoja completa" className="w-full rounded-box border border-border bg-white" />
+              </div>
+            )}
+          </section>
+        </>
+      )}
+    </>
+  );
+}
+
+function Subida({
+  paso,
+  ayuda,
+  vacio,
+  archivo,
+  leyendo,
+  accept,
+  onFile,
+}: {
+  paso: string;
+  ayuda: string;
+  vacio: string;
+  archivo?: string;
+  leyendo: boolean;
+  accept: string;
+  onFile: (f: File | null | undefined) => Promise<void>;
+}) {
+  return (
+    <div>
+      <h2 className="text-[17px] font-bold">{paso}</h2>
+      <label
+        className={cx(
+          "mt-3 flex min-h-[130px] cursor-pointer flex-col items-center justify-center gap-2 rounded-box border border-dashed px-5 py-6 text-center transition-colors duration-100 hover:border-fg/30",
+          archivo ? "border-ok/50 bg-ok/5" : "border-border",
+          leyendo && "pointer-events-none opacity-60",
+        )}
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
+          e.preventDefault();
+          void onFile(e.dataTransfer.files?.[0]);
+        }}
+      >
+        {archivo ? <IconFile width={20} height={20} className="text-ok" /> : <IconUpload width={20} height={20} className="text-muted" />}
+        <span className="text-[14px] font-bold">{leyendo ? "Leyendo…" : archivo ? "Cambiar" : vacio}</span>
+        <span className="max-w-full truncate text-[12px] text-muted">{archivo ?? `${ayuda} · hasta 10 MB · no se guarda`}</span>
+        <input type="file" accept={accept} className="sr-only" onChange={(e) => void onFile(e.target.files?.[0]).finally(() => (e.target.value = ""))} />
+      </label>
+    </div>
+  );
+}
+
+function Aviso({ titulo, children }: { titulo: string; children: ReactNode }) {
+  return (
+    <div className="mt-4 rounded-ctl border border-warn/40 bg-warn/10 px-4 py-3 text-[13px]">
+      <p className="flex items-center gap-2 font-bold text-warn">
+        <IconAlert width={15} height={15} /> {titulo}
+      </p>
+      <p className="mt-1 text-fg/85">{children}</p>
+    </div>
+  );
+}

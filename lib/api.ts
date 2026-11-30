@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { ZodError } from "zod";
 import { adminAppCheck, adminAuth, adminDb } from "./firebase/admin";
 import { sendErrorAlert } from "./error-alerts";
-import { esAdminEmail, sanearSecciones, type Seccion } from "./permisos";
+import { esAdminEmail, sanearSecciones, SOLO_CON_PERMISO, type Seccion } from "./permisos";
 
 export class HttpError extends Error {
   constructor(
@@ -65,9 +65,20 @@ export async function requireUser(req: Request): Promise<AuthedUser> {
 export async function requireSeccion(user: AuthedUser, seccion: Seccion): Promise<void> {
   if (esAdminEmail(user.email, process.env.ADMIN_EMAIL)) return;
   const snap = await adminDb().collection("permisos").doc(user.uid).get();
-  if (!snap.exists) return; // sin permisos guardados = acceso completo (por defecto)
+  // Sin permisos guardados = acceso por defecto (todo menos lo que exige permiso explícito).
+  if (!snap.exists) {
+    if (SOLO_CON_PERMISO.includes(seccion)) throw new HttpError(403, "Esta sección la habilita el administrador.", "SIN_PERMISO");
+    return;
+  }
   if (!sanearSecciones(snap.data()?.secciones).includes(seccion))
     throw new HttpError(403, "No tienes acceso a esta sección. Pídeselo al administrador.", "SIN_PERMISO");
+}
+
+/** Basta con tener una de las secciones (p. ej. leer un registro: Planillas o Coordinación general). */
+export async function requireAlgunaSeccion(user: AuthedUser, secciones: Seccion[]): Promise<void> {
+  const errores = await Promise.allSettled(secciones.map((s) => requireSeccion(user, s)));
+  if (errores.some((r) => r.status === "fulfilled")) return;
+  throw new HttpError(403, "No tienes acceso a esta sección. Pídeselo al administrador.", "SIN_PERMISO");
 }
 
 /**
