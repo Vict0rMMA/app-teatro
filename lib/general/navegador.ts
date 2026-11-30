@@ -100,16 +100,20 @@ export async function analizar(bytes: Uint8Array): Promise<Pagina[]> {
   return out;
 }
 
-/** Primera página del resultado como imagen, para revisarla antes de entregar. */
-export async function vistaPrevia(bytes: Uint8Array): Promise<string> {
+/** Páginas del resultado como imágenes (hasta 6), para revisarlas antes de entregar. */
+export async function vistaPrevia(bytes: Uint8Array): Promise<string[]> {
   const lib = await pdfjs();
   const doc = await lib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise;
-  const page = await doc.getPage(1);
-  const base = page.getViewport({ scale: 1 });
-  const vp = page.getViewport({ scale: 1400 / base.width });
-  const canvas = Object.assign(document.createElement("canvas"), { width: Math.round(vp.width), height: Math.round(vp.height) });
-  await page.render({ canvasContext: canvas.getContext("2d")!, viewport: vp }).promise;
+  const out: string[] = [];
+  for (let n = 1; n <= Math.min(doc.numPages, 6); n++) {
+    const page = await doc.getPage(n);
+    const base = page.getViewport({ scale: 1 });
+    const vp = page.getViewport({ scale: 1400 / base.width });
+    const canvas = Object.assign(document.createElement("canvas"), { width: Math.round(vp.width), height: Math.round(vp.height) });
+    await page.render({ canvasContext: canvas.getContext("2d")!, viewport: vp }).promise;
+    out.push(canvas.toDataURL("image/jpeg", 0.85));
+  }
   await doc.destroy();
-  return canvas.toDataURL("image/jpeg", 0.85);
+  return out;
 }
 

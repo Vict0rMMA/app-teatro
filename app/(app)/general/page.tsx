@@ -13,7 +13,6 @@ import {
   horasBase,
   pesosPlanilla,
   planificar,
-  valoresDeRegistro,
   valoresFila,
   type FilaElegida,
   type Opciones,
@@ -58,6 +57,8 @@ interface RegistroCoord {
   nombre: string;
   personas: PersonaRegistro[];
   horaCitacion: string | null;
+  /** salida más común del REGISTRO (para saber quién tuvo horas especiales) */
+  salida: string | null;
 }
 
 function parseHoras(s: string): number | null {
@@ -90,18 +91,22 @@ export default function CoordinacionGeneralPage() {
   const [valorHora, setValorHora] = useState(formatMiles(defaults.valorHora));
   const [verVacias, setVerVacias] = useState(false);
   const [generando, setGenerando] = useState(false);
-  const [previa, setPrevia] = useState<string | null>(null);
-  const fuentes = useRef<Uint8Array[] | null>(null);
+  const [previa, setPrevia] = useState<string[] | null>(null);
+  const [actualizando, setActualizando] = useState(false);
+  const [fuentes, setFuentes] = useState<Uint8Array[] | null>(null);
+  // Misma semilla para la vista previa y la descarga: se descarga exactamente lo que se ve.
+  const [semilla, setSemilla] = useState(() => Math.floor(Math.random() * 2 ** 31));
 
   // Las letras manuscritas se piden una sola vez (y quedan en caché del navegador).
   useEffect(() => {
-    void Promise.all(FUENTES.map((f) => fetch(`/fonts/manuscrita/${f}`).then((r) => r.arrayBuffer()))).then((b) => (fuentes.current = b.map((x) => new Uint8Array(x))));
+    void Promise.all(FUENTES.map((f) => fetch(`/fonts/manuscrita/${f}`).then((r) => r.arrayBuffer()))).then((b) => setFuentes(b.map((x) => new Uint8Array(x))));
   }, []);
 
   async function elegirHoja(f: File | null | undefined) {
     if (!f) return;
     setError("");
     setPrevia(null);
+    setSemilla(Math.floor(Math.random() * 2 ** 31));
     const esPdf = f.type === "application/pdf" || /\.pdf$/i.test(f.name);
     const esImagen = /^image\/(jpeg|png)$/.test(f.type);
     if (!esPdf && !esImagen) return setError("La hoja firmada debe ser PDF o una foto JPG/PNG.");
@@ -145,11 +150,11 @@ export default function CoordinacionGeneralPage() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error ?? "No se pudo leer el REGISTRO.");
       const personas = (data.staff as PersonaRegistro[]).filter((p) => p.nombre?.trim());
-      const reg: RegistroCoord = { nombre: f.name, personas, horaCitacion: data.horaCitacion ?? null };
-      setRegistro(reg);
-      // Horario del REGISTRO (se puede cambiar).
-      if (reg.horaCitacion) setCitacion(reg.horaCitacion);
       const sal = moda(personas.map((p) => p.salida).filter((s): s is string => !!s));
+      const reg: RegistroCoord = { nombre: f.name, personas, horaCitacion: data.horaCitacion ?? null, salida: sal };
+      setRegistro(reg);
+      // Horario del REGISTRO; si se cambia aquí, se recalcula toda la hoja.
+      if (reg.horaCitacion) setCitacion(reg.horaCitacion);
       if (sal) setSalida(sal);
       setFilas((l) => conEmparejamiento(l, reg));
     } catch (e) {
@@ -171,9 +176,22 @@ export default function CoordinacionGeneralPage() {
     [citacion, salida, valorHora, defaults.extraAC, defaults.extraC],
   );
   const listo = /^\d{2}:\d{2}$/.test(salida) && opciones.valorHora > 0;
+  /**
+   * Del REGISTRO se toma el cargo y, si la persona tuvo horas distintas a las de su cargo (llegó antes,
+   * se fue después), esas horas. El horario y el valor por hora salen de aquí para todos: si se cambian,
+   * se recalcula toda la hoja.
+   */
   const valores = (f: FilaUI): Valores | null => {
     if (!listo || !f.persona) return null;
-    return registro && f.enRegistro >= 0 ? valoresDeRegistro(registro.personas[f.enRegistro], opciones) : valoresFila(f.rol, opciones, parseHoras(f.horas));
+    if (registro && f.enRegistro >= 0) {
+      const p = registro.personas[f.enRegistro];
+      const rol: Rol = p.cargo === "C" ? "C" : p.cargo === "AC" ? "AC" : "A";
+      const original = { ...opciones, citacion: registro.horaCitacion, salida: registro.salida ?? opciones.salida };
+      const porCargo = valoresFila(rol, original).horasNum;
+      const especiales = p.horas != null && p.horas > 0 && Math.abs(p.horas - porCargo) > 0.01 ? p.horas : null;
+      return valoresFila(rol, opciones, especiales);
+    }
+    return valoresFila(f.rol, opciones, parseHoras(f.horas));
   };
 
   const personas = filas.filter((f) => f.persona);
@@ -201,31 +219,59 @@ export default function CoordinacionGeneralPage() {
     return { pagina: paginas[sig.pagina].n, horas: c.horas, valor: c.valor };
   }
 
+  /** Arma el PDF completo con lo que hay en pantalla (misma semilla = misma letra). */
+  async function armar(): Promise<{ out: Uint8Array; total: boolean } | null> {
+    if (!hoja || !paginas || !listo || !fuentes || !personas.length) return null;
+    const elegidas: FilaElegida[] = personas.map((f) => {
+      const c = paginas[f.pagina].tabla.filas[f.fila].celdas;
+      return {
+        pagina: paginas[f.pagina].n,
+        celdas: { cargo: c.cargo, llegada: c.llegada, salida: c.salida, horas: c.horas, valor: c.valor },
+        rol: f.rol,
+        horasManual: parseHoras(f.horas),
+        valores: valores(f) ?? undefined,
+      };
+    });
+    const total = celdaTotal();
+    const plan = planificar(elegidas, total, opciones);
+    const geos: PaginaGeo[] = [];
+    paginas.forEach((p) => (geos[p.n] = p.geo));
+    const { escribirPdf } = await import("@/lib/general/escribir");
+    return { out: await escribirPdf(hoja.bytes, plan.trazos, geos, fuentes, semilla), total: !!total };
+  }
+
+  // Vista previa en vivo: cualquier cambio (horario, valor, cargo, persona) redibuja la hoja.
+  const clave = JSON.stringify([filas, opciones, registro?.nombre, semilla, !!fuentes, hoja?.nombre]);
+  useEffect(() => {
+    if (!listo || !fuentes || !paginas || !personas.length) return;
+    let vigente = true;
+    setActualizando(true);
+    const t = window.setTimeout(async () => {
+      try {
+        const r = await armar();
+        if (r && vigente) setPrevia(await vistaPrevia(r.out));
+      } catch {
+        /* la descarga mostrará el error */
+      } finally {
+        if (vigente) setActualizando(false);
+      }
+    }, 600);
+    return () => {
+      vigente = false;
+      window.clearTimeout(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clave]);
+
   async function descargar() {
-    if (!hoja || !paginas || !listo) return;
-    if (!fuentes.current) return toast.error("Un momento", "Se están cargando las letras; intenta de nuevo.");
+    if (!hoja) return;
+    if (!fuentes) return toast.error("Un momento", "Se están cargando las letras; intenta de nuevo.");
     setGenerando(true);
     try {
-      const elegidas: FilaElegida[] = personas.map((f) => {
-        const c = paginas[f.pagina].tabla.filas[f.fila].celdas;
-        return {
-          pagina: paginas[f.pagina].n,
-          celdas: { cargo: c.cargo, llegada: c.llegada, salida: c.salida, horas: c.horas, valor: c.valor },
-          rol: f.rol,
-          horasManual: parseHoras(f.horas),
-          valores: valores(f) ?? undefined,
-        };
-      });
-      const total = celdaTotal();
-      const plan = planificar(elegidas, total, opciones);
-      const geos: PaginaGeo[] = [];
-      paginas.forEach((p) => (geos[p.n] = p.geo));
-      // Cada descarga, otra "mano" (otra semilla).
-      const { escribirPdf } = await import("@/lib/general/escribir");
-      const out = await escribirPdf(hoja.bytes, plan.trazos, geos, fuentes.current, Math.floor(Math.random() * 2 ** 31));
-      saveBlob(new Blob([new Uint8Array(out)], { type: "application/pdf" }), `${hoja.nombre}-completo.pdf`);
-      setPrevia(await vistaPrevia(out));
-      toast.success("Registro completo descargado", total ? undefined : "No había fila libre para el Total; escríbelo a mano.");
+      const r = await armar();
+      if (!r) return;
+      saveBlob(new Blob([new Uint8Array(r.out)], { type: "application/pdf" }), `${hoja.nombre}-completo.pdf`);
+      toast.success("Hoja completa descargada", r.total ? undefined : "No había fila libre para el Total; escríbelo a mano.");
     } catch {
       toast.error("No se pudo completar", "Intenta de nuevo o sube el PDF original.");
     } finally {
@@ -274,7 +320,7 @@ export default function CoordinacionGeneralPage() {
           <section className="border-t border-border pb-8 pt-6">
             <h2 className="text-[17px] font-bold">3. Horario y valor</h2>
             <p className="mt-1 text-[13px] text-muted">
-              {registro ? "Vienen del REGISTRO; se usan para quien no esté en él." : "Sin REGISTRO, las horas salen del cargo de cada persona."}
+              {registro ? "Vienen del REGISTRO. Si los cambias, se recalcula toda la hoja." : "Las horas salen del cargo de cada persona. Si los cambias, se recalcula toda la hoja."}
             </p>
             <div className="mt-4 grid gap-4 sm:grid-cols-3">
               <Field label="Hora de citación" hint="Llegada de los acomodadores">
@@ -421,13 +467,32 @@ export default function CoordinacionGeneralPage() {
                 Descargar completo (PDF)
               </Button>
             </div>
-            {previa && (
+            {listo && personas.length > 0 && (
               <div className="mt-6">
-                <p className="mb-2 flex items-center gap-1.5 text-[13px] font-bold text-ok">
-                  <IconCheck width={15} height={15} /> Así quedó la primera página
-                </p>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={previa} alt="Vista previa de la hoja completa" className="w-full rounded-box border border-border bg-white" />
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <p className="flex items-center gap-1.5 text-[13px] font-bold">
+                    {actualizando ? (
+                      <span className="text-muted">Actualizando la vista previa…</span>
+                    ) : (
+                      <>
+                        <IconCheck width={15} height={15} className="text-ok" /> Así queda la hoja (se actualiza sola)
+                      </>
+                    )}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setSemilla(Math.floor(Math.random() * 2 ** 31))}
+                    className="text-[13px] text-muted underline-offset-2 hover:text-fg hover:underline"
+                  >
+                    Otra letra
+                  </button>
+                </div>
+                <div className={cx("space-y-3 transition-opacity duration-150", actualizando && "opacity-60")}>
+                  {previa?.map((src, i) => (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img key={i} src={src} alt={`Vista previa, página ${i + 1}`} className="w-full rounded-box border border-border bg-white" />
+                  ))}
+                </div>
               </div>
             )}
           </section>
