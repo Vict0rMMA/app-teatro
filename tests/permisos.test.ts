@@ -41,6 +41,8 @@ describe("permisos por sección", () => {
     expect(POR_DEFECTO).not.toContain("general");
     expect(POR_DEFECTO).not.toContain("opc");
     expect(seccionDeRuta("/opc")).toBe("opc");
+    expect(seccionDeRuta("/personal")).toBe("personal");
+    expect(POR_DEFECTO).not.toContain("personal");
     expect(POR_DEFECTO).toEqual(["planillas", "horas", "cobro", "ajustes"]);
     expect(sanearSecciones(["general", "horas"])).toEqual(["horas", "general"]);
     expect(rutaInicial(["general"])).toBe("/general");
@@ -59,6 +61,7 @@ describe("presencia (Administración)", () => {
     expect(seccionVisible("/")).toBe("Nueva planilla");
     expect(seccionVisible("/opc")).toBe("Planilla OPC");
     expect(seccionVisible("/general")).toBe("Planilla Teatro");
+    expect(seccionVisible("/personal")).toBe("Base de firmas");
     expect(seccionVisible("/planillas/abc123")).toBe("Detalle de una planilla");
     expect(seccionVisible("/login")).toBe(null);
   });

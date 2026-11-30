@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSession } from "@/components/auth-provider";
+import { usePermisos } from "@/components/permisos";
 import { filenameFrom, saveBlob } from "@/components/hooks";
 import {
   IconAlert,
@@ -28,6 +29,7 @@ import {
   Modal,
   Notice,
   PageHeader,
+  Select,
   cx,
 } from "@/components/ui";
 import { borrarBorrador, guardarBorrador, leerBorrador } from "@/lib/borrador";
@@ -44,6 +46,8 @@ import { OPC } from "@/lib/opc/plantillas";
 import type { PaginaHoja } from "@/lib/opc/hoja-navegador";
 import type { Dependencia } from "@/lib/opc/schema";
 import { withDefaults } from "@/lib/schemas";
+import { coincidirNombre, type PersonaCoincidencia } from "@/lib/personal/matching";
+import { bytesABase64, rectEnPdf } from "@/lib/personal/client";
 
 /** Persona de la planilla OPC. Llegada/salida vacías = las del evento; horas/valor vacíos = calculados. */
 interface Persona {
@@ -218,6 +222,7 @@ const NOMBRE_CAMPO: Record<CampoOpc, string> = {
 
 export default function PlanillaOpcPage() {
   const { profile, user } = useSession();
+  const { puede } = usePermisos();
   // Firma propia (Ajustes) en PNG: va en las líneas de firma cuando el coordinador es esta cuenta.
   const firmaPng = useMemo(() => {
     if (!profile.firma) return null;
@@ -292,6 +297,11 @@ export default function PlanillaOpcPage() {
   const [coordinador, setCoordinador] = useState(profile.nombre ?? "");
   const [valorHora, setValorHora] = useState(formatMiles(defaults.valorHora));
   const [personal, setPersonal] = useState<Persona[]>([]);
+  const [completarFirmas, setCompletarFirmas] = useState(false);
+  const [completarDatosBase, setCompletarDatosBase] = useState(false);
+  const [basePersonal, setBasePersonal] = useState<Array<PersonaCoincidencia & { firma: string; updatedAt: number; cedula?: string; telefono?: string }>>([]);
+  const [baseCargada, setBaseCargada] = useState(false);
+  const [firmaPorPersona, setFirmaPorPersona] = useState<Record<number, string>>({});
   const [slyaCoordinador, setSlyaCoordinador] = useState(profile.nombre ?? "");
   const [cedulaCoordinador, setCedulaCoordinador] = useState("");
   // Valor por hora del coordinador: su fila en la OPC y la SLYA (en los formatos llenos: 2 h = 22.000).
@@ -336,6 +346,65 @@ export default function PlanillaOpcPage() {
   const ultimoPdf = useRef<{ clave: string; out: Uint8Array } | null>(null);
 
   const conHoja = !!hoja && !!paginas;
+
+  async function cargarBasePersonal() {
+    const res = await apiFetch("/api/personal");
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error ?? "No se pudo cargar la base de firmas.");
+    setBasePersonal(data.personas ?? []);
+    setBaseCargada(true);
+  }
+  const coincidenciaPersona = (p: Persona) => coincidirNombre(p.nombre, basePersonal);
+  const idFirmaPersona = (p: Persona) => {
+    const match = coincidenciaPersona(p);
+    return Object.prototype.hasOwnProperty.call(firmaPorPersona, p.id) ? firmaPorPersona[p.id] : match.estado === "unica" ? match.persona.id : "";
+  };
+
+  async function firmasParaUso() {
+    if (!completarDatosBase || !personal.some((p) => p.ref)) return basePersonal;
+    const elegidas = personal.flatMap((p) => {
+      if (!p.ref || p.firmaDibujada) return [];
+      const pg = paginas?.[p.ref.pagina];
+      const fila = pg?.filas[p.ref.fila];
+      const id = idFirmaPersona(p);
+      const necesitaDatos = completarDatosBase && (!fila?.conCedula || !fila?.conTelefono);
+      return fila && id && necesitaDatos ? [{ id, nombre: p.nombre, eventoNombre: evento }] : [];
+    });
+    if (!elegidas.length) return basePersonal;
+    const res = await apiFetch("/api/personal/uso", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ firmas: false, personas: elegidas }) });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error ?? "No se pudieron verificar las firmas autorizadas.");
+    return basePersonal.map((p) => ({ ...p, ...data.personas.find((x: { id: string }) => x.id === p.id) }));
+  }
+
+  function firmasDeLaHoja() {
+    if (!completarFirmas || !paginas) return [];
+    return personal.flatMap((p) => {
+      if (!p.ref || p.firmaDibujada || !p.nombre.trim()) return [];
+      const pg = paginas[p.ref.pagina], fila = pg.filas[p.ref.fila], id = idFirmaPersona(p);
+      if (fila.conFirma || !id) return [];
+      const base = basePersonal.find((x) => x.id === id);
+      if (!base || base.nombreNorm !== normalize(p.nombre)) return [];
+      const celda = { x0: OPC.columnas.valor.x1 + 6, x1: OPC.bordesX[OPC.bordesX.length - 1] - 6, y0: fila.y0 + 1, y1: fila.y1 - 1 };
+      return [{ id, nombre: p.nombre, pagina: pg.n, ...rectEnPdf(pg.geo, celda) }];
+    });
+  }
+
+  async function insertarFirmasPdf(pdf: Uint8Array) {
+    const firmas = firmasDeLaHoja();
+    if (!firmas.length) return pdf;
+    const res = await apiFetch("/api/personal/insertar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ origen: "opc", eventoNombre: evento, pdf: bytesABase64(pdf), firmas }) });
+    if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error ?? "No se pudieron insertar las firmas autorizadas."); }
+    return new Uint8Array(await res.arrayBuffer());
+  }
+
+  async function registrarFirmasEnWord() {
+    if (!completarFirmas) return;
+    const firmas = firmasDeLaHoja().map(({ id, nombre }) => ({ id, nombre, eventoNombre: evento }));
+    if (!firmas.length) return;
+    const res = await apiFetch("/api/personal/uso", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ firmas: true, personas: firmas }) });
+    if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error ?? "No se pudieron verificar las firmas autorizadas."); }
+  }
 
   // Dependencias ya usadas (centro de costos, área, proyecto, cuenta).
   useEffect(() => {
@@ -711,7 +780,7 @@ export default function PlanillaOpcPage() {
   };
 
   /** Qué se escribe en la hoja firmada: llegada, salida, horas, valor, total y el encabezado que falte. */
-  function trazosHoja(): Trazo[] | null {
+  function trazosHoja(firmasEnUso = basePersonal, incluirFirmas = true): Trazo[] | null {
     if (!paginas) return null;
     const filas = personal
       .map((p, i) => ({ p, c: calcPersonal[i] }))
@@ -781,12 +850,26 @@ export default function PlanillaOpcPage() {
           imagen: x.firmaDibujada,
         };
       });
-    return [...trazosHojaOpc(filas, total, enc), ...firmasEnVivo];
+    const firmasBase: Trazo[] = personal.flatMap((p, i) => {
+      if ((!completarFirmas && !completarDatosBase) || !p.ref || p.firmaDibujada || !p.nombre.trim()) return [];
+      const pg = paginas[p.ref.pagina];
+      const f = pg.filas[p.ref.fila];
+      const id = idFirmaPersona(p);
+      const base = firmasEnUso.find((x) => x.id === id);
+      if (!base || base.nombreNorm !== normalize(p.nombre)) return [];
+      const celda = { x0: OPC.columnas.valor.x1 + 6, x1: OPC.bordesX[OPC.bordesX.length - 1] - 6, y0: f.y0 + 1, y1: f.y1 - 1 };
+      const out: Trazo[] = [];
+      if (incluirFirmas && completarFirmas && !f.conFirma && base.firma) out.push({ pagina: pg.n, celda, texto: "", pluma: 8000 + i, imagen: Uint8Array.from(atob(base.firma), (c) => c.charCodeAt(0)), firmaPersonal: true });
+      if (completarDatosBase && !f.conCedula && base.cedula) out.push({ pagina: pg.n, celda: { x0: OPC.columnas.cedula.x0 + 2, x1: OPC.columnas.cedula.x1 - 2, y0: f.y0 + 1, y1: f.y1 - 1 }, texto: base.cedula, pluma: 8000 + i, escala: 0.72 });
+      if (completarDatosBase && !f.conTelefono && base.telefono) out.push({ pagina: pg.n, celda: { x0: OPC.columnas.telefono.x0 + 2, x1: OPC.columnas.telefono.x1 - 2, y0: f.y0 + 1, y1: f.y1 - 1 }, texto: base.telefono, pluma: 8000 + i, escala: 0.72 });
+      return out;
+    });
+    return [...trazosHojaOpc(filas, total, enc), ...firmasEnVivo, ...firmasBase];
   }
 
   /** La hoja firmada completa, en PDF. */
-  async function armarHoja(): Promise<Uint8Array | null> {
-    const trazos = trazosHoja();
+  async function armarHoja(firmasEnUso = basePersonal, incluirFirmas = true): Promise<Uint8Array | null> {
+    const trazos = trazosHoja(firmasEnUso, incluirFirmas);
     if (!hoja || !paginas || !fuentes || !trazos) return null;
     const geos: PaginaGeo[] = [];
     paginas.forEach((p) => (geos[p.n] = p.geo));
@@ -801,14 +884,16 @@ export default function PlanillaOpcPage() {
    */
   async function descargarWordOpc() {
     if (faltaOpc) return toast.error("Falta un dato", faltaOpc);
-    const trazos = trazosHoja();
-    if (!hoja || !paginas || !fuentes || !trazos)
+    if (!hoja || !paginas || !fuentes)
       return toast.error(
         "Un momento",
         "Se están cargando las letras; intenta de nuevo.",
       );
     setGenerando("word");
     try {
+      const firmasEnUso = await firmasParaUso();
+      const trazos = trazosHoja(firmasEnUso);
+      if (!trazos) throw new Error("No se pudo preparar la hoja.");
       const c = OPC.columnas;
       const m = 1.6; // deja las líneas de la tabla en el fondo
       const recortes = paginas.flatMap((pg) =>
@@ -843,17 +928,16 @@ export default function PlanillaOpcPage() {
       const originales = [
         ...recortes.map((r, i) => ({ ...r, jpeg: celdas[i] })),
         // Firma propia: imagen en su cuadro (se puede mover o borrar en Word).
-        ...trazos
-          .filter((t) => t.imagen)
-          .map((t) => ({
-            pagina: t.pagina,
-            x: t.celda.x0,
-            y: t.celda.y0,
-            ancho: t.celda.x1 - t.celda.x0,
-            alto: t.celda.y1 - t.celda.y0,
-            jpeg: t.imagen!,
-            png: true,
-          })),
+        ...trazos.filter((t) => t.imagen).map((t) => {
+          let x = t.celda.x0, y = t.celda.y0, ancho = t.celda.x1 - t.celda.x0, alto = t.celda.y1 - t.celda.y0;
+          if (t.firmaPersonal) {
+            const bytes = t.imagen!;
+            const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+            const iw = v.getUint32(16), ih = v.getUint32(20), scale = Math.min(ancho * 0.85 / iw, alto * 0.85 / ih);
+            ancho = iw * scale; alto = ih * scale; x += ((t.celda.x1 - t.celda.x0) - ancho) / 2; y += ((t.celda.y1 - t.celda.y0) - alto) / 2;
+          }
+          return { pagina: t.pagina, x, y, ancho, alto, jpeg: t.imagen!, png: true };
+        }),
       ];
       const cajas = trazos
         .filter((t) => !t.imagen)
@@ -875,6 +959,7 @@ export default function PlanillaOpcPage() {
         await hojaEditableAWord(fondos, cajas, letras, semilla, originales),
         `${hoja.nombre} - completa.docx`,
       );
+      await registrarFirmasEnWord();
       recordarDependencia();
       registrarOpc();
       toast.success(
@@ -893,23 +978,25 @@ export default function PlanillaOpcPage() {
     if (!hoja) return;
     const listoPdf =
       ultimoPdf.current?.clave === clave ? ultimoPdf.current.out : null;
-    if (!listoPdf)
+    if (!listoPdf && !completarFirmas && !completarDatosBase)
       return toast.error(
         "Un momento",
         "Se está actualizando la hoja; intenta en un segundo.",
       );
-    const archivo = new File(
-      [new Uint8Array(listoPdf)],
-      `${hoja.nombre} - completa.pdf`,
-      { type: "application/pdf" },
-    );
+    let archivo: File | null = null;
     try {
+      const datos = await firmasParaUso();
+      const borrador = completarFirmas || completarDatosBase ? await armarHoja(datos, false) : listoPdf;
+      const final = borrador && completarFirmas ? await insertarFirmasPdf(borrador) : borrador;
+      if (!final) throw new Error("No se pudo preparar el PDF.");
+      archivo = new File([new Uint8Array(final)], `${hoja.nombre} - completa.pdf`, { type: "application/pdf" });
       await navigator.share({ files: [archivo], title: archivo.name });
       registrarOpc();
       recordarDependencia();
     } catch (e) {
       if ((e as Error)?.name === "AbortError") return;
-      saveBlob(archivo, archivo.name);
+      if (archivo) saveBlob(archivo, archivo.name);
+      else toast.error("No se pudo preparar el PDF", (e as Error).message);
     }
   }
 
@@ -929,6 +1016,10 @@ export default function PlanillaOpcPage() {
     semilla,
     !!fuentes,
     corregir,
+    completarFirmas,
+    completarDatosBase,
+    firmaPorPersona,
+    basePersonal.map((p) => [p.id, p.updatedAt]),
   ]);
   useEffect(() => {
     if (!conHoja || !fuentes || !personal.length) return;
@@ -1059,10 +1150,11 @@ export default function PlanillaOpcPage() {
     setGenerando("opc");
     try {
       if (conHoja) {
-        const out =
-          ultimoPdf.current?.clave === clave
-            ? ultimoPdf.current.out
-            : await armarHoja();
+        const firmasEnUso = await firmasParaUso();
+        let out = completarFirmas || completarDatosBase
+          ? await armarHoja(firmasEnUso, false)
+          : ultimoPdf.current?.clave === clave ? ultimoPdf.current.out : await armarHoja();
+        if (out && completarFirmas) out = await insertarFirmasPdf(out);
         if (!out)
           throw new Error("Se están cargando las letras; intenta de nuevo.");
         saveBlob(
@@ -1194,6 +1286,8 @@ export default function PlanillaOpcPage() {
         horaEvento,
         horaFin,
         coordinador,
+        completarFirmas: documento === "opc" && completarFirmas,
+        completarDatosBase: documento === "opc" && completarDatosBase,
         personal: personal
           .map((p, i) => ({ p, c: calcPersonal[i] }))
           .filter(({ p }) => p.nombre.trim())
@@ -1205,6 +1299,7 @@ export default function PlanillaOpcPage() {
             salida: c.salida,
             horas: c.horas,
             valor: c.valor,
+            ...(documento === "opc" && (completarFirmas || completarDatosBase) && idFirmaPersona(p) ? { firmaPersonaId: idFirmaPersona(p) } : {}),
           })),
       },
       slya: {
@@ -1701,6 +1796,19 @@ export default function PlanillaOpcPage() {
                     ? "Solo cambia el horario de quien llegó o se fue a otra hora."
                     : "Horas y valor se calculan solos. Marca «Coord.» en tu fila."}
                 </p>
+                {puede("personal") && <div className="mt-4 space-y-2 border-l-2 border-brand pl-3">
+                  <label className="flex items-center gap-2 text-[13px] font-bold"><input type="checkbox" checked={completarFirmas} onChange={async (e) => {
+                    const on = e.target.checked;
+                    if (on && !baseCargada) { try { await cargarBasePersonal(); } catch (err) { toast.error("No se pudo cargar la base", (err as Error).message); return; } }
+                    setCompletarFirmas(on);
+                  }} className="accent-[rgb(var(--brand))]" />Completar firmas desde la base</label>
+                  <label className="ml-6 flex items-center gap-2 text-[12px] text-muted"><input type="checkbox" checked={completarDatosBase} onChange={async (e) => {
+                    const on = e.target.checked;
+                    if (on && !baseCargada) { try { await cargarBasePersonal(); } catch (err) { toast.error("No se pudo cargar la base", (err as Error).message); return; } }
+                    setCompletarDatosBase(on);
+                  }} className="accent-[rgb(var(--brand))]" />Completar cédula y teléfono faltantes (opcional)</label>
+                  <p className="pl-6 text-[12px] text-muted">Solo nombres exactos; si hay duplicados, elige la persona. Las firmas que ya están en la hoja se conservan.</p>
+                </div>}
                 <div
                   className={cx(
                     "mt-4 hidden gap-2 px-0.5 text-[11px] font-bold uppercase tracking-[0.05em] text-muted lg:grid",
@@ -1721,6 +1829,8 @@ export default function PlanillaOpcPage() {
                 <ul className="mt-2 divide-y divide-border lg:divide-y-0">
                   {personal.map((p, i) => {
                     const c = calcPersonal[i];
+                    const matchFirma = completarFirmas ? coincidenciaPersona(p) : null;
+                    const firmaElegida = firmaPorPersona[p.id] ?? (matchFirma?.estado === "unica" ? matchFirma.persona.id : "");
                     const filaHoja =
                       p.ref && paginas
                         ? paginas[p.ref.pagina].filas[p.ref.fila]
@@ -1795,6 +1905,12 @@ export default function PlanillaOpcPage() {
                               Coord.
                             </label>
                           </div>
+                          {completarFirmas && !p.firmaDibujada && !filaHoja?.conFirma && <div className="mt-2 max-w-sm text-left">
+                            {matchFirma?.estado === "unica" ? <p className="mb-1 text-[11px] text-ok">Coincidencia exacta: {matchFirma.persona.nombre}</p> : matchFirma?.estado === "ambigua" ? <p className="mb-1 text-[11px] text-warn">Nombre repetido: elige la persona correcta.</p> : <p className="mb-1 text-[11px] text-muted">Sin coincidencia exacta; se deja en blanco.</p>}
+                            {matchFirma?.estado === "ambigua" && <Select aria-label={`Firma autorizada para ${p.nombre}`} value={firmaElegida} onChange={(e) => setFirmaPorPersona((s) => ({ ...s, [p.id]: e.target.value }))}>
+                              <option value="">Sin firma</option>{matchFirma.personas.map((x) => <option key={x.id} value={x.id}>{x.nombre} · {x.id.slice(-4)}</option>)}
+                            </Select>}
+                          </div>}
                         </Celda>
                         {!conHoja && (
                           <>

@@ -82,6 +82,8 @@ export interface Trazo {
   tapar?: Rect;
   /** en vez de texto, una imagen PNG (la firma propia de la cuenta), ajustada a la celda y apoyada abajo */
   imagen?: Uint8Array;
+  /** Firma autorizada del personal: centrada, con un giro leve y margen interno. */
+  firmaPersonal?: boolean;
 }
 
 /** Fila del REGISTRO del coordinador (lo que devuelve /api/parse; sin cédula ni teléfono). */

@@ -21,6 +21,8 @@ npm test                     # parsers, cálculo y generación de planillas
 - No se usa Firebase Storage. La firma se guarda como PNG en base64 en `users/{uid}.firma` (máx. 150 KB, recortada y comprimida en el navegador).
 - Los .docx no se guardan: el evento guarda sus datos (aforo, horas, notas, evaluación, personal sin cédula ni teléfono) y los archivos se regeneran al descargar.
 - El REGISTRO completo (con cédulas y teléfonos) se entrega una sola vez al generar; en el historial se regenera sin esos datos.
+- **Base de firmas (opcional):** cada cuenta puede guardar firmas PNG del personal solo con autorización expresa. La firma se puede usar en una planilla al activar «Completar firmas desde la base»; las coincidencias son exactas y los nombres repetidos requieren selección. Cédula y teléfono son opcionales, se guardan solo si se activan y pueden borrarse por separado.
+- La colección `personal` pertenece a su cuenta. `auditoria` registra la creación, uso y borrado de firmas sin guardar cédulas, teléfonos ni imágenes. Revocar y borrar elimina el registro de la persona; eliminar la cuenta borra también la base y su auditoría. La exportación de datos incluye ambas colecciones.
 - Login: Google y correo/contraseña. Sin SMS.
 
 ## Firebase
@@ -87,4 +89,4 @@ En todos: la vista previa sale con fondo transparente y recortada; "Subir imagen
 
 ## Privacidad
 
-El archivo subido se procesa en memoria y no se guarda. Cédulas y teléfonos nunca se almacenan. Cada usuario puede exportar todos sus datos (JSON) o eliminar su cuenta desde Ajustes (Ley 1581 de 2012).
+Los archivos subidos se procesan en memoria y no se guardan. Las cédulas y teléfonos del REGISTRO y de las hojas firmadas se descartan; solo permanecen si se agregan voluntariamente a la Base de firmas con los controles opcionales. Cada usuario puede exportar todos sus datos (JSON) o eliminar su cuenta desde Ajustes (Ley 1581 de 2012).

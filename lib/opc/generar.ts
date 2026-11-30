@@ -21,6 +21,7 @@ export interface FilaOpc {
   salida: string;
   horas: number | null;
   valor: number | null;
+  firma?: Uint8Array | null;
 }
 
 export interface DatosOpc {
@@ -173,6 +174,7 @@ export function trazosOpc(d: DatosOpc): { paginas: number; trazos: Trazo[] } {
       [c.valor, valorOpc(f.valor)],
     ];
     for (const [col, texto] of valores) if (texto) trazos.push(enCelda(p, col, fila, texto, i));
+    if (f.firma) trazos.push({ pagina: p, celda: { x0: c.valor.x1 + 4, x1: OPC.bordesX[OPC.bordesX.length - 1] - 5, y0: fila.y0 + 1, y1: fila.y1 - 1 }, texto: "", pluma: 7000 + i, imagen: f.firma, firmaPersonal: true });
   });
   // Total en la última página.
   const total = valorOpc(totalValor(d.personal));

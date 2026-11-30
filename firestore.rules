@@ -28,6 +28,9 @@ service cloud.firestore {
     function tiene(seccion) {
       return signedIn() && (!exists(permisos()) || seccion in get(permisos()).data.secciones);
     }
+    function tieneExplicito(seccion) {
+      return signedIn() && exists(permisos()) && seccion in get(permisos()).data.secciones;
+    }
     function isTime(v) {
       return v == null || (v is string && v.matches('^[0-2][0-9]:[0-5][0-9]$'));
     }
@@ -103,6 +106,38 @@ service cloud.firestore {
     // Contadores del rate limit: solo el servidor.
     match /rateLimits/{id} {
       allow read, write: if false;
+    }
+
+    // Base de firmas: solo el dueño con permiso explícito; sin consentimiento no hay firma guardada.
+    match /personal/{id} {
+      allow read: if isOwner(resource.data.uid) && tieneExplicito('personal');
+      allow create: if createsOwn() && tieneExplicito('personal') && validPersonal(request.resource.data);
+      allow update: if owns() && keepsOwner() && tieneExplicito('personal') && validPersonal(request.resource.data);
+      allow delete: if owns() && tieneExplicito('personal');
+    }
+
+    // El historial de auditoría solo lo escribe el servidor; el dueño puede consultarlo.
+    match /auditoria/{id} {
+      allow read: if owns() && tieneExplicito('personal');
+      allow write: if false;
+    }
+
+    function validPersonal(d) {
+      return d.keys().hasOnly(['uid', 'nombre', 'nombreNorm', 'firma', 'consentimiento', 'cedula', 'telefono', 'createdAt', 'updatedAt'])
+        && d.keys().hasAll(['uid', 'nombre', 'nombreNorm', 'firma', 'consentimiento', 'createdAt', 'updatedAt'])
+        && d.nombre is string && d.nombre.size() > 0 && d.nombre.size() <= 120
+        && d.nombreNorm is string && d.nombreNorm.size() > 0 && d.nombreNorm.size() <= 120
+        && d.firma is string && d.firma.size() > 32 && d.firma.size() <= 204800
+        && d.firma.matches('^iVBORw0KGgo.*')
+        && d.consentimiento is map
+        && d.consentimiento.keys().hasOnly(['otorgado', 'fecha', 'registradoPor', 'nota'])
+        && d.consentimiento.otorgado == true
+        && d.consentimiento.fecha is number
+        && d.consentimiento.registradoPor == d.uid
+        && (!('nota' in d.consentimiento) || (d.consentimiento.nota is string && d.consentimiento.nota.size() <= 240))
+        && (!('cedula' in d) || d.cedula == null || (d.cedula is string && d.cedula.matches('^[0-9]{5,15}$')))
+        && (!('telefono' in d) || d.telefono == null || (d.telefono is string && d.telefono.size() >= 7 && d.telefono.size() <= 20))
+        && d.createdAt is number && d.updatedAt is number;
     }
   }
 }

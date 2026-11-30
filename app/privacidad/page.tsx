@@ -50,10 +50,15 @@ export default function PrivacidadPage() {
               costos y, por persona, nombre, cargo, llegada, salida, horas y valor. Nunca la hoja firmada, cédulas, teléfonos ni firmas. Puedes
               borrar cada hoja desde el historial.
             </li>
+            <li>
+              Base de firmas (opcional): nombre, firma PNG, fecha y registro del consentimiento. Si lo activas para una persona, también puedes
+              guardar su cédula o teléfono; ambos son opcionales, están apagados por defecto y no aparecen en el listado. La auditoría conserva
+              únicamente el identificador de la persona, el evento, la fecha y la acción (firma creada, usada o borrada).
+            </li>
           </ul>
           <p className="mt-3">
-            <strong>No guardamos</strong> el archivo de registro que subes, ni las cédulas ni los teléfonos del personal: se leen en memoria
-            para completar el REGISTRO, que se te entrega una sola vez y se descarta.
+            <strong>No guardamos</strong> los archivos que subes ni las cédulas y teléfonos contenidos en el REGISTRO o en las hojas firmadas.
+            Esos datos se leen en memoria y se descartan, salvo que los agregues voluntariamente a la Base de firmas de una persona.
           </p>
         </section>
 
@@ -62,6 +67,7 @@ export default function PrivacidadPage() {
           <ul>
             <li>Generar las planillas de LLAVES, COLILLAS y EVALUACIÓN con tu nombre y tu firma.</li>
             <li>Llevar tu control de horas y pagos, y el historial de personal por evento.</li>
+            <li>Completar la columna de firma y, si lo eliges, los datos faltantes de una planilla desde la Base de firmas.</li>
             <li>Proteger el servicio (límites de uso y verificación de la app).</li>
           </ul>
           <p className="mt-3">No vendemos ni compartimos tus datos con terceros para publicidad.</p>
@@ -70,8 +76,10 @@ export default function PrivacidadPage() {
         <section>
           <h2>Datos de otras personas</h2>
           <p>
-            La lista del personal incluye datos de terceros. Al subir un registro declaras que lo haces en ejercicio de tus funciones de
-            coordinación y que tienes autorización para tratarlos con esta finalidad. Solo tú puedes ver esa información.
+            La lista del personal incluye datos de terceros. Solo agrega la firma de una persona cuando ella haya autorizado expresamente su uso
+            en las planillas del Teatro; la casilla de consentimiento es obligatoria. La base está aislada por cuenta y solo tú puedes verla.
+            Puedes revocar la autorización y borrar el registro completo con «Revocar y borrar». La cédula y el teléfono requieren una decisión
+            adicional y se pueden quitar sin borrar la firma.
           </p>
         </section>
 
@@ -88,10 +96,10 @@ export default function PrivacidadPage() {
         <section>
           <h2>Tus derechos</h2>
           <ul>
-            <li>Conocer, actualizar y rectificar tus datos (desde Ajustes).</li>
+            <li>Conocer, actualizar y rectificar tus datos (desde Ajustes y Base de firmas).</li>
             <li>Acceder gratuitamente a todos tus datos: Ajustes → Exportar mis datos.</li>
             <li>Solicitar la supresión y revocar la autorización: Ajustes → Eliminar mi cuenta borra todo de inmediato.</li>
-            <li>Solicitar prueba de la autorización otorgada y ser informado sobre el uso de tus datos.</li>
+            <li>Consultar el registro de consentimiento y el uso de cada firma en Base de firmas.</li>
             <li>Presentar quejas ante la Superintendencia de Industria y Comercio (SIC).</li>
           </ul>
         </section>

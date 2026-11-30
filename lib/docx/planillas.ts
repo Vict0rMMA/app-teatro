@@ -87,7 +87,7 @@ export function imageSize(buf: Buffer): { width: number; height: number } | null
 export { BLANK_PNG };
 
 export function isPng(buf: Buffer) {
-  return buf.length > 24 && buf.readUInt32BE(0) === 0x89504e47;
+  return buf.length > 24 && buf.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) && buf.subarray(-8, -4).toString("ascii") === "IEND";
 }
 
 /** Ajusta la firma dentro del recuadro original de la plantilla sin deformarla. */
