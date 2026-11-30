@@ -6,6 +6,7 @@ import { saveBlob } from "@/components/hooks";
 import { borrarBorrador, guardarBorrador, leerBorrador } from "@/lib/borrador";
 import { IconAlert, IconCheck, IconDownload, IconFile, IconUpload } from "@/components/icons";
 import { useToast } from "@/components/toast";
+import { Paso, PasosSiguientes, SubidaArchivo } from "@/components/pasos";
 import { Button, Field, Input, Notice, PageHeader, Select, cx } from "@/components/ui";
 import { apiFetch } from "@/lib/firebase/client";
 import { emparejar } from "@/lib/general/emparejar";
@@ -492,30 +493,57 @@ export default function CoordinacionGeneralPage() {
         </Notice>
       )}
 
-      {/* 1 y 2 · Archivos */}
-      <section className="grid gap-4 border-t border-border pb-8 pt-6 md:grid-cols-2">
-        <Subida
-          paso="1. Hoja firmada a mano"
-          ayuda="Obligatorio · PDF de Goodnotes, escaneo o foto"
-          vacio="Elige la hoja firmada"
-          archivo={hoja?.nombre}
-          leyendo={leyendo === "hoja"}
-          accept="application/pdf,.pdf,image/*"
-          onFile={elegirHoja}
-        />
-        <Subida
-          paso="2. REGISTRO del coordinador"
-          ayuda="Obligatorio · el Word o PDF que hizo el coordinador"
-          vacio="Elige el REGISTRO"
-          archivo={registro ? `${registro.nombre} · ${registro.personas.length} personas` : undefined}
-          leyendo={leyendo === "registro"}
-          accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-          onFile={elegirRegistro}
-        />
+      {/* 1 y 2 · Archivos: siempre se piden los dos */}
+      <section className="grid gap-x-4 gap-y-6 border-t border-border pb-8 pt-6 md:grid-cols-2">
+        <div>
+          <Paso n={1} listo={!!hoja && !!paginas}>
+            Hoja firmada a mano
+          </Paso>
+          <div className="mt-3">
+            <SubidaArchivo
+              titulo={hoja ? "Hoja firmada" : "Sube la hoja firmada"}
+              ayuda="La que firmó el personal en Goodnotes, escaneada o en foto"
+              tipos={["PDF", "Foto"]}
+              archivo={hoja?.nombre}
+              detalle={hoja ? `${personas.length} personas` : undefined}
+              leyendo={leyendo === "hoja"}
+              accept="application/pdf,.pdf,image/*"
+              onFile={elegirHoja}
+            />
+          </div>
+        </div>
+        <div>
+          <Paso n={2} listo={!!registro}>
+            REGISTRO del coordinador
+          </Paso>
+          <div className="mt-3">
+            <SubidaArchivo
+              titulo={registro ? "REGISTRO" : "Sube el REGISTRO"}
+              ayuda="El que hizo el coordinador del evento"
+              tipos={["Word", "PDF"]}
+              archivo={registro?.nombre}
+              detalle={registro ? `${registro.personas.length} personas` : undefined}
+              leyendo={leyendo === "registro"}
+              accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              onFile={elegirRegistro}
+            />
+          </div>
+        </div>
         {error && (
           <Notice tone="danger" className="md:col-span-2">
             {error}
           </Notice>
+        )}
+        {!(hoja && registro) && (
+          <div className="md:col-span-2">
+            <PasosSiguientes
+              pasos={[
+                [3, "Evento, horario y valor", "Salen solos del REGISTRO; puedes cambiarlos."],
+                [4, "Personas", "Cada fila de la hoja se empareja con su persona del REGISTRO, con su cargo y horas."],
+                [5, "Descargar", "PDF o Word con letra a mano, y vista previa antes de bajarlo."],
+              ]}
+            />
+          </div>
         )}
       </section>
 
@@ -523,7 +551,7 @@ export default function CoordinacionGeneralPage() {
         <>
           {/* 3 · Horario y valor */}
           <section className="border-t border-border pb-8 pt-6">
-            <h2 className="text-[17px] font-bold">3. Evento, horario y valor</h2>
+            <Paso n={3} listo={listo}>Evento, horario y valor</Paso>
             <p className="mt-1 text-[13px] text-muted">
               {registro
                 ? "Vienen del REGISTRO. Si los cambias, se recalcula toda la hoja."
@@ -581,7 +609,7 @@ export default function CoordinacionGeneralPage() {
           {/* 4 · Personas */}
           <section className="border-t border-border pb-8 pt-6">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="text-[17px] font-bold">4. Personas ({personas.length})</h2>
+              <Paso n={4} listo={listo && personas.length > 0}>{`Personas (${personas.length})`}</Paso>
               {filas.some((f) => !f.persona) && (
                 <button type="button" onClick={() => setVerVacias((v) => !v)} className="text-[13px] text-muted underline-offset-2 hover:text-fg hover:underline">
                   {verVacias ? "Ocultar filas vacías" : "Ver también las filas vacías"}
@@ -690,7 +718,7 @@ export default function CoordinacionGeneralPage() {
           <section className="border-t border-border pb-10 pt-6">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <h2 className="text-[17px] font-bold">5. Descargar</h2>
+                <Paso n={5} listo={!!previa}>Descargar</Paso>
                 <p className="mt-1 text-[13px] text-muted">
                   {resumen ? (
                     <>
@@ -754,47 +782,6 @@ export default function CoordinacionGeneralPage() {
         </>
       )}
     </>
-  );
-}
-
-function Subida({
-  paso,
-  ayuda,
-  vacio,
-  archivo,
-  leyendo,
-  accept,
-  onFile,
-}: {
-  paso: string;
-  ayuda: string;
-  vacio: string;
-  archivo?: string;
-  leyendo: boolean;
-  accept: string;
-  onFile: (f: File | null | undefined) => Promise<void>;
-}) {
-  return (
-    <div>
-      <h2 className="text-[17px] font-bold">{paso}</h2>
-      <label
-        className={cx(
-          "mt-3 flex min-h-[130px] cursor-pointer flex-col items-center justify-center gap-2 rounded-box border border-dashed px-5 py-6 text-center transition-colors duration-100 hover:border-fg/30",
-          archivo ? "border-ok/50 bg-ok/5" : "border-border",
-          leyendo && "pointer-events-none opacity-60",
-        )}
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => {
-          e.preventDefault();
-          void onFile(e.dataTransfer.files?.[0]);
-        }}
-      >
-        {archivo ? <IconFile width={20} height={20} className="text-ok" /> : <IconUpload width={20} height={20} className="text-muted" />}
-        <span className="text-[14px] font-bold">{leyendo ? "Leyendo…" : archivo ? "Cambiar" : vacio}</span>
-        <span className="max-w-full truncate text-[12px] text-muted">{archivo ?? `${ayuda} · hasta 10 MB`}</span>
-        <input type="file" accept={accept} className="sr-only" onChange={(e) => void onFile(e.target.files?.[0]).finally(() => (e.target.value = ""))} />
-      </label>
-    </div>
   );
 }
 
