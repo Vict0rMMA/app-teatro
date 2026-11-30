@@ -61,6 +61,27 @@ interface RegistroCoord {
   salida: string | null;
 }
 
+/**
+ * Foto → JPEG de máximo 3200 px por lado. Convierte HEIC (iPhone/iPad) u otros formatos que el
+ * navegador sepa abrir, y evita fotos enormes que llenan la memoria del iPad.
+ */
+async function fotoComoJpeg(f: File): Promise<Uint8Array> {
+  const bmp = await createImageBitmap(f).catch(() => {
+    throw new Error("No se pudo abrir la foto. Tómala de nuevo o expórtala como JPG.");
+  });
+  const k = Math.min(1, 3200 / Math.max(bmp.width, bmp.height));
+  const c = Object.assign(document.createElement("canvas"), { width: Math.round(bmp.width * k), height: Math.round(bmp.height * k) });
+  const ctx = c.getContext("2d")!;
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.drawImage(bmp, 0, 0, c.width, c.height);
+  bmp.close();
+  const blob = await new Promise<Blob>((ok, mal) => c.toBlob((b) => (b ? ok(b) : mal(new Error("foto"))), "image/jpeg", 0.9));
+  c.width = 0;
+  c.height = 0;
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
 function parseHoras(s: string): number | null {
   const n = Number(s.replace(",", "."));
   return s.trim() && Number.isFinite(n) && n > 0 && n <= 24 ? n : null;
@@ -108,13 +129,17 @@ export default function CoordinacionGeneralPage() {
     setPrevia(null);
     setSemilla(Math.floor(Math.random() * 2 ** 31));
     const esPdf = f.type === "application/pdf" || /\.pdf$/i.test(f.name);
-    const esImagen = /^image\/(jpeg|png)$/.test(f.type);
-    if (!esPdf && !esImagen) return setError("La hoja firmada debe ser PDF o una foto JPG/PNG.");
+    const esImagen = f.type.startsWith("image/") || /\.(jpe?g|png|heic|heif)$/i.test(f.name);
+    if (!esPdf && !esImagen) return setError("La hoja firmada debe ser PDF o una foto.");
     if (f.size > MAX) return setError("El archivo supera 10 MB.");
     setLeyendo("hoja");
     try {
-      const crudo = new Uint8Array(await f.arrayBuffer());
-      const bytes = esPdf ? crudo : await (await import("@/lib/general/escribir")).imagenAPdf(crudo, f.type as "image/jpeg" | "image/png");
+      let bytes: Uint8Array;
+      if (esPdf) bytes = new Uint8Array(await f.arrayBuffer());
+      else {
+        const foto = await fotoComoJpeg(f);
+        bytes = await (await import("@/lib/general/escribir")).imagenAPdf(foto, "image/jpeg");
+      }
       const pags = await analizar(bytes);
       if (!pags.length) throw new Error("No se reconoció la tabla; sube el PDF sin recortar.");
       const lista: FilaUI[] = [];
@@ -131,7 +156,7 @@ export default function CoordinacionGeneralPage() {
       setPaginas(null);
       setFilas([]);
       const msg = (e as Error).message;
-      setError(/tabla/i.test(msg) ? msg : "No se pudo abrir la hoja. Prueba con el PDF original o una foto más nítida.");
+      setError(/tabla|foto/i.test(msg) ? msg : "No se pudo abrir la hoja. Prueba con el PDF original o una foto más nítida.");
     } finally {
       setLeyendo("");
     }
@@ -288,7 +313,7 @@ export default function CoordinacionGeneralPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Hoja firmada"
+        eyebrow="Completar planillas"
         title="Completar la hoja firmada"
         description="Sube la hoja que firmó el personal y el REGISTRO del coordinador: se copian cargo, llegada, salida, horas y valor de cada persona, con letra a mano. Nada se guarda."
       />
@@ -301,7 +326,7 @@ export default function CoordinacionGeneralPage() {
           vacio="Elige la hoja firmada"
           archivo={hoja?.nombre}
           leyendo={leyendo === "hoja"}
-          accept="application/pdf,.pdf,image/jpeg,image/png"
+          accept="application/pdf,.pdf,image/*"
           onFile={elegirHoja}
         />
         <Subida

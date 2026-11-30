@@ -8,6 +8,22 @@ import type { PaginaGeo } from "./completar";
 /** Ancho al que se dibuja cada página para detectar la tabla (suficiente para ver la tinta). */
 const ANCHO_PX = 1800;
 
+/**
+ * Escala que no pasa los límites de Safari en iPad/iPhone (un canvas de más de ~16 millones de
+ * píxeles falla sin avisar): máximo 4096 px por lado y 12 millones de píxeles.
+ */
+/** Safari en iPad tarda en soltar la memoria de los canvas: se vacían apenas se usan. */
+function liberar(c: HTMLCanvasElement) {
+  c.width = 0;
+  c.height = 0;
+}
+
+export function escalaSegura(anchoPt: number, altoPt: number, deseada: number): number {
+  const lado = 4096 / Math.max(anchoPt, altoPt, 1);
+  const area = Math.sqrt(12_000_000 / Math.max(anchoPt * altoPt, 1));
+  return Math.min(deseada, lado, area);
+}
+
 export interface Pagina {
   /** número de página en el PDF (puede haber páginas sin tabla en medio) */
   n: number;
@@ -73,7 +89,7 @@ export async function analizar(bytes: Uint8Array): Promise<Pagina[]> {
   for (let n = 1; n <= doc.numPages; n++) {
     const page = await doc.getPage(n);
     const base = page.getViewport({ scale: 1 });
-    const escala = ANCHO_PX / Math.max(base.width, 1);
+    const escala = escalaSegura(base.width, base.height, ANCHO_PX / Math.max(base.width, 1));
     const vp = page.getViewport({ scale: escala });
     const canvas = document.createElement("canvas");
     canvas.width = Math.round(vp.width);
@@ -84,7 +100,10 @@ export async function analizar(bytes: Uint8Array): Promise<Pagina[]> {
     await page.render({ canvasContext: ctx, viewport: vp }).promise;
     const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
     const tabla = detectarTabla(aGris(img.data, img.width, img.height));
-    if (!tabla) continue;
+    if (!tabla) {
+      liberar(canvas);
+      continue;
+    }
     const textos = await textoPorFila(page, vp, tabla);
     const nombres = tabla.filas.map((f) => {
       const c = f.celdas.nombre;
@@ -92,8 +111,11 @@ export async function analizar(bytes: Uint8Array): Promise<Pagina[]> {
       const h = Math.max(1, Math.round(c.y1 - c.y0));
       const recorte = Object.assign(document.createElement("canvas"), { width: w, height: h });
       recorte.getContext("2d")!.drawImage(canvas, c.x0, c.y0, w, h, 0, 0, w, h);
-      return recorte.toDataURL("image/png");
+      const url = recorte.toDataURL("image/png");
+      liberar(recorte);
+      return url;
     });
+    liberar(canvas);
     out.push({ n: n - 1, tabla, nombres, textos, geo: { aPdf: (x, y) => vp.convertToPdfPoint(x, y) as [number, number], pxPorPt: escala } });
   }
   await doc.destroy();
@@ -108,10 +130,12 @@ export async function vistaPrevia(bytes: Uint8Array): Promise<string[]> {
   for (let n = 1; n <= Math.min(doc.numPages, 6); n++) {
     const page = await doc.getPage(n);
     const base = page.getViewport({ scale: 1 });
-    const vp = page.getViewport({ scale: 1400 / base.width });
+    // Vista previa liviana (se redibuja con cada cambio).
+    const vp = page.getViewport({ scale: escalaSegura(base.width, base.height, 1100 / base.width) });
     const canvas = Object.assign(document.createElement("canvas"), { width: Math.round(vp.width), height: Math.round(vp.height) });
     await page.render({ canvasContext: canvas.getContext("2d")!, viewport: vp }).promise;
     out.push(canvas.toDataURL("image/jpeg", 0.85));
+    liberar(canvas);
   }
   await doc.destroy();
   return out;
@@ -126,13 +150,14 @@ export async function paginasComoImagen(bytes: Uint8Array): Promise<Array<{ jpeg
   for (let n = 1; n <= doc.numPages; n++) {
     const page = await doc.getPage(n);
     const base = page.getViewport({ scale: 1 });
-    const vp = page.getViewport({ scale: 200 / 72 });
+    const vp = page.getViewport({ scale: escalaSegura(base.width, base.height, 200 / 72) });
     const canvas = Object.assign(document.createElement("canvas"), { width: Math.round(vp.width), height: Math.round(vp.height) });
     const ctx = canvas.getContext("2d")!;
     ctx.fillStyle = "#fff";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     await page.render({ canvasContext: ctx, viewport: vp }).promise;
     const blob = await new Promise<Blob>((ok, mal) => canvas.toBlob((b) => (b ? ok(b) : mal(new Error("imagen"))), "image/jpeg", 0.9));
+    liberar(canvas);
     out.push({ jpeg: new Uint8Array(await blob.arrayBuffer()), anchoPt: base.width, altoPt: base.height });
   }
   await doc.destroy();
