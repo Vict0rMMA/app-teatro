@@ -6,7 +6,7 @@ import { saveBlob } from "@/components/hooks";
 import { borrarBorrador, guardarBorrador, leerBorrador } from "@/lib/borrador";
 import { IconAlert, IconCheck, IconDownload, IconFile, IconUpload } from "@/components/icons";
 import { useToast } from "@/components/toast";
-import { Paso, PasosSiguientes, SubidaArchivo } from "@/components/pasos";
+import { BotonOtraLetra, Paso, PasosSiguientes, SubidaArchivo } from "@/components/pasos";
 import { Button, Field, Input, Notice, PageHeader, Select, cx } from "@/components/ui";
 import { apiFetch } from "@/lib/firebase/client";
 import { emparejar } from "@/lib/general/emparejar";
@@ -762,13 +762,7 @@ export default function CoordinacionGeneralPage() {
                       </>
                     )}
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => setSemilla(Math.floor(Math.random() * 2 ** 31))}
-                    className="text-[13px] text-muted underline-offset-2 hover:text-fg hover:underline"
-                  >
-                    Otra letra
-                  </button>
+                  <BotonOtraLetra onClick={() => setSemilla(Math.floor(Math.random() * 2 ** 31))} />
                 </div>
                 <div className={cx("space-y-3 transition-opacity duration-150", actualizando && "opacity-60")}>
                   {previa?.map((src, i) => (

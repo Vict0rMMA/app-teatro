@@ -13,7 +13,7 @@ import {
   IconUpload,
 } from "@/components/icons";
 import { useToast } from "@/components/toast";
-import { Paso, SubidaArchivo } from "@/components/pasos";
+import { BotonOtraLetra, Paso, SubidaArchivo } from "@/components/pasos";
 import { Button, Field, Input, Notice, PageHeader, cx } from "@/components/ui";
 import { borrarBorrador, guardarBorrador, leerBorrador } from "@/lib/borrador";
 import { apiFetch } from "@/lib/firebase/client";
@@ -221,8 +221,18 @@ export default function PlanillaOpcPage() {
   const [evento, setEvento] = useState("");
   const [fecha, setFecha] = useState("");
   const [horaCitacion, setHoraCitacion] = useState("");
+  // La citación se llena sola con la hora del evento mientras nadie la cambie a mano.
+  const [citacionAuto, setCitacionAuto] = useState(false);
   const [horaEvento, setHoraEvento] = useState("");
   const [horaFin, setHoraFin] = useState("");
+  useEffect(() => {
+    if (horaEvento && (!horaCitacion || citacionAuto)) {
+      setHoraCitacion(horaEvento);
+      setCitacionAuto(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [horaEvento]);
+
   const [coordinador, setCoordinador] = useState(profile.nombre ?? "");
   const [valorHora, setValorHora] = useState(formatMiles(defaults.valorHora));
   const [personal, setPersonal] = useState<Persona[]>([]);
@@ -1347,18 +1357,29 @@ export default function PlanillaOpcPage() {
                 </Field>
                 <Field
                   label="Hora de citación"
-                  hint={yaEscrito("horaCitacion") ?? "Llegada de todos"}
+                  hint={
+                    yaEscrito("horaCitacion") ??
+                    (citacionAuto
+                      ? "La misma hora del evento; cámbiala si fue otra"
+                      : "Llegada de todos")
+                  }
                 >
                   {(id) => (
                     <Input
                       id={id}
                       type="time"
                       value={horaCitacion}
-                      onChange={(e) => setHoraCitacion(e.target.value)}
+                      onChange={(e) => {
+                        setHoraCitacion(e.target.value);
+                        setCitacionAuto(false);
+                      }}
                     />
                   )}
                 </Field>
-                <Field label="Hora del evento" hint={yaEscrito("horaEvento")}>
+                <Field
+                  label="Hora del evento"
+                  hint={yaEscrito("horaEvento") ?? "Opcional"}
+                >
                   {(id) => (
                     <Input
                       id={id}
@@ -1737,15 +1758,11 @@ export default function PlanillaOpcPage() {
                         </>
                       )}
                     </p>
-                    <button
-                      type="button"
+                    <BotonOtraLetra
                       onClick={() =>
                         setSemilla(Math.floor(Math.random() * 2 ** 31))
                       }
-                      className="text-[13px] text-muted underline-offset-2 hover:text-fg hover:underline"
-                    >
-                      Otra letra
-                    </button>
+                    />
                   </div>
                   {previa ? (
                     <div className="space-y-3">
@@ -1837,15 +1854,12 @@ export default function PlanillaOpcPage() {
                 <p className="mt-2 text-[12px] text-muted">{faltaOpc}</p>
               )}
               {conHoja && personal.length > 0 && (
-                <button
-                  type="button"
+                <BotonOtraLetra
                   onClick={() =>
                     setSemilla(Math.floor(Math.random() * 2 ** 31))
                   }
-                  className="mt-3 text-[13px] text-muted underline-offset-2 hover:text-fg hover:underline"
-                >
-                  Otra letra
-                </button>
+                  className="mt-3"
+                />
               )}
             </div>
           </aside>

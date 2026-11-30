@@ -188,3 +188,39 @@ export function PasosSiguientes({
     </div>
   );
 }
+
+/** "Cambiar la letra": vuelve a escribir la hoja con otra mano (más visible que un enlace). */
+export function BotonOtraLetra({
+  onClick,
+  className,
+}: {
+  onClick: () => void;
+  className?: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cx(
+        "inline-flex items-center gap-1.5 rounded-ctl border border-brand/40 bg-brand/[0.06] px-3 py-1.5 text-[13px] font-bold text-brand transition-colors duration-100 hover:bg-brand hover:text-brand-fg",
+        className,
+      )}
+    >
+      <svg
+        aria-hidden
+        width="14"
+        height="14"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+        <path d="M21 3v6h-6" />
+      </svg>
+      Cambiar la letra
+    </button>
+  );
+}
