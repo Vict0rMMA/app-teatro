@@ -479,7 +479,7 @@ export default function CoordinacionGeneralPage() {
       <PageHeader
         eyebrow="Planilla Teatro"
         title="Completar la hoja firmada"
-        description="Sube la hoja que firmó el personal y el REGISTRO del coordinador: se copian cargo, llegada, salida, horas y valor de cada persona, con letra a mano. Lo que llevas queda guardado en este equipo por 12 horas, por si se recarga la página."
+        description="Sube la hoja firmada y el REGISTRO del coordinador: se completa con letra a mano."
       />
 
       {recuperado && hoja && (
@@ -538,9 +538,9 @@ export default function CoordinacionGeneralPage() {
           <div className="md:col-span-2">
             <PasosSiguientes
               pasos={[
-                [3, "Evento, horario y valor", "Salen solos del REGISTRO; puedes cambiarlos."],
-                [4, "Personas", "Cada fila de la hoja se empareja con su persona del REGISTRO, con su cargo y horas."],
-                [5, "Descargar", "PDF o Word con letra a mano, y vista previa antes de bajarlo."],
+                [3, "Evento, horario y valor", "Salen solos del REGISTRO."],
+                [4, "Personas", "Cada fila se une con su persona del REGISTRO."],
+                [5, "Descargar", "PDF o Word, con vista previa."],
               ]}
             />
           </div>

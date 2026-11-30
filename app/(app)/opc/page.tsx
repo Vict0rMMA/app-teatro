@@ -1057,7 +1057,7 @@ export default function PlanillaOpcPage() {
       <PageHeader
         eyebrow="Planilla OPC"
         title="Operación de evento"
-        description="Dos planillas, cada una con sus datos: la OPC del personal logístico (sube la hoja firmada y se completa a mano) y la SLYA del coordinador."
+        description="La OPC del personal y la SLYA del coordinador, cada una con sus datos."
       />
 
       {/* Sugerencias para las dos pestañas (dependencias y números que más se repiten) */}
@@ -1147,7 +1147,7 @@ export default function PlanillaOpcPage() {
                       ? "Planilla OPC firmada"
                       : "Sube la planilla OPC firmada"
                   }
-                  ayuda="La que llenó y firmó el personal (nombre, cédula, teléfono y firma)"
+                  ayuda="La que firmó el personal"
                   tipos={["PDF de Goodnotes"]}
                   archivo={conHoja ? hoja!.nombre : null}
                   detalle={
@@ -1218,15 +1218,11 @@ export default function PlanillaOpcPage() {
                 Dependencia
               </Paso>
               <p className="mt-1 text-[13px] text-muted">
-                Cada dependencia tiene su propio centro de costos: revísalo
-                siempre.
+                Revisa siempre el centro de costos.
               </p>
               <p className="mt-2 border-l-2 border-brand pl-3 text-[13px]">
-                Estas casillas y las del paso 3 son las líneas de arriba de la
-                hoja (encabezado). Si en la hoja están <b>vacías</b>, se
-                escriben con lo que pongas aquí. Si ya están <b>escritas</b>, se
-                leen de la hoja; para cambiar una, usa «Corregir en la hoja»
-                debajo de la casilla.
+                Son las líneas de arriba de la hoja: si están vacías se escriben
+                con esto; si ya están escritas, se leen solas.
               </p>
               <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 <Field
@@ -1310,8 +1306,7 @@ export default function PlanillaOpcPage() {
                 Evento y horario
               </Paso>
               <p className="mt-1 text-[13px] text-muted">
-                La citación es la llegada de todos y la finalización su salida;
-                si alguien tuvo otro horario, cámbialo abajo.
+                Citación es la llegada de todos y finalización, la salida.
               </p>
               <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <Field
@@ -1360,7 +1355,7 @@ export default function PlanillaOpcPage() {
                   hint={
                     yaEscrito("horaCitacion") ??
                     (citacionAuto
-                      ? "La misma hora del evento; cámbiala si fue otra"
+                      ? "Igual a la hora del evento"
                       : "Llegada de todos")
                   }
                 >
@@ -1450,8 +1445,8 @@ export default function PlanillaOpcPage() {
                 </div>
                 <p className="mt-1 text-[13px] text-muted">
                   {conHoja
-                    ? "Nombre, cédula, teléfono y firma ya están en la hoja. Aquí solo cambias el horario de quien llegó o se fue a otra hora, y marcas «Coord.» en la fila del coordinador."
-                    : "Llegada y salida salen del evento; horas y valor se calculan solos. Marca «Coord.» en tu fila. Hasta 10 personas por hoja; la firma queda en blanco."}
+                    ? "Solo cambia el horario de quien llegó o se fue a otra hora."
+                    : "Horas y valor se calculan solos. Marca «Coord.» en tu fila."}
                 </p>
                 <div
                   className={cx(
@@ -1881,8 +1876,7 @@ export default function PlanillaOpcPage() {
               </Paso>
               <div className="mt-1 flex flex-wrap items-baseline justify-between gap-2">
                 <p className="text-[13px] text-muted">
-                  La de la planilla del coordinador; puede ser distinta a la de
-                  la OPC.
+                  Puede ser distinta a la de la OPC.
                 </p>
                 {(dep.dependencia.trim() || dep.centroCostos.trim()) && (
                   <button
@@ -2015,8 +2009,7 @@ export default function PlanillaOpcPage() {
                   Eventos
                 </Paso>
                 <p className="mt-1 text-[13px] text-muted">
-                  Una fila por evento que hiciste en esta dependencia (hasta 12
-                  por hoja).
+                  Una fila por evento.
                 </p>
               </div>
               <ul className="mt-4 divide-y divide-border border-y border-border">

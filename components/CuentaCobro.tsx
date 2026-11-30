@@ -370,7 +370,7 @@ export default function CuentaCobro({ registros, pdfDisponible }: { registros: R
             <Paso n={1} listo={modo === "celdas" ? !!previa?.filas.length : !!imagen}>
               Consolidado
             </Paso>
-            <p className="mt-1 max-w-prose text-[13px] text-muted">Tus filas del Excel del mes. La cuenta se arma solo con lo que pongas aquí.</p>
+            <p className="mt-1 max-w-prose text-[13px] text-muted">Tus filas del Excel del mes.</p>
           </div>
           {/* Pestañas: pegar celdas (recomendado) o foto */}
           <div role="tablist" aria-label="Cómo traer el consolidado" className="inline-flex rounded-ctl border border-border bg-surface p-1 text-[13px]">
@@ -535,8 +535,7 @@ export default function CuentaCobro({ registros, pdfDisponible }: { registros: R
                   <div className="max-w-md rounded-ctl border border-warn/40 bg-warn/10 px-4 py-3 text-left text-[13px] leading-relaxed">
                     <p className="font-bold text-warn">Ojo: la foto la lee una IA</p>
                     <p className="mt-1 text-fg/85">
-                      Puede quedar bien o con errores, sobre todo si la foto está borrosa o cortada. Revisa cada fila, hora y valor antes de generar. Si
-                      quieres que salga exacto, mejor pega las celdas del Excel.
+                      Puede tener errores: revisa cada fila antes de generar. Para que salga exacto, pega las celdas.
                     </p>
                   </div>
                   <span className="mt-1 inline-flex h-9 items-center rounded-ctl border border-border px-3 text-[13px] font-medium">Elegir imagen</span>
@@ -572,7 +571,7 @@ export default function CuentaCobro({ registros, pdfDisponible }: { registros: R
           <Paso n={2} listo={!!formato}>
             Formato del mes
           </Paso>
-          <p className="mt-1 text-[13px] text-muted">El Word que mandan al grupo de WhatsApp; de ahí salen la fecha, el consecutivo y el período.</p>
+          <p className="mt-1 text-[13px] text-muted">El Word que mandan al grupo de WhatsApp.</p>
         </div>
         <div
           className={cx(
@@ -821,7 +820,7 @@ export default function CuentaCobro({ registros, pdfDisponible }: { registros: R
           <section className="border-t border-border pb-10 pt-8">
             <h2 className="font-bold tracking-tight text-[22px]">Consolidado vs. Mis horas</h2>
             <p className="mt-1 max-w-prose text-[13px] text-muted">
-              Solo para que compares. La cuenta siempre lleva lo del consolidado; tus registros no cambian ninguna fila, hora ni valor.
+              Solo para comparar: la cuenta siempre lleva lo del consolidado.
             </p>
             {registros === null ? (
               <p className="mt-4 text-[13px] text-muted">Cargando tus registros…</p>
@@ -838,7 +837,7 @@ export default function CuentaCobro({ registros, pdfDisponible }: { registros: R
                 </p>
                 {registroDeMas && (
                   <Notice className="mt-4">
-                    Hay días donde tu registro tiene más horas que el consolidado. En la cuenta va lo del consolidado; tu registro queda como respaldo para reclamar.
+                    Algunos días tu registro tiene más horas que el consolidado: guárdalo como respaldo para reclamar.
                   </Notice>
                 )}
                 <div className="mt-4 overflow-x-auto">

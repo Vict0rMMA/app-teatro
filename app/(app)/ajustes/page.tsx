@@ -112,7 +112,7 @@ function DefaultsCard() {
 
   return (
     <Card>
-      <CardHeader title="Valores por defecto" description="Se rellenan solos en cada planilla nueva; puedes cambiarlos ahí mismo." />
+      <CardHeader title="Valores por defecto" description="Se llenan solos en cada planilla nueva." />
       <form onSubmit={save} className="grid gap-4 p-4 sm:p-5">
         <Field label="Valor por hora" hint="VALOR PAGADO = horas × este valor.">
           {(id) => (
@@ -182,7 +182,7 @@ function UbicacionesCard() {
 
   return (
     <Card>
-      <CardHeader title="Ubicaciones (UBI)" description="Qué significa cada letra de la columna UBI. Se ve al pasar el cursor sobre la letra en el registro." />
+      <CardHeader title="Ubicaciones (UBI)" description="Qué significa cada letra de la columna UBI." />
       <form onSubmit={save} className="p-4 sm:p-5">
         <div className="space-y-2">
           <div className="grid grid-cols-[72px_1fr_32px] gap-2 text-[11px] font-medium uppercase tracking-[0.06em] text-muted">
@@ -316,7 +316,7 @@ function LugaresCard() {
 
   return (
     <Card>
-      <CardHeader title="Lugares de trabajo" description="Para clasificar tus horas. Las de un registro de personal van por defecto al Teatro." />
+      <CardHeader title="Lugares de trabajo" description="Para clasificar tus horas." />
       <ul className="divide-y divide-border">
         {places?.map((p) => (
           <li key={p.id} className="flex items-center gap-2 px-4 py-2 sm:px-5">
