@@ -25,11 +25,12 @@ export async function GET(req: Request) {
     const db = adminDb();
     const byUid = (c: string) => db.collection(c).where("uid", "==", user.uid).get();
 
-    const [profile, events, workLogs, workPlaces] = await Promise.all([
+    const [profile, events, workLogs, workPlaces, hojas] = await Promise.all([
       db.collection("users").doc(user.uid).get(),
       byUid("events"),
       byUid("workLogs"),
       byUid("workPlaces"),
+      byUid("hojas"),
     ]);
     const eventos = await Promise.all(
       events.docs.map(async (e) => ({
@@ -46,6 +47,7 @@ export async function GET(req: Request) {
       lugaresDeTrabajo: workPlaces.docs.map((d) => ({ id: d.id, ...(plain(d.data()) as object) })),
       horas: workLogs.docs.map((d) => ({ id: d.id, ...(plain(d.data()) as object) })),
       eventos,
+      historialDeHojas: hojas.docs.map((d) => ({ id: d.id, ...(plain(d.data()) as object) })),
     };
     return new NextResponse(JSON.stringify(data, null, 2), {
       headers: {

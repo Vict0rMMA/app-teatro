@@ -14,12 +14,13 @@ import { ReportarProblema } from "./reportar";
 import { ThemeToggle } from "./theme";
 import { cx } from "./ui";
 
-const NAV: Array<{ href: string; label: string; icon: typeof IconClock; seccion?: Seccion; admin?: boolean }> = [
+const NAV: Array<{ href: string; label: string; icon: typeof IconClock; seccion?: Seccion; admin?: boolean; algunas?: Seccion[] }> = [
   { href: "/planillas", label: "Historial", icon: IconHistory, seccion: "planillas" },
   { href: "/horas", label: "Mis horas", icon: IconClock, seccion: "horas" },
   { href: "/cuenta-cobro", label: "Cuenta de cobro", icon: IconReceipt, seccion: "cobro" },
   { href: "/general", label: "Planilla Teatro", icon: IconFile, seccion: "general" },
   { href: "/opc", label: "Planilla OPC", icon: IconFile, seccion: "opc" },
+  { href: "/hojas", label: "Historial de hojas", icon: IconHistory, algunas: ["general", "opc"] },
   { href: "/ajustes", label: "Ajustes", icon: IconSettings, seccion: "ajustes" },
   { href: "/admin", label: "Administración", icon: IconUsers, admin: true },
 ];
@@ -97,7 +98,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     };
   }, [pathname]);
   // Solo las secciones habilitadas para esta cuenta (la administradora ve todo).
-  const nav = NAV.filter((n) => (n.admin ? isAdmin : !n.seccion || puede(n.seccion)));
+  const nav = NAV.filter((n) => (n.admin ? isAdmin : n.algunas ? n.algunas.some((x) => puede(x)) : !n.seccion || puede(n.seccion)));
   const inicio = rutaInicial(secciones) ?? "/";
   // Administración vive dentro de Ajustes en el celular: la pestaña Ajustes queda activa también ahí.
   const ajustesActivo = ["/ajustes", "/admin"].some((h) => isActive(pathname, h));

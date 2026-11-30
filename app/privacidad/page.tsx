@@ -45,6 +45,11 @@ export default function PrivacidadPage() {
               Por cada evento: nombre, fecha, horarios, aforo, notas, evaluación, observaciones y la lista del personal con nombre,
               cargo, UBI, llegada, salida, horas, valor pagado, P.P, desempeño y observación.
             </li>
+            <li>
+              Historial de hojas (Planilla Teatro, OPC y SLYA): al descargar una hoja se guarda el evento, la fecha, la dependencia, el centro de
+              costos y, por persona, nombre, cargo, llegada, salida, horas y valor. Nunca la hoja firmada, cédulas, teléfonos ni firmas. Puedes
+              borrar cada hoja desde el historial.
+            </li>
           </ul>
           <p className="mt-3">
             <strong>No guardamos</strong> el archivo de registro que subes, ni las cédulas ni los teléfonos del personal: se leen en memoria

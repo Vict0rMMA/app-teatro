@@ -33,6 +33,8 @@ import {
 import { borrarBorrador, guardarBorrador, leerBorrador } from "@/lib/borrador";
 import { setFirma } from "@/lib/data";
 import { apiFetch } from "@/lib/firebase/client";
+import { guardarEnHistorial } from "@/lib/hojas-cliente";
+import type { HojaGuardada } from "@/lib/hojas";
 import { diffHoras, formatMiles, normalize, parseHora } from "@/lib/format";
 import type { PaginaGeo, Trazo } from "@/lib/general/completar";
 import { similitud } from "@/lib/general/emparejar";
@@ -446,6 +448,48 @@ export default function PlanillaOpcPage() {
     eventos,
   ]);
 
+  // ?cargar=<id> (desde el Historial de hojas): llena la SLYA guardada para volver a descargarla.
+  useEffect(() => {
+    if (!restaurado) return;
+    const id = new URLSearchParams(location.search).get("cargar");
+    if (!id) return;
+    void apiFetch("/api/hojas")
+      .then((r) => (r.ok ? r.json() : { hojas: [] }))
+      .then((d: { hojas: HojaGuardada[] }) => {
+        const h = d.hojas.find((x) => x.id === id && x.tipo === "slya");
+        if (!h) return;
+        setVista("slya");
+        setDepSlya({
+          dependencia: h.dependencia,
+          centroCostos: h.centroCostos,
+          area: h.area,
+          proyecto: h.proyecto,
+          cuenta: h.cuenta,
+        });
+        setSlyaCoordinador(h.coordinador);
+        setEventos(
+          h.eventos.length
+            ? h.eventos.map((e) =>
+                nuevoEvento({
+                  evento: e.evento,
+                  fecha: e.fecha,
+                  llegada: e.llegada,
+                  salida: e.salida,
+                  horas: horasOpc(e.horas),
+                  valor: valorOpc(e.valor),
+                }),
+              )
+            : [nuevoEvento()],
+        );
+        toast.success(
+          "SLYA cargada",
+          "Escribe la cédula del coordinador y descárgala.",
+        );
+      })
+      .catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [restaurado]);
+
   function empezarDeNuevo() {
     setDep(VACIA);
     setPrecargada(false);
@@ -832,6 +876,7 @@ export default function PlanillaOpcPage() {
         `${hoja.nombre} - completa.docx`,
       );
       recordarDependencia();
+      registrarOpc();
       toast.success(
         "Word descargado",
         "Toca un nombre, una cédula o un dato para cambiarlo.",
@@ -860,6 +905,7 @@ export default function PlanillaOpcPage() {
     );
     try {
       await navigator.share({ files: [archivo], title: archivo.name });
+      registrarOpc();
       recordarDependencia();
     } catch (e) {
       if ((e as Error)?.name === "AbortError") return;
@@ -908,6 +954,72 @@ export default function PlanillaOpcPage() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clave, conHoja]);
+
+  /** Guarda la OPC en el Historial de hojas (sin cédulas ni teléfonos). */
+  function registrarOpc() {
+    guardarEnHistorial({
+      tipo: "opc",
+      clave: hoja?.nombre ?? `a mano|${evento}|${fecha}`,
+      evento: evento || leidos.evento || "",
+      fecha,
+      dependencia: dep.dependencia,
+      centroCostos: dep.centroCostos,
+      area: dep.area,
+      proyecto: dep.proyecto,
+      coordinador,
+      personas: personal
+        .map((p, i) => ({ p, c: calcPersonal[i] }))
+        .filter(({ p }) => p.ref || p.nombre.trim())
+        .map(({ p, c }) => ({
+          nombre: (
+            p.nombre ||
+            (p.ref && paginas
+              ? `Fila ${paginas[p.ref.pagina].filas[p.ref.fila].n}`
+              : "")
+          ).slice(0, 80),
+          cargo: p.coord ? "C" : "",
+          llegada: c.llegada,
+          salida: c.salida,
+          horas: c.horas,
+          valor: c.valor,
+        })),
+      totalHoras: calcPersonal.reduce((a, c) => a + (c.horas ?? 0), 0),
+      totalValor: totalOpc,
+    });
+  }
+
+  /** Guarda la SLYA en el historial: con esto se puede volver a descargar (sin la cédula). */
+  function registrarSlya() {
+    const validos = eventos
+      .map((e, i) => ({ e, c: calcEventos[i] }))
+      .filter(({ e }) => e.evento.trim());
+    const mes = (validos.find(({ e }) => e.fecha)?.e.fecha ?? "").slice(0, 7);
+    guardarEnHistorial({
+      tipo: "slya",
+      clave: `${normalize(depSlya.dependencia)}|${mes}`,
+      evento: validos
+        .map(({ e }) => e.evento.trim())
+        .join(", ")
+        .slice(0, 120),
+      fecha: validos.find(({ e }) => e.fecha)?.e.fecha ?? "",
+      dependencia: depSlya.dependencia,
+      centroCostos: depSlya.centroCostos,
+      area: depSlya.area,
+      proyecto: depSlya.proyecto,
+      cuenta: depSlya.cuenta,
+      coordinador: slyaCoordinador,
+      eventos: validos.map(({ e, c }) => ({
+        evento: e.evento.trim(),
+        fecha: e.fecha,
+        llegada: c.llegada,
+        salida: c.salida,
+        horas: c.horas,
+        valor: c.valor,
+      })),
+      totalHoras: validos.reduce((a, { c }) => a + (c.horas ?? 0), 0),
+      totalValor: totalSlya,
+    });
+  }
 
   /** Recuerda la dependencia (sin datos de personas) para precargarla la próxima vez. */
   function recordarDependencia(d: Dependencia = dep) {
@@ -961,6 +1073,7 @@ export default function PlanillaOpcPage() {
       } else {
         await descargarServidor("opc");
       }
+      registrarOpc();
       toast.success("Planilla OPC descargada");
     } catch (e) {
       toast.error("No se pudo generar", (e as Error).message);
@@ -1052,6 +1165,7 @@ export default function PlanillaOpcPage() {
         throw new Error("Se están cargando las letras; intenta de nuevo.");
       saveBlob(r.blob, r.nombre);
       recordarDependencia(depSlya);
+      registrarSlya();
       toast.success("Planilla SLYA descargada");
     } catch (e) {
       toast.error("No se pudo generar", (e as Error).message);
