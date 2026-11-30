@@ -311,8 +311,8 @@ export default function CoordinacionGeneralPage() {
     }),
     [citacion, salida, valorHora, defaults.extraAC, defaults.extraC],
   );
-  // Siempre se piden las dos: la hoja firmada y el REGISTRO del coordinador (de ahí salen cargo y horas).
-  const listo = !!registro && /^\d{2}:\d{2}$/.test(salida) && opciones.valorHora > 0;
+  // La hoja firmada es obligatoria; el REGISTRO es opcional (con él salen solos cargo, horario y horas).
+  const listo = /^\d{2}:\d{2}$/.test(salida) && opciones.valorHora > 0;
   /**
    * Del REGISTRO se toma el cargo y, si la persona tuvo horas distintas a las de su cargo (llegó antes,
    * se fue después), esas horas. El horario y el valor por hora salen de aquí para todos: si se cambian,
@@ -519,7 +519,7 @@ export default function CoordinacionGeneralPage() {
           <div className="mt-3">
             <SubidaArchivo
               titulo={registro ? "REGISTRO" : "Sube el REGISTRO"}
-              ayuda="El que hizo el coordinador del evento"
+              ayuda="Opcional: con él salen solos el horario, el cargo y las horas"
               tipos={["Word", "PDF"]}
               archivo={registro?.nombre}
               detalle={registro ? `${registro.personas.length} personas` : undefined}
@@ -534,11 +534,11 @@ export default function CoordinacionGeneralPage() {
             {error}
           </Notice>
         )}
-        {!(hoja && registro) && (
+        {!hoja && (
           <div className="md:col-span-2">
             <PasosSiguientes
               pasos={[
-                [3, "Evento, horario y valor", "Salen solos del REGISTRO."],
+                [3, "Evento, horario y valor", "Salen del REGISTRO o los escribes tú."],
                 [4, "Personas", "Cada fila se une con su persona del REGISTRO."],
                 [5, "Descargar", "PDF o Word, con vista previa."],
               ]}
@@ -555,7 +555,7 @@ export default function CoordinacionGeneralPage() {
             <p className="mt-1 text-[13px] text-muted">
               {registro
                 ? "Vienen del REGISTRO. Si los cambias, se recalcula toda la hoja."
-                : "Se llenan solos al subir el REGISTRO del coordinador (paso 2)."}
+                : "Se llenan solos con el REGISTRO (paso 2); sin él, escríbelos aquí."}
             </p>
             <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <Field label="Evento" hint="Va en el encabezado si está vacío" className="sm:col-span-2">
@@ -725,7 +725,7 @@ export default function CoordinacionGeneralPage() {
                       {personas.length} personas · Total <span className="font-bold text-fg">{resumen.horas} h · ${pesosPlanilla(resumen.valor)}</span>
                     </>
                   ) : (
-                    !registro ? "Sube también el REGISTRO del coordinador (paso 2): se necesitan las dos." : "Escribe la salida y el valor por hora."
+                    !hoja ? "Sube la hoja firmada (paso 1)." : "Escribe la salida y el valor por hora."
                   )}
                 </p>
               </div>
