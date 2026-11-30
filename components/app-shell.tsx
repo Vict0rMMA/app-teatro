@@ -4,7 +4,9 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
+import { apiFetch } from "@/lib/firebase/client";
 import { rutaInicial, type Seccion } from "@/lib/permisos";
+import { PRESENCIA_CADA_MS } from "@/lib/presencia";
 import { useSession } from "./auth-provider";
 import { usePermisos } from "./permisos";
 import { IconClock, IconFile, IconHistory, IconLogout, IconPlus, IconReceipt, IconSettings, IconUsers } from "./icons";
@@ -80,6 +82,20 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const { profile, user, signOut } = useSession();
   const { esAdmin: isAdmin, puede, secciones } = usePermisos();
+  // Presencia: avisa en qué sección está (solo el nombre de la sección) al entrar y cada 2 min con la app a la vista.
+  useEffect(() => {
+    const avisar = () => {
+      if (document.visibilityState !== "visible") return;
+      void apiFetch("/api/presencia", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ruta: pathname }) }).catch(() => undefined);
+    };
+    avisar();
+    const t = window.setInterval(avisar, PRESENCIA_CADA_MS);
+    document.addEventListener("visibilitychange", avisar);
+    return () => {
+      window.clearInterval(t);
+      document.removeEventListener("visibilitychange", avisar);
+    };
+  }, [pathname]);
   // Solo las secciones habilitadas para esta cuenta (la administradora ve todo).
   const nav = NAV.filter((n) => (n.admin ? isAdmin : !n.seccion || puede(n.seccion)));
   const inicio = rutaInicial(secciones) ?? "/";

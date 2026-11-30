@@ -17,6 +17,7 @@ export async function DELETE(req: Request) {
 
     for (const c of ["events", "workLogs", "workPlaces", "rateLimits", "reportes", "reporteFotos"]) await deleteOwned(c, user.uid);
     await adminDb().collection("opcDependencias").doc(user.uid).delete();
+    await adminDb().collection("presencia").doc(user.uid).delete();
     await adminDb().recursiveDelete(adminDb().collection("users").doc(user.uid)); // incluye la firma
     await adminAuth().deleteUser(user.uid);
     return NextResponse.json({ ok: true });

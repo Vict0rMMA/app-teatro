@@ -52,3 +52,14 @@ describe("permisos por sección", () => {
     expect(esAdminEmail("admin@ejemplo.com", undefined)).toBe(false);
   });
 });
+
+describe("presencia (Administración)", () => {
+  it("traduce cada ruta al nombre de su sección y no inventa otras", async () => {
+    const { seccionVisible } = await import("@/lib/presencia");
+    expect(seccionVisible("/")).toBe("Nueva planilla");
+    expect(seccionVisible("/opc")).toBe("Planilla OPC");
+    expect(seccionVisible("/general")).toBe("Planilla Teatro");
+    expect(seccionVisible("/planillas/abc123")).toBe("Detalle de una planilla");
+    expect(seccionVisible("/login")).toBe(null);
+  });
+});

@@ -19,6 +19,8 @@ interface AccountRow {
   acceso: string[];
   perfilCompleto: boolean;
   tieneFirma: boolean;
+  /** última sección en la que estuvo (la app lo avisa al entrar y cada 2 min) */
+  presencia?: { seccion: string; en: number } | null;
   esAdmin?: boolean;
   /** null = pendiente de permisos */
   secciones?: Seccion[] | null;
@@ -42,6 +44,8 @@ interface UsersResponse {
 const CACHE = "admin-cuentas-v3"; // cambia si cambia la forma de los datos guardados
 const CADA_MS = 30_000;
 const ACTIVO_MS = 10 * 60_000;
+/** La app avisa cada 2 min: si el último aviso tiene menos de 5 min, sigue en esa sección. */
+const AHORA_MS = 5 * 60_000;
 
 const fechaHora = (value: string | null) =>
   value ? new Intl.DateTimeFormat("es-CO", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value)) : "Nunca";
@@ -271,6 +275,17 @@ export default function AdminPage() {
                       {enLinea && <span className="sr-only">(activa)</span>}
                     </p>
                     <p className="tabular text-xs text-muted">{fechaHora(account.ultimaActividad)}</p>
+                    {account.presencia?.seccion &&
+                      (ahora - account.presencia.en < AHORA_MS ? (
+                        <p className="mt-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ok">
+                          <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-ok" />
+                          Ahora en: {account.presencia.seccion}
+                        </p>
+                      ) : (
+                        <p className="mt-1.5 text-[12px] text-muted">
+                          Lo último: <span className="font-medium text-fg/80">{account.presencia.seccion}</span> · {hace(new Date(account.presencia.en).toISOString(), ahora).toLowerCase()}
+                        </p>
+                      ))}
                   </div>
                   <p className="tabular text-xs text-muted">
                     <span className="sm:hidden">Registro: </span>

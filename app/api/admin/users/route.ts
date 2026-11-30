@@ -24,6 +24,9 @@ export async function GET(req: Request) {
     const profiles = result.users.length
       ? await adminDb().getAll(...result.users.map((account) => adminDb().collection("users").doc(account.uid)))
       : [];
+    const presencias = result.users.length
+      ? await adminDb().getAll(...result.users.map((account) => adminDb().collection("presencia").doc(account.uid)))
+      : [];
     const permisos = result.users.length
       ? await adminDb().getAll(...result.users.map((account) => adminDb().collection("permisos").doc(account.uid)))
       : [];
@@ -65,6 +68,8 @@ export async function GET(req: Request) {
         acceso: account.providerData.map((p) => (p.providerId === "google.com" ? "Google" : p.providerId === "password" ? "Correo" : p.providerId)),
         perfilCompleto: !!perfil?.nombre,
         tieneFirma: !!perfil?.firma,
+        // En qué sección estuvo por última vez y cuándo (para "Ahora en: …").
+        presencia: presencias[index]?.exists ? { seccion: String(presencias[index]!.data()?.seccion ?? ""), en: Number(presencias[index]!.data()?.en ?? 0) } : null,
         activo7d: !!actividad && ahora - new Date(actividad).getTime() < 7 * DIA,
         esAdmin: esAdminEmail(account.email, process.env.ADMIN_EMAIL),
         // Sin permisos guardados = acceso completo (por defecto).
