@@ -7,8 +7,10 @@ import {
   IconAlert,
   IconCheck,
   IconDownload,
+  IconFile,
   IconPlus,
   IconTrash,
+  IconUpload,
 } from "@/components/icons";
 import { useToast } from "@/components/toast";
 import { Paso, SubidaArchivo } from "@/components/pasos";
@@ -16,10 +18,11 @@ import { Button, Field, Input, Notice, PageHeader, cx } from "@/components/ui";
 import { borrarBorrador, guardarBorrador, leerBorrador } from "@/lib/borrador";
 import { apiFetch } from "@/lib/firebase/client";
 import { diffHoras, formatMiles, normalize, parseHora } from "@/lib/format";
-import type { PaginaGeo } from "@/lib/general/completar";
+import type { PaginaGeo, Trazo } from "@/lib/general/completar";
 import { similitud } from "@/lib/general/emparejar";
 import { fechaOpc, horaOpc, horasOpc, valorOpc } from "@/lib/opc/formato";
 import { trazosHojaOpc, type CampoOpc } from "@/lib/opc/hoja";
+import { OPC } from "@/lib/opc/plantillas";
 import type { PaginaHoja } from "@/lib/opc/hoja-navegador";
 import type { Dependencia } from "@/lib/opc/schema";
 import { withDefaults } from "@/lib/schemas";
@@ -75,6 +78,8 @@ const VACIA: Dependencia = {
   cuenta: "",
 };
 const FUENTES = ["PatrickHand-Regular.ttf", "GochiHand-Regular.ttf"];
+/** Nombre de cada letra tal como lo ve Word (van incrustadas en el .docx). */
+const NOMBRES_FUENTES = ["Patrick Hand", "Gochi Hand"];
 let siguiente = 1;
 const nuevaPersona = (p: Partial<Persona> = {}): Persona => ({
   id: siguiente++,
@@ -218,7 +223,7 @@ export default function PlanillaOpcPage() {
   const [slyaValorHora, setSlyaValorHora] = useState("11.000");
   const [eventos, setEventos] = useState<EventoSlya[]>([nuevoEvento()]);
   const [leyendo, setLeyendo] = useState(false);
-  const [generando, setGenerando] = useState<"" | "opc" | "slya">("");
+  const [generando, setGenerando] = useState<"" | "opc" | "slya" | "word">("");
   const [error, setError] = useState("");
   const [restaurado, setRestaurado] = useState(false);
   const [fuentes, setFuentes] = useState<Uint8Array[] | null>(null);
@@ -228,6 +233,21 @@ export default function PlanillaOpcPage() {
   const [previa, setPrevia] = useState<string[] | null>(null);
   const [actualizando, setActualizando] = useState(false);
   const [slyaAbierta, setSlyaAbierta] = useState(true);
+  // En iPad/tabletas: abrir el PDF en Goodnotes (menú Compartir con archivos).
+  const [puedeCompartir, setPuedeCompartir] = useState(false);
+  useEffect(() => {
+    try {
+      setPuedeCompartir(
+        !!navigator.canShare?.({
+          files: [
+            new File([new Uint8Array(1)], "a.pdf", { type: "application/pdf" }),
+          ],
+        }),
+      );
+    } catch {
+      setPuedeCompartir(false);
+    }
+  }, []);
   // Encabezado de la hoja: lo que Goodnotes leyó en cada línea y qué líneas se corrigen (se tapan y se reescriben).
   const [leidos, setLeidos] = useState<Partial<Record<CampoOpc, string>>>({});
   const [corregir, setCorregir] = useState<CampoOpc[]>([]);
@@ -538,9 +558,9 @@ export default function PlanillaOpcPage() {
     firmaCoordinador: coordinador,
   };
 
-  /** La hoja firmada con llegada, salida, horas, valor, total y el encabezado que falte. */
-  async function armarHoja(): Promise<Uint8Array | null> {
-    if (!hoja || !paginas || !fuentes) return null;
+  /** Qué se escribe en la hoja firmada: llegada, salida, horas, valor, total y el encabezado que falte. */
+  function trazosHoja(): Trazo[] | null {
+    if (!paginas) return null;
     const filas = personal
       .map((p, i) => ({ p, c: calcPersonal[i] }))
       .filter(({ p }) => p.ref)
@@ -579,16 +599,118 @@ export default function PlanillaOpcPage() {
             corregir.includes(campo) && pg.encabezadoEscrito.includes(campo),
         })),
     );
+    return trazosHojaOpc(filas, total, enc);
+  }
+
+  /** La hoja firmada completa, en PDF. */
+  async function armarHoja(): Promise<Uint8Array | null> {
+    const trazos = trazosHoja();
+    if (!hoja || !paginas || !fuentes || !trazos) return null;
     const geos: PaginaGeo[] = [];
     paginas.forEach((p) => (geos[p.n] = p.geo));
     const { escribirPdf } = await import("@/lib/general/escribir");
-    return escribirPdf(
-      hoja.bytes,
-      trazosHojaOpc(filas, total, enc),
-      geos,
-      fuentes,
-      semilla,
+    return escribirPdf(hoja.bytes, trazos, geos, fuentes, semilla);
+  }
+
+  /**
+   * Word editable: de fondo la hoja firmada; encima, cada dato que escribe la app en su cuadro de texto, y
+   * el nombre, la cédula y el teléfono de cada fila en su propio cuadro (con la letra original) para
+   * corregirlos o agregar a alguien. La firma queda en el fondo.
+   */
+  async function descargarWordOpc() {
+    if (faltaOpc) return toast.error("Falta un dato", faltaOpc);
+    const trazos = trazosHoja();
+    if (!hoja || !paginas || !fuentes || !trazos)
+      return toast.error(
+        "Un momento",
+        "Se están cargando las letras; intenta de nuevo.",
+      );
+    setGenerando("word");
+    try {
+      const c = OPC.columnas;
+      const m = 1.6; // deja las líneas de la tabla en el fondo
+      const recortes = paginas.flatMap((pg) =>
+        pg.filas.flatMap((f) =>
+          (["nombre", "cedula", "telefono"] as const).map((col) => ({
+            pagina: pg.n,
+            x: c[col].x0 + m,
+            y: f.y0 + m,
+            ancho: c[col].x1 - c[col].x0 - 2 * m,
+            alto: f.y1 - f.y0 - 2 * m,
+          })),
+        ),
+      );
+      // Líneas del encabezado que se corrigen: en el fondo quedan en blanco.
+      const tapados = trazos
+        .filter((t) => t.tapar)
+        .map((t) => ({
+          pagina: t.pagina,
+          x: t.tapar!.x0,
+          y: t.tapar!.y0,
+          ancho: t.tapar!.x1 - t.tapar!.x0,
+          alto: t.tapar!.y1 - t.tapar!.y0,
+        }));
+      const [{ paginasComoImagen }, { hojaEditableAWord }] = await Promise.all([
+        import("@/lib/general/navegador"),
+        import("@/lib/general/word"),
+      ]);
+      const { fondos, celdas } = await paginasComoImagen(hoja.bytes, [
+        ...recortes,
+        ...tapados,
+      ]);
+      const originales = recortes.map((r, i) => ({ ...r, jpeg: celdas[i] }));
+      const cajas = trazos.map((t) => ({
+        pagina: t.pagina,
+        x: t.celda.x0,
+        y: t.celda.y0,
+        ancho: t.celda.x1 - t.celda.x0,
+        alto: t.celda.y1 - t.celda.y0,
+        texto: t.texto,
+        pluma: t.pluma,
+        escala: t.escala,
+      }));
+      const letras = FUENTES.map((_, i) => ({
+        nombre: NOMBRES_FUENTES[i],
+        bytes: fuentes[i],
+      }));
+      saveBlob(
+        await hojaEditableAWord(fondos, cajas, letras, semilla, originales),
+        `${hoja.nombre} - completa.docx`,
+      );
+      recordarDependencia();
+      toast.success(
+        "Word descargado",
+        "Toca un nombre, una cédula o un dato para cambiarlo.",
+      );
+    } catch {
+      toast.error("No se pudo armar el Word", "Intenta de nuevo.");
+    } finally {
+      setGenerando("");
+    }
+  }
+
+  /** Menú Compartir del iPad/tableta con el PDF listo (Goodnotes, Archivos, WhatsApp…). */
+  async function compartirOpc() {
+    if (!hoja) return;
+    const listoPdf =
+      ultimoPdf.current?.clave === clave ? ultimoPdf.current.out : null;
+    if (!listoPdf)
+      return toast.error(
+        "Un momento",
+        "Se está actualizando la hoja; intenta en un segundo.",
+      );
+    const archivo = new File(
+      [new Uint8Array(listoPdf)],
+      `${hoja.nombre} - completa.pdf`,
+      { type: "application/pdf" },
     );
+    try {
+      await navigator.share({ files: [archivo], title: archivo.name });
+      recordarDependencia();
+    } catch (e) {
+      if ((e as Error)?.name === "AbortError") return;
+      saveBlob(archivo, archivo.name);
+    }
   }
 
   // Vista previa en vivo de la hoja firmada.
@@ -1429,16 +1551,43 @@ export default function PlanillaOpcPage() {
                   )}
                 </p>
               </div>
-              <Button
-                variant="primary"
-                size="lg"
-                icon={<IconDownload width={16} height={16} />}
-                loading={generando === "opc"}
-                disabled={!!generando || !!faltaOpc}
-                onClick={descargarOpc}
-              >
-                Descargar OPC
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="primary"
+                  size="lg"
+                  icon={<IconDownload width={16} height={16} />}
+                  loading={generando === "opc"}
+                  disabled={!!generando || !!faltaOpc}
+                  onClick={descargarOpc}
+                >
+                  Descargar OPC
+                </Button>
+                {conHoja && (
+                  <>
+                    <Button
+                      size="lg"
+                      className=""
+                      icon={<IconFile width={16} height={16} />}
+                      loading={generando === "word"}
+                      disabled={!!generando || !!faltaOpc}
+                      onClick={descargarWordOpc}
+                    >
+                      Descargar Word
+                    </Button>
+                    {puedeCompartir && (
+                      <Button
+                        size="lg"
+                        className=""
+                        icon={<IconUpload width={16} height={16} />}
+                        disabled={!!generando || !!faltaOpc || actualizando}
+                        onClick={compartirOpc}
+                      >
+                        Abrir en Goodnotes
+                      </Button>
+                    )}
+                  </>
+                )}
+              </div>
             </div>
             <h2 className="hidden text-[17px] font-bold lg:block">
               Vista previa
@@ -1518,8 +1667,7 @@ export default function PlanillaOpcPage() {
             </summary>
             <p className="mt-1 text-[13px] text-muted">
               Una fila por evento que hiciste en esta dependencia (hasta 12 por
-              hoja), con la dependencia y el centro de costos del
-              paso 2.
+              hoja), con la dependencia y el centro de costos del paso 2.
             </p>
             <div className="mt-4 grid gap-4 sm:grid-cols-3">
               <Field label="Nombre del coordinador">
@@ -1770,6 +1918,31 @@ export default function PlanillaOpcPage() {
             >
               Descargar OPC
             </Button>
+            {conHoja && (
+              <>
+                <Button
+                  size="lg"
+                  className="mt-2 w-full"
+                  icon={<IconFile width={16} height={16} />}
+                  loading={generando === "word"}
+                  disabled={!!generando || !!faltaOpc}
+                  onClick={descargarWordOpc}
+                >
+                  Descargar Word
+                </Button>
+                {puedeCompartir && (
+                  <Button
+                    size="lg"
+                    className="mt-2 w-full"
+                    icon={<IconUpload width={16} height={16} />}
+                    disabled={!!generando || !!faltaOpc || actualizando}
+                    onClick={compartirOpc}
+                  >
+                    Abrir en Goodnotes
+                  </Button>
+                )}
+              </>
+            )}
             {faltaOpc && (
               <p className="mt-2 text-[12px] text-muted">{faltaOpc}</p>
             )}

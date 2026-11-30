@@ -26,6 +26,8 @@ export interface CajaTexto {
   texto: string;
   /** misma pluma = misma letra (una por fila) */
   pluma: number;
+  /** tamaño de la letra como fracción del alto del cuadro (por defecto 0,55) */
+  escala?: number;
 }
 
 /**
@@ -138,7 +140,7 @@ export async function hojaEditableAWord(fondos: PaginaImagen[], cajas: CajaTexto
       for (const c of cajas.filter((x) => x.pagina === i && x.texto)) {
         const fi = pluma(c.pluma);
         // Tamaño ≈ 55 % del alto de la fila, sin pasar del 84 % del ancho de la celda.
-        let pt = c.alto * 0.55;
+        let pt = c.alto * (c.escala ?? 0.55);
         if (ancho(fi, c.texto, pt) > c.ancho * 0.84) pt *= (c.ancho * 0.84) / ancho(fi, c.texto, pt);
         // Cada letra un poco distinta (tamaño y altura), como escrita a mano; sigue siendo texto editable.
         const runs = [...c.texto]
