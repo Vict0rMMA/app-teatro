@@ -236,7 +236,7 @@ export default function CoordinacionGeneralPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Coordinación general"
+        eyebrow="Hoja firmada"
         title="Completar la hoja firmada"
         description="Sube la hoja que firmó el personal y el REGISTRO del coordinador: se copian cargo, llegada, salida, horas y valor de cada persona, con letra a mano. Nada se guarda."
       />

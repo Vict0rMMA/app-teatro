@@ -12,7 +12,7 @@ export const SECCIONES: Array<{ id: Seccion; label: string; rutas: string[] }> =
   { id: "horas", label: "Mis horas", rutas: ["/horas"] },
   { id: "cobro", label: "Cuenta de cobro", rutas: ["/cuenta-cobro"] },
   { id: "ajustes", label: "Ajustes", rutas: ["/ajustes"] },
-  { id: "general", label: "Coordinación general", rutas: ["/general"] },
+  { id: "general", label: "Hoja firmada (coord. general)", rutas: ["/general"] },
 ];
 
 export const TODAS: Seccion[] = SECCIONES.map((s) => s.id);
