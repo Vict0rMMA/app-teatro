@@ -463,7 +463,7 @@ export default function NuevaPlanillaPage() {
         <Dropzone onFile={onFile} onError={(m) => toast.error(m)} busy={parsing} busyLabel="Leyendo el registro…" />
         <div className="mt-5 flex flex-col gap-3 text-[13px] text-muted sm:flex-row sm:items-center sm:justify-between">
           <p className="max-w-md">Se lee en memoria y no se guarda. Cédulas y teléfonos nunca quedan en la app.</p>
-          <Button variant="secondary" onClick={() => start({}, [nuevaPersona()], "", null)}>
+          <Button variant="secondary" className="shrink-0 self-start sm:self-auto" onClick={() => start({}, [nuevaPersona()], "", null)}>
             Llenar los datos a mano
           </Button>
         </div>

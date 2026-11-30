@@ -147,14 +147,22 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
         {/* Cuenta: una sola fila (iniciales, nombre y correo; tema y salir como íconos) */}
         <div className="border-t border-border px-3 py-3">
-          <div className="flex items-center gap-2.5 px-2" title={`${profile.nombre} · ${user.email ?? ""}`}>
-            <span aria-hidden className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-subtle text-[12px] font-bold text-fg">
-              {iniciales(profile.nombre)}
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-[13px] font-bold leading-tight">{nombreCorto(profile.nombre)}</p>
-              <p className="truncate text-[11px] leading-tight text-faint">{user.email}</p>
-            </div>
+          <div className="flex items-center gap-1.5 pl-0.5">
+            {/* Tocar la cuenta lleva a Ajustes */}
+            <Link
+              href="/ajustes"
+              title={`${profile.nombre} · ${user.email ?? ""} · Ajustes`}
+              aria-label="Ajustes de mi cuenta"
+              className="group flex min-w-0 flex-1 items-center gap-2.5 rounded-ctl px-1.5 py-1 transition-colors duration-100 hover:bg-subtle"
+            >
+              <span aria-hidden className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-subtle text-[12px] font-bold text-fg transition-colors group-hover:bg-brand group-hover:text-brand-fg">
+                {iniciales(profile.nombre)}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[13px] font-bold leading-tight">{nombreCorto(profile.nombre)}</span>
+                <span className="block truncate text-[11px] leading-tight text-faint">{user.email}</span>
+              </span>
+            </Link>
             <ThemeToggle />
             <button
               onClick={signOut}

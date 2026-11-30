@@ -9,6 +9,7 @@ import { useToast } from "@/components/toast";
 import { Badge, Button, Card, Field, Input, Modal, Notice, Spinner, Textarea, cx } from "@/components/ui";
 import { borrarBorrador, guardarBorrador, leerBorrador } from "@/lib/borrador";
 import { esLaPersona, leerConsolidadoTexto } from "@/lib/consolidado-texto";
+import { Paso } from "@/components/pasos";
 import { leerFormato, validar, type DatosFormato, type Extraccion, type Fila, type Validacion } from "@/lib/cuenta-cobro";
 import { apiFetch } from "@/lib/firebase/client";
 import { comparar, type Comparacion, type RegistroPersonal } from "@/lib/registros";
@@ -366,8 +367,10 @@ export default function CuentaCobro({ registros, pdfDisponible }: { registros: R
       <section className="pb-10" onPaste={onPaste}>
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h2 className="text-[22px] font-bold tracking-tight">Consolidado</h2>
-            <p className="mt-1 max-w-prose text-[13px] text-muted">La cuenta se arma solo con lo que pongas aquí.</p>
+            <Paso n={1} listo={modo === "celdas" ? !!previa?.filas.length : !!imagen}>
+              Consolidado
+            </Paso>
+            <p className="mt-1 max-w-prose text-[13px] text-muted">Tus filas del Excel del mes. La cuenta se arma solo con lo que pongas aquí.</p>
           </div>
           {/* Pestañas: pegar celdas (recomendado) o foto */}
           <div role="tablist" aria-label="Cómo traer el consolidado" className="inline-flex rounded-ctl border border-border bg-surface p-1 text-[13px]">
@@ -487,18 +490,18 @@ export default function CuentaCobro({ registros, pdfDisponible }: { registros: R
                   </div>
                 )}
               </div>
-              <div className="border-t border-border bg-subtle/40 p-5 text-[13px] md:border-l md:border-t-0">
-                <p className="eyebrow">Cómo pegarlo</p>
-                <ol className="mt-3 space-y-2.5 text-muted">
+              <div className="border-t border-border bg-brand/[0.04] p-5 text-[13px] md:border-l md:border-t-0">
+                <p className="text-[14px] font-bold">Cómo pegarlo</p>
+                <ol className="mt-3 space-y-3 text-muted">
                   <li>
-                    <span className="tabular mr-2 text-fg">1.</span>En el Excel del consolidado, <span className="font-medium text-fg">filtra tu nombre</span> para que solo queden tus filas.
+                    <span aria-hidden className="mr-2 inline-grid h-5 w-5 place-items-center rounded-full bg-brand align-[1px] text-[11px] font-bold text-brand-fg">1</span>En el Excel del consolidado, <span className="font-medium text-fg">filtra tu nombre</span> para que solo queden tus filas.
                   </li>
                   <li>
-                    <span className="tabular mr-2 text-fg">2.</span>Selecciona todas las celdas con tu nombre (mejor con el encabezado) y cópialas con{" "}
-                    <span className="font-medium text-fg">Ctrl + C</span>.
+                    <span aria-hidden className="mr-2 inline-grid h-5 w-5 place-items-center rounded-full bg-brand align-[1px] text-[11px] font-bold text-brand-fg">2</span>Selecciona todas las celdas con tu nombre (mejor con el encabezado) y cópialas con{" "}
+                    <span className="whitespace-nowrap font-medium text-fg">Ctrl + C</span>.
                   </li>
                   <li>
-                    <span className="tabular mr-2 text-fg">3.</span>Pégalas en el cuadro con <span className="font-medium text-fg">Ctrl + V</span>.
+                    <span aria-hidden className="mr-2 inline-grid h-5 w-5 place-items-center rounded-full bg-brand align-[1px] text-[11px] font-bold text-brand-fg">3</span>Pégalas en el cuadro con <span className="whitespace-nowrap font-medium text-fg">Ctrl + V</span>.
                   </li>
                 </ol>
                 <p className="mt-5 text-[12px] leading-relaxed text-muted">
@@ -564,10 +567,21 @@ export default function CuentaCobro({ registros, pdfDisponible }: { registros: R
           )}
         </Card>
 
-        {/* Formato del mes */}
-        <div className="mt-4 flex flex-col gap-4 rounded-box border border-border bg-surface px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+        {/* 2 · Formato del mes */}
+        <div className="mt-9">
+          <Paso n={2} listo={!!formato}>
+            Formato del mes
+          </Paso>
+          <p className="mt-1 text-[13px] text-muted">El Word que mandan al grupo de WhatsApp; de ahí salen la fecha, el consecutivo y el período.</p>
+        </div>
+        <div
+          className={cx(
+            "mt-3 flex flex-col gap-4 rounded-box border px-5 py-4 sm:flex-row sm:items-center sm:justify-between",
+            formato ? "border-ok/40 bg-ok/5" : "border-dashed border-brand/35 bg-brand/[0.035]",
+          )}
+        >
           <div className="flex min-w-0 items-start gap-3.5 text-[13px]">
-            <span aria-hidden className={cx("grid h-10 w-10 shrink-0 place-items-center rounded-ctl", formato ? "bg-ok/15 text-ok" : "bg-subtle text-muted")}>
+            <span aria-hidden className={cx("grid h-11 w-11 shrink-0 place-items-center rounded-ctl", formato ? "bg-ok/15 text-ok" : "bg-brand text-brand-fg")}>
               {formato ? <IconCheck width={18} height={18} strokeWidth={2} /> : <IconFile width={18} height={18} strokeWidth={1.8} />}
             </span>
             <div className="min-w-0">
@@ -585,8 +599,7 @@ export default function CuentaCobro({ registros, pdfDisponible }: { registros: R
               </p>
             ) : (
               <p className="mt-0.5 max-w-xl leading-relaxed text-muted">
-                Sube aquí el <span className="font-medium text-fg">Word de la cuenta de cobro que mandan al grupo de WhatsApp</span> cada mes. Si no lo subes,
-                se usa el de octubre 2026.
+                Todavía no lo subes: se usa el de octubre 2026.
               </p>
             )}
             {errorFormato && <p className="mt-1 text-[12px] text-danger">{errorFormato}</p>}
@@ -598,7 +611,12 @@ export default function CuentaCobro({ registros, pdfDisponible }: { registros: R
                 Usar el incluido
               </button>
             )}
-            <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-ctl border border-border bg-bg px-4 text-[13px] font-bold transition-colors duration-100 hover:border-fg/30">
+            <label
+              className={cx(
+                "inline-flex h-10 cursor-pointer items-center gap-2 rounded-ctl px-4 text-[13px] font-bold transition-colors duration-100",
+                formato ? "border border-border bg-bg hover:border-fg/30" : "bg-brand text-brand-fg hover:bg-brand-hover",
+              )}
+            >
               <IconUpload width={15} height={15} strokeWidth={1.9} />
               {formato ? "Cambiar" : "Subir el Word"}
               <input
@@ -611,8 +629,13 @@ export default function CuentaCobro({ registros, pdfDisponible }: { registros: R
           </div>
         </div>
 
-        {/* Persona y botón */}
-        <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-end">
+        {/* 3 · Persona y botón */}
+        <div className="mt-9">
+          <Paso n={3} listo={!!res}>
+            Tu nombre y revisar
+          </Paso>
+        </div>
+        <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end">
           <Field label="Persona" hint="Si el Excel trae varias personas, solo se toman tus filas." className="flex-1">
             {(id) => <Input id={id} value={persona} onChange={(e) => setPersona(e.target.value)} placeholder="Nombre o cédula" />}
           </Field>

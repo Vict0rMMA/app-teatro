@@ -342,7 +342,7 @@ function LugaresCard() {
       </ul>
       <form onSubmit={add} className="flex gap-2 border-t border-border p-4 sm:px-5">
         <Input placeholder="Nuevo lugar, ej. Teatro Pablo Tobón" value={nuevo} maxLength={60} onChange={(e) => setNuevo(e.target.value)} />
-        <Button type="submit" icon={<IconPlus />} disabled={!nuevo.trim()}>
+        <Button type="submit" className="shrink-0" icon={<IconPlus />} disabled={!nuevo.trim()}>
           Agregar
         </Button>
       </form>
@@ -404,7 +404,7 @@ function DatosCard() {
             <p className="text-[13px] font-medium">Exportar mis datos</p>
             <p className="text-[13px] text-muted">Perfil, lugares, horas, eventos y personal en un archivo JSON.</p>
           </div>
-          <Button icon={<IconDownload />} onClick={exportar} loading={exporting}>
+          <Button className="shrink-0 self-start sm:self-auto" icon={<IconDownload />} onClick={exportar} loading={exporting}>
             Exportar JSON
           </Button>
         </div>
@@ -413,7 +413,7 @@ function DatosCard() {
             <p className="text-[13px] font-medium text-danger">Eliminar mi cuenta</p>
             <p className="text-[13px] text-muted">Borra la cuenta, la firma, las planillas, las horas y el personal. No se puede deshacer.</p>
           </div>
-          <Button variant="danger" icon={<IconTrash />} onClick={() => setOpen(true)}>
+          <Button variant="danger" className="shrink-0 self-start sm:self-auto" icon={<IconTrash />} onClick={() => setOpen(true)}>
             Eliminar cuenta
           </Button>
         </div>

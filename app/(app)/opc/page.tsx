@@ -66,6 +66,7 @@ interface Borrador {
   valorHora: string;
   personal: Array<Omit<Persona, "cedula" | "telefono">>;
   slyaCoordinador: string;
+  depSlya?: Dependencia;
   slyaValorHora: string;
   eventos: EventoSlya[];
 }
@@ -202,6 +203,13 @@ export default function PlanillaOpcPage() {
 
   const [guardadas, setGuardadas] = useState<Dependencia[]>([]);
   const [dep, setDep] = useState<Dependencia>(VACIA);
+  // La SLYA tiene sus propios datos de dependencia (puede ser otra dependencia, otro centro de costos).
+  const [depSlya, setDepSlya] = useState<Dependencia>(VACIA);
+  const [vista, setVista] = useState<"opc" | "slya">("opc");
+  // ?vista=slya abre directo la SLYA (enlace o recarga).
+  useEffect(() => {
+    if (new URLSearchParams(location.search).get("vista") === "slya") setVista("slya");
+  }, []);
   const [precargada, setPrecargada] = useState(false);
   const [hoja, setHoja] = useState<{
     nombre: string;
@@ -232,7 +240,6 @@ export default function PlanillaOpcPage() {
   );
   const [previa, setPrevia] = useState<string[] | null>(null);
   const [actualizando, setActualizando] = useState(false);
-  const [slyaAbierta, setSlyaAbierta] = useState(true);
   // En iPad/tabletas: abrir el PDF en Goodnotes (menú Compartir con archivos).
   const [puedeCompartir, setPuedeCompartir] = useState(false);
   useEffect(() => {
@@ -298,6 +305,7 @@ export default function PlanillaOpcPage() {
         setCoordinador(b.coordinador);
         setValorHora(b.valorHora);
         setSlyaCoordinador(b.slyaCoordinador);
+        if (b.depSlya) setDepSlya(b.depSlya);
         setSlyaValorHora(b.slyaValorHora || "11.000");
         if (b.eventos.length) setEventos(b.eventos.map((e) => nuevoEvento(e)));
         const personas = b.personal.map((p) =>
@@ -348,6 +356,7 @@ export default function PlanillaOpcPage() {
           ({ cedula: _c, telefono: _t, ...resto }) => resto,
         ),
         slyaCoordinador,
+        depSlya,
         slyaValorHora,
         eventos,
       });
@@ -356,6 +365,7 @@ export default function PlanillaOpcPage() {
   }, [
     restaurado,
     claveBorrador,
+    depSlya,
     dep,
     hoja,
     evento,
@@ -517,9 +527,9 @@ export default function PlanillaOpcPage() {
           : sinHoras
             ? "Falta la hora de citación o de finalización (o las horas de alguien)."
             : "");
-  const faltaSlya = !dep.dependencia.trim()
+  const faltaSlya = !depSlya.dependencia.trim()
     ? "Escribe la dependencia encargada."
-    : !dep.centroCostos.trim()
+    : !depSlya.centroCostos.trim()
       ? "Falta el centro de costos."
       : !slyaCoordinador.trim()
         ? "Escribe el nombre del coordinador."
@@ -756,19 +766,29 @@ export default function PlanillaOpcPage() {
   }, [clave, conHoja]);
 
   /** Recuerda la dependencia (sin datos de personas) para precargarla la próxima vez. */
-  function recordarDependencia() {
-    if (!dep.dependencia.trim() || !dep.centroCostos.trim()) return;
+  function recordarDependencia(d: Dependencia = dep) {
+    if (!d.dependencia.trim() || !d.centroCostos.trim()) return;
     void apiFetch("/api/opc/datos", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(dep),
+      body: JSON.stringify(d),
     }).catch(() => undefined);
     setGuardadas((g) => [
-      dep,
-      ...g.filter(
-        (x) => normalize(x.dependencia) !== normalize(dep.dependencia),
-      ),
+      d,
+      ...g.filter((x) => normalize(x.dependencia) !== normalize(d.dependencia)),
     ]);
+  }
+
+  /** Dependencia de la SLYA: si ya se usó, se precargan sus datos (a la vista y editables). */
+  function cambiarDependenciaSlya(nombre: string) {
+    const conocida = guardadas.find(
+      (g) => normalize(g.dependencia) === normalize(nombre),
+    );
+    setDepSlya((d) =>
+      conocida
+        ? { ...conocida, dependencia: nombre }
+        : { ...d, dependencia: nombre },
+    );
   }
 
   async function descargarOpc() {
@@ -800,7 +820,7 @@ export default function PlanillaOpcPage() {
 
   // Lo que define la SLYA: si cambia, la vista previa ya no sirve.
   const claveSlya = JSON.stringify([
-    dep,
+    depSlya,
     slyaCoordinador,
     cedulaCoordinador,
     eventos,
@@ -817,7 +837,7 @@ export default function PlanillaOpcPage() {
     );
     const { generarSlya } = await import("@/lib/opc/generar");
     const datos = {
-      ...dep,
+      ...depSlya,
       coordinador: slyaCoordinador.trim(),
       cedulaCoordinador,
       eventos: eventos
@@ -834,7 +854,7 @@ export default function PlanillaOpcPage() {
     };
     const out = await generarSlya(datos, plantilla, fuentes, semilla + 1);
     const nombre =
-      `SLYA ${dep.dependencia}`
+      `SLYA ${depSlya.dependencia}`
         .replace(/[<>:"/\\|?*\u0000-\u001f]/g, " ")
         .replace(/\s+/g, " ")
         .trim() + ".pdf";
@@ -879,7 +899,7 @@ export default function PlanillaOpcPage() {
       if (!r)
         throw new Error("Se están cargando las letras; intenta de nuevo.");
       saveBlob(r.blob, r.nombre);
-      recordarDependencia();
+      recordarDependencia(depSlya);
       toast.success("Planilla SLYA descargada");
     } catch (e) {
       toast.error("No se pudo generar", (e as Error).message);
@@ -997,967 +1017,1162 @@ export default function PlanillaOpcPage() {
       <PageHeader
         eyebrow="Planilla OPC"
         title="Operación de evento"
-        description="Sube la planilla OPC que firmó el personal: se escriben a mano la llegada, la salida, las horas, el valor, el total y lo que falte del encabezado. Lo que ya está escrito y las firmas no se tocan."
+        description="Dos planillas, cada una con sus datos: la OPC del personal logístico (sube la hoja firmada y se completa a mano) y la SLYA del coordinador."
       />
 
-      <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_280px] lg:gap-10">
-        <div className="min-w-0">
-          {/* 1 · Hoja firmada */}
-          <section className="border-t border-border pb-8 pt-6">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <Paso n={1} listo={conHoja || manual}>
-                Planilla OPC firmada
-              </Paso>
-              <button
-                type="button"
-                onClick={empezarDeNuevo}
-                className="text-[13px] text-muted underline-offset-2 hover:text-fg hover:underline"
-              >
-                Empezar de nuevo
-              </button>
-            </div>
-            <div className="mt-4">
-              <SubidaArchivo
-                titulo={
-                  conHoja
-                    ? "Planilla OPC firmada"
-                    : "Sube la planilla OPC firmada"
-                }
-                ayuda="La que llenó y firmó el personal (nombre, cédula, teléfono y firma)"
-                tipos={["PDF de Goodnotes"]}
-                archivo={conHoja ? hoja!.nombre : null}
-                detalle={conHoja ? `${personal.length} por llenar` : undefined}
-                leyendo={leyendo}
-                accept="application/pdf,.pdf"
-                onFile={subirHoja}
-              />
-            </div>
-            {conHoja && (
-              <ul className="mt-3 space-y-1 text-[13px]">
-                <li className="flex items-center gap-2">
-                  <span className="h-1.5 w-1.5 rounded-full bg-ok" />
-                  {personal.length}{" "}
-                  {personal.length === 1
-                    ? "persona por llenar"
-                    : "personas por llenar"}
-                  {paginas!.length > 1 && ` en ${paginas!.length} hojas`}
-                </li>
-                {yaLlenas > 0 && (
-                  <li className="flex items-center gap-2 text-muted">
-                    <span className="h-1.5 w-1.5 rounded-full bg-border" />
-                    {yaLlenas}{" "}
-                    {yaLlenas === 1 ? "fila ya trae" : "filas ya traen"} horas:
-                    no se tocan
-                  </li>
-                )}
-                {sinFirma.length > 0 && (
-                  <li className="flex items-start gap-2">
-                    <span className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-warn" />
-                    <span>
-                      Sin firma:{" "}
-                      {sinFirma
-                        .map(
-                          (p) =>
-                            p.nombre ||
-                            `fila ${paginas![p.ref!.pagina].filas[p.ref!.fila].n}`,
-                        )
-                        .join(", ")}
-                    </span>
-                  </li>
-                )}
-              </ul>
+      <div
+        role="tablist"
+        aria-label="Planilla"
+        className="mb-2 flex gap-7 border-b border-border"
+      >
+        {(
+          [
+            ["opc", "Planilla OPC", "Personal logístico", totalOpc],
+            ["slya", "Planilla SLYA", "Coordinador", totalSlya],
+          ] as const
+        ).map(([id, titulo, sub, total]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={vista === id}
+            onClick={() => setVista(id)}
+            className={cx(
+              "-mb-px border-b-[3px] pb-3 pt-1 text-left transition-colors duration-100",
+              vista === id
+                ? "border-brand"
+                : "border-transparent text-muted hover:text-fg",
             )}
-            {error && (
-              <Notice tone="danger" className="mt-3">
-                {error}
-              </Notice>
-            )}
-            {!conHoja && !manual && (
-              <button
-                type="button"
-                onClick={() => (
-                  setManual(true),
-                  setPersonal((l) => (l.length ? l : [nuevaPersona()]))
-                )}
-                className="mt-3 text-[13px] text-muted underline underline-offset-2 hover:text-fg"
-              >
-                ¿No tienes la hoja firmada? Llénala desde cero
-              </button>
-            )}
-          </section>
+          >
+            <span className="block text-[16px] font-bold">{titulo}</span>
+            <span className="block text-[12px] text-muted">
+              {sub}
+              {total > 0 && (
+                <span className="tabular"> · ${valorOpc(total)}</span>
+              )}
+            </span>
+          </button>
+        ))}
+      </div>
 
-          {/* 2 · Dependencia */}
-          <section className="border-t border-border pb-8 pt-6">
-            <Paso n={2} listo={!faltaDep}>
-              Dependencia
-            </Paso>
-            <p className="mt-1 text-[13px] text-muted">
-              Cada dependencia tiene su propio centro de costos: revísalo
-              siempre. Va en la OPC y en la SLYA (la cuenta se pide abajo, en la
-              SLYA).
-            </p>
-            <p className="mt-2 border-l-2 border-brand pl-3 text-[13px]">
-              Estas casillas y las del paso 3 son las líneas de arriba de la
-              hoja (encabezado). Si en la hoja están <b>vacías</b>, se escriben
-              con lo que pongas aquí. Si ya están <b>escritas</b>, se leen de la
-              hoja; para cambiar una, usa «Corregir en la hoja» debajo de la
-              casilla.
-            </p>
-            <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              <Field
-                label="Dependencia encargada"
-                hint={yaEscrito("dependencia")}
-                className="sm:col-span-2 lg:col-span-3"
-              >
-                {(id) => (
-                  <>
+      {vista === "opc" && (
+        <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_280px] lg:gap-10">
+          <div className="min-w-0">
+            {/* 1 · Hoja firmada */}
+            <section className="pb-8 pt-6">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <Paso n={1} listo={conHoja || manual}>
+                  Planilla OPC firmada
+                </Paso>
+                <button
+                  type="button"
+                  onClick={empezarDeNuevo}
+                  className="text-[13px] text-muted underline-offset-2 hover:text-fg hover:underline"
+                >
+                  Empezar de nuevo
+                </button>
+              </div>
+              <div className="mt-4">
+                <SubidaArchivo
+                  titulo={
+                    conHoja
+                      ? "Planilla OPC firmada"
+                      : "Sube la planilla OPC firmada"
+                  }
+                  ayuda="La que llenó y firmó el personal (nombre, cédula, teléfono y firma)"
+                  tipos={["PDF de Goodnotes"]}
+                  archivo={conHoja ? hoja!.nombre : null}
+                  detalle={
+                    conHoja ? `${personal.length} por llenar` : undefined
+                  }
+                  leyendo={leyendo}
+                  accept="application/pdf,.pdf"
+                  onFile={subirHoja}
+                />
+              </div>
+              {conHoja && (
+                <ul className="mt-3 space-y-1 text-[13px]">
+                  <li className="flex items-center gap-2">
+                    <span className="h-1.5 w-1.5 rounded-full bg-ok" />
+                    {personal.length}{" "}
+                    {personal.length === 1
+                      ? "persona por llenar"
+                      : "personas por llenar"}
+                    {paginas!.length > 1 && ` en ${paginas!.length} hojas`}
+                  </li>
+                  {yaLlenas > 0 && (
+                    <li className="flex items-center gap-2 text-muted">
+                      <span className="h-1.5 w-1.5 rounded-full bg-border" />
+                      {yaLlenas}{" "}
+                      {yaLlenas === 1 ? "fila ya trae" : "filas ya traen"}{" "}
+                      horas: no se tocan
+                    </li>
+                  )}
+                  {sinFirma.length > 0 && (
+                    <li className="flex items-start gap-2">
+                      <span className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-warn" />
+                      <span>
+                        Sin firma:{" "}
+                        {sinFirma
+                          .map(
+                            (p) =>
+                              p.nombre ||
+                              `fila ${paginas![p.ref!.pagina].filas[p.ref!.fila].n}`,
+                          )
+                          .join(", ")}
+                      </span>
+                    </li>
+                  )}
+                </ul>
+              )}
+              {error && (
+                <Notice tone="danger" className="mt-3">
+                  {error}
+                </Notice>
+              )}
+              {!conHoja && !manual && (
+                <button
+                  type="button"
+                  onClick={() => (
+                    setManual(true),
+                    setPersonal((l) => (l.length ? l : [nuevaPersona()]))
+                  )}
+                  className="mt-3 text-[13px] text-muted underline underline-offset-2 hover:text-fg"
+                >
+                  ¿No tienes la hoja firmada? Llénala desde cero
+                </button>
+              )}
+            </section>
+
+            {/* 2 · Dependencia */}
+            <section className="border-t border-border pb-8 pt-6">
+              <Paso n={2} listo={!faltaDep}>
+                Dependencia
+              </Paso>
+              <p className="mt-1 text-[13px] text-muted">
+                Cada dependencia tiene su propio centro de costos: revísalo
+                siempre.
+              </p>
+              <p className="mt-2 border-l-2 border-brand pl-3 text-[13px]">
+                Estas casillas y las del paso 3 son las líneas de arriba de la
+                hoja (encabezado). Si en la hoja están <b>vacías</b>, se
+                escriben con lo que pongas aquí. Si ya están <b>escritas</b>, se
+                leen de la hoja; para cambiar una, usa «Corregir en la hoja»
+                debajo de la casilla.
+              </p>
+              <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <Field
+                  label="Dependencia encargada"
+                  hint={yaEscrito("dependencia")}
+                  className="sm:col-span-2 lg:col-span-3"
+                >
+                  {(id) => (
+                    <>
+                      <Input
+                        id={id}
+                        list="opc-dependencias"
+                        value={dep.dependencia}
+                        onChange={(e) => cambiarDependencia(e.target.value)}
+                        placeholder="Escribe o elige la dependencia"
+                        autoComplete="off"
+                      />
+                      <datalist id="opc-dependencias">
+                        {sugerencias.map((s) => (
+                          <option key={s} value={s} />
+                        ))}
+                      </datalist>
+                    </>
+                  )}
+                </Field>
+                <Field
+                  label="Centro de costos *"
+                  error={
+                    !dep.centroCostos.trim() &&
+                    dep.dependencia.trim() &&
+                    !escritos.has("centroCostos")
+                      ? "Obligatorio"
+                      : null
+                  }
+                  hint={
+                    yaEscrito("centroCostos") ??
+                    (precargada
+                      ? "El que usaste la última vez con esta dependencia: confírmalo."
+                      : "Obligatorio")
+                  }
+                >
+                  {(id) => (
                     <Input
                       id={id}
-                      list="opc-dependencias"
-                      value={dep.dependencia}
-                      onChange={(e) => cambiarDependencia(e.target.value)}
-                      placeholder="Escribe o elige la dependencia"
-                      autoComplete="off"
+                      inputMode="numeric"
+                      value={dep.centroCostos}
+                      onChange={(e) =>
+                        setDep({ ...dep, centroCostos: e.target.value })
+                      }
+                      placeholder="Escríbelo cada vez"
                     />
-                    <datalist id="opc-dependencias">
-                      {sugerencias.map((s) => (
-                        <option key={s} value={s} />
-                      ))}
-                    </datalist>
-                  </>
-                )}
-              </Field>
-              <Field
-                label="Centro de costos *"
-                error={
-                  !dep.centroCostos.trim() &&
-                  dep.dependencia.trim() &&
-                  !escritos.has("centroCostos")
-                    ? "Obligatorio"
-                    : null
-                }
-                hint={
-                  yaEscrito("centroCostos") ??
-                  (precargada
-                    ? "El que usaste la última vez con esta dependencia: confírmalo."
-                    : "Obligatorio")
-                }
-              >
-                {(id) => (
-                  <Input
-                    id={id}
-                    inputMode="numeric"
-                    value={dep.centroCostos}
-                    onChange={(e) =>
-                      setDep({ ...dep, centroCostos: e.target.value })
-                    }
-                    placeholder="Escríbelo cada vez"
-                  />
-                )}
-              </Field>
-              <Field label="Área" hint={yaEscrito("area")}>
-                {(id) => (
-                  <Input
-                    id={id}
-                    value={dep.area}
-                    onChange={(e) => setDep({ ...dep, area: e.target.value })}
-                  />
-                )}
-              </Field>
-              <Field label="Proyecto" hint={yaEscrito("proyecto")}>
-                {(id) => (
-                  <Input
-                    id={id}
-                    value={dep.proyecto}
-                    onChange={(e) =>
-                      setDep({ ...dep, proyecto: e.target.value })
-                    }
-                  />
-                )}
-              </Field>
-            </div>
-          </section>
+                  )}
+                </Field>
+                <Field label="Área" hint={yaEscrito("area")}>
+                  {(id) => (
+                    <Input
+                      id={id}
+                      value={dep.area}
+                      onChange={(e) => setDep({ ...dep, area: e.target.value })}
+                    />
+                  )}
+                </Field>
+                <Field label="Proyecto" hint={yaEscrito("proyecto")}>
+                  {(id) => (
+                    <Input
+                      id={id}
+                      value={dep.proyecto}
+                      onChange={(e) =>
+                        setDep({ ...dep, proyecto: e.target.value })
+                      }
+                    />
+                  )}
+                </Field>
+              </div>
+            </section>
 
-          {/* 3 · Evento */}
-          <section className="border-t border-border pb-8 pt-6">
-            <Paso n={3} listo={eventoListo && horarioListo}>
-              Evento y horario
-            </Paso>
-            <p className="mt-1 text-[13px] text-muted">
-              La citación es la llegada de todos y la finalización su salida; si
-              alguien tuvo otro horario, cámbialo abajo.
-            </p>
-            <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Field
-                label="Nombre del evento"
-                hint={yaEscrito("evento")}
-                className="sm:col-span-2"
-              >
-                {(id) => (
-                  <Input
-                    id={id}
-                    value={evento}
-                    onChange={(e) =>
-                      setEvento(e.target.value.replace(/_{2,}/g, ""))
-                    }
-                    placeholder="Como aparece en la hoja"
-                  />
-                )}
-              </Field>
-              <Field label="Fecha" hint={yaEscrito("fecha")}>
-                {(id) => (
-                  <Input
-                    id={id}
-                    type="date"
-                    value={fecha}
-                    onChange={(e) => setFecha(e.target.value)}
-                  />
-                )}
-              </Field>
-              <Field
-                label="Coordinador"
-                hint={yaEscrito("firmaCoordinador") ?? "Se escribe en la firma"}
-              >
-                {(id) => (
-                  <Input
-                    id={id}
-                    value={coordinador}
-                    onChange={(e) => setCoordinador(e.target.value)}
-                  />
-                )}
-              </Field>
-              <Field
-                label="Hora de citación"
-                hint={yaEscrito("horaCitacion") ?? "Llegada de todos"}
-              >
-                {(id) => (
-                  <Input
-                    id={id}
-                    type="time"
-                    value={horaCitacion}
-                    onChange={(e) => setHoraCitacion(e.target.value)}
-                  />
-                )}
-              </Field>
-              <Field label="Hora del evento" hint={yaEscrito("horaEvento")}>
-                {(id) => (
-                  <Input
-                    id={id}
-                    type="time"
-                    value={horaEvento}
-                    onChange={(e) => setHoraEvento(e.target.value)}
-                  />
-                )}
-              </Field>
-              <Field
-                label="Hora de finalización"
-                hint={yaEscrito("horaFin") ?? "Salida de todos"}
-              >
-                {(id) => (
-                  <Input
-                    id={id}
-                    type="time"
-                    value={horaFin}
-                    onChange={(e) => setHoraFin(e.target.value)}
-                  />
-                )}
-              </Field>
-              <Field label="Valor por hora">
-                {(id) => (
-                  <Input
-                    id={id}
-                    inputMode="numeric"
-                    value={valorHora}
-                    onChange={(e) => setValorHora(formatMiles(e.target.value))}
-                  />
-                )}
-              </Field>
-              <Field
-                label="Valor hora coord."
-                hint="Su fila en la OPC y la SLYA"
-              >
-                {(id) => (
-                  <Input
-                    id={id}
-                    inputMode="numeric"
-                    value={slyaValorHora}
-                    onChange={(e) =>
-                      setSlyaValorHora(formatMiles(e.target.value))
-                    }
-                  />
-                )}
-              </Field>
-            </div>
-          </section>
-
-          {/* 4 · Personal */}
-          {(conHoja || manual) && (
+            {/* 3 · Evento */}
             <section className="border-t border-border pb-8 pt-6">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <Paso n={4} listo={personasValidas.length > 0 && !sinHoras}>
-                  Personal
-                </Paso>
-                <p className="text-[13px] text-muted">
-                  {personasValidas.length}{" "}
-                  {personasValidas.length === 1 ? "persona" : "personas"} ·
-                  Total{" "}
-                  <span className="font-bold text-fg">
-                    ${valorOpc(totalOpc) || "0"}
-                  </span>
-                </p>
-              </div>
+              <Paso n={3} listo={eventoListo && horarioListo}>
+                Evento y horario
+              </Paso>
               <p className="mt-1 text-[13px] text-muted">
-                {conHoja
-                  ? "Nombre, cédula, teléfono y firma ya están en la hoja. Aquí solo cambias el horario de quien llegó o se fue a otra hora, y marcas «Coord.» en la fila del coordinador."
-                  : "Llegada y salida salen del evento; horas y valor se calculan solos. Marca «Coord.» en tu fila. Hasta 10 personas por hoja; la firma queda en blanco."}
+                La citación es la llegada de todos y la finalización su salida;
+                si alguien tuvo otro horario, cámbialo abajo.
               </p>
-              <div
-                className={cx(
-                  "mt-4 hidden gap-2 px-0.5 text-[11px] font-bold uppercase tracking-[0.05em] text-muted lg:grid",
-                  conHoja
-                    ? "grid-cols-[1.9fr_1.2fr_1.2fr_0.5fr_0.8fr]"
-                    : "grid-cols-[1.7fr_1.1fr_1.1fr_0.95fr_0.95fr_0.6fr_0.9fr_36px]",
-                )}
-              >
-                <span>Nombre</span>
-                {!conHoja && <span>Cédula</span>}
-                {!conHoja && <span>Teléfono</span>}
-                <span>Llegada</span>
-                <span>Salida</span>
-                <span>Horas</span>
-                <span>Valor</span>
-                {!conHoja && <span />}
+              <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <Field
+                  label="Nombre del evento"
+                  hint={yaEscrito("evento")}
+                  className="sm:col-span-2"
+                >
+                  {(id) => (
+                    <Input
+                      id={id}
+                      value={evento}
+                      onChange={(e) =>
+                        setEvento(e.target.value.replace(/_{2,}/g, ""))
+                      }
+                      placeholder="Como aparece en la hoja"
+                    />
+                  )}
+                </Field>
+                <Field label="Fecha" hint={yaEscrito("fecha")}>
+                  {(id) => (
+                    <Input
+                      id={id}
+                      type="date"
+                      value={fecha}
+                      onChange={(e) => setFecha(e.target.value)}
+                    />
+                  )}
+                </Field>
+                <Field
+                  className="lg:col-span-2"
+                  label="Coordinador"
+                  hint={
+                    yaEscrito("firmaCoordinador") ?? "Se escribe en la firma"
+                  }
+                >
+                  {(id) => (
+                    <Input
+                      id={id}
+                      value={coordinador}
+                      onChange={(e) => setCoordinador(e.target.value)}
+                    />
+                  )}
+                </Field>
+                <Field
+                  label="Hora de citación"
+                  hint={yaEscrito("horaCitacion") ?? "Llegada de todos"}
+                >
+                  {(id) => (
+                    <Input
+                      id={id}
+                      type="time"
+                      value={horaCitacion}
+                      onChange={(e) => setHoraCitacion(e.target.value)}
+                    />
+                  )}
+                </Field>
+                <Field label="Hora del evento" hint={yaEscrito("horaEvento")}>
+                  {(id) => (
+                    <Input
+                      id={id}
+                      type="time"
+                      value={horaEvento}
+                      onChange={(e) => setHoraEvento(e.target.value)}
+                    />
+                  )}
+                </Field>
+                <Field
+                  label="Hora de finalización"
+                  hint={yaEscrito("horaFin") ?? "Salida de todos"}
+                >
+                  {(id) => (
+                    <Input
+                      id={id}
+                      type="time"
+                      value={horaFin}
+                      onChange={(e) => setHoraFin(e.target.value)}
+                    />
+                  )}
+                </Field>
+                <Field label="Valor por hora">
+                  {(id) => (
+                    <Input
+                      id={id}
+                      inputMode="numeric"
+                      value={valorHora}
+                      onChange={(e) =>
+                        setValorHora(formatMiles(e.target.value))
+                      }
+                    />
+                  )}
+                </Field>
+                <Field
+                  label="Valor hora coord."
+                  hint="Su fila en la OPC y la SLYA"
+                >
+                  {(id) => (
+                    <Input
+                      id={id}
+                      inputMode="numeric"
+                      value={slyaValorHora}
+                      onChange={(e) =>
+                        setSlyaValorHora(formatMiles(e.target.value))
+                      }
+                    />
+                  )}
+                </Field>
               </div>
-              <ul className="mt-2 divide-y divide-border lg:divide-y-0">
-                {personal.map((p, i) => {
-                  const c = calcPersonal[i];
-                  const filaHoja =
-                    p.ref && paginas
-                      ? paginas[p.ref.pagina].filas[p.ref.fila]
-                      : null;
-                  return (
-                    <li
-                      key={p.id}
-                      className={cx(
-                        "grid grid-cols-2 gap-2 py-3 lg:py-1",
-                        conHoja
-                          ? "sm:grid-cols-4 lg:grid-cols-[1.9fr_1.2fr_1.2fr_0.5fr_0.8fr]"
-                          : "sm:grid-cols-4 lg:grid-cols-[1.7fr_1.1fr_1.1fr_0.95fr_0.95fr_0.6fr_0.9fr_36px]",
-                      )}
-                    >
-                      <Celda
-                        etiqueta="Nombre"
-                        className="col-span-2 sm:col-span-4 lg:col-span-1"
+            </section>
+
+            {/* 4 · Personal */}
+            {(conHoja || manual) && (
+              <section className="border-t border-border pb-8 pt-6">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <Paso n={4} listo={personasValidas.length > 0 && !sinHoras}>
+                    Personal
+                  </Paso>
+                  <p className="text-[13px] text-muted">
+                    {personasValidas.length}{" "}
+                    {personasValidas.length === 1 ? "persona" : "personas"} ·
+                    Total{" "}
+                    <span className="font-bold text-fg">
+                      ${valorOpc(totalOpc) || "0"}
+                    </span>
+                  </p>
+                </div>
+                <p className="mt-1 text-[13px] text-muted">
+                  {conHoja
+                    ? "Nombre, cédula, teléfono y firma ya están en la hoja. Aquí solo cambias el horario de quien llegó o se fue a otra hora, y marcas «Coord.» en la fila del coordinador."
+                    : "Llegada y salida salen del evento; horas y valor se calculan solos. Marca «Coord.» en tu fila. Hasta 10 personas por hoja; la firma queda en blanco."}
+                </p>
+                <div
+                  className={cx(
+                    "mt-4 hidden gap-2 px-0.5 text-[11px] font-bold uppercase tracking-[0.05em] text-muted lg:grid",
+                    conHoja
+                      ? "grid-cols-[1.9fr_1.2fr_1.2fr_0.5fr_0.8fr]"
+                      : "grid-cols-[1.7fr_1.1fr_1.1fr_0.95fr_0.95fr_0.6fr_0.9fr_36px]",
+                  )}
+                >
+                  <span>Nombre</span>
+                  {!conHoja && <span>Cédula</span>}
+                  {!conHoja && <span>Teléfono</span>}
+                  <span>Llegada</span>
+                  <span>Salida</span>
+                  <span>Horas</span>
+                  <span>Valor</span>
+                  {!conHoja && <span />}
+                </div>
+                <ul className="mt-2 divide-y divide-border lg:divide-y-0">
+                  {personal.map((p, i) => {
+                    const c = calcPersonal[i];
+                    const filaHoja =
+                      p.ref && paginas
+                        ? paginas[p.ref.pagina].filas[p.ref.fila]
+                        : null;
+                    return (
+                      <li
+                        key={p.id}
+                        className={cx(
+                          "grid grid-cols-2 gap-2 py-3 lg:py-1",
+                          conHoja
+                            ? "sm:grid-cols-4 lg:grid-cols-[1.9fr_1.2fr_1.2fr_0.5fr_0.8fr]"
+                            : "sm:grid-cols-4 lg:grid-cols-[1.7fr_1.1fr_1.1fr_0.95fr_0.95fr_0.6fr_0.9fr_36px]",
+                        )}
                       >
-                        <div className="flex min-h-10 items-center gap-2">
-                          {filaHoja ? (
-                            <span className="min-w-0 flex-1 truncate text-[14px]">
-                              <span className="tabular mr-2 text-muted">
-                                {filaHoja.n}.
-                              </span>
-                              {p.nombre || (
-                                <span className="text-muted">
-                                  Persona en la fila {filaHoja.n}
+                        <Celda
+                          etiqueta="Nombre"
+                          className="col-span-2 sm:col-span-4 lg:col-span-1"
+                        >
+                          <div className="flex min-h-10 items-center gap-2">
+                            {filaHoja ? (
+                              <span className="min-w-0 flex-1 truncate text-[14px]">
+                                <span className="tabular mr-2 text-muted">
+                                  {filaHoja.n}.
                                 </span>
-                              )}
-                            </span>
-                          ) : (
-                            <Input
-                              aria-label="Nombre"
-                              value={p.nombre}
-                              onChange={(e) =>
-                                cambiarP(p.id, { nombre: e.target.value })
+                                {p.nombre || (
+                                  <span className="text-muted">
+                                    Persona en la fila {filaHoja.n}
+                                  </span>
+                                )}
+                              </span>
+                            ) : (
+                              <Input
+                                aria-label="Nombre"
+                                value={p.nombre}
+                                onChange={(e) =>
+                                  cambiarP(p.id, { nombre: e.target.value })
+                                }
+                                placeholder={`Persona ${i + 1}`}
+                              />
+                            )}
+                            <label
+                              className="flex shrink-0 items-center gap-1.5 text-[12px] font-bold text-muted"
+                              title="Coordinador: se paga con el valor hora coordinador"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={p.coord}
+                                onChange={(e) =>
+                                  cambiarP(p.id, { coord: e.target.checked })
+                                }
+                                className="h-4 w-4 accent-[rgb(var(--brand))]"
+                              />
+                              Coord.
+                            </label>
+                          </div>
+                        </Celda>
+                        {!conHoja && (
+                          <>
+                            <Celda etiqueta="Cédula">
+                              <Input
+                                aria-label="Cédula"
+                                inputMode="numeric"
+                                value={p.cedula}
+                                onChange={(e) =>
+                                  cambiarP(p.id, {
+                                    cedula: soloDigitos(e.target.value).slice(
+                                      0,
+                                      12,
+                                    ),
+                                  })
+                                }
+                              />
+                            </Celda>
+                            <Celda etiqueta="Teléfono">
+                              <Input
+                                aria-label="Teléfono"
+                                inputMode="tel"
+                                value={p.telefono}
+                                onChange={(e) =>
+                                  cambiarP(p.id, {
+                                    telefono: soloDigitos(e.target.value).slice(
+                                      0,
+                                      12,
+                                    ),
+                                  })
+                                }
+                              />
+                            </Celda>
+                          </>
+                        )}
+                        <Celda etiqueta="Llegada">
+                          <Input
+                            aria-label="Llegada"
+                            type="time"
+                            value={p.llegada || horaCitacion}
+                            onChange={(e) =>
+                              cambiarP(p.id, {
+                                llegada:
+                                  e.target.value === horaCitacion
+                                    ? ""
+                                    : e.target.value,
+                              })
+                            }
+                          />
+                        </Celda>
+                        <Celda etiqueta="Salida">
+                          <Input
+                            aria-label="Salida"
+                            type="time"
+                            value={p.salida || horaFin}
+                            onChange={(e) =>
+                              cambiarP(p.id, {
+                                salida:
+                                  e.target.value === horaFin
+                                    ? ""
+                                    : e.target.value,
+                              })
+                            }
+                          />
+                        </Celda>
+                        <Celda etiqueta="Horas">
+                          <Input
+                            aria-label="Horas"
+                            inputMode="decimal"
+                            value={p.horas}
+                            placeholder={horasOpc(c.horas) || "—"}
+                            onChange={(e) =>
+                              cambiarP(p.id, {
+                                horas: e.target.value.replace(/[^\d,.]/g, ""),
+                              })
+                            }
+                          />
+                        </Celda>
+                        <Celda etiqueta="Valor">
+                          <Input
+                            aria-label="Valor"
+                            inputMode="numeric"
+                            value={p.valor}
+                            placeholder={valorOpc(c.valor) || "—"}
+                            onChange={(e) =>
+                              cambiarP(p.id, {
+                                valor: formatMiles(e.target.value),
+                              })
+                            }
+                          />
+                        </Celda>
+                        {!conHoja && (
+                          <div className="col-span-2 flex items-end justify-end sm:col-span-2 lg:col-span-1 lg:items-center">
+                            <button
+                              type="button"
+                              aria-label={`Quitar a ${p.nombre || `la persona ${i + 1}`}`}
+                              onClick={() =>
+                                setPersonal((l) =>
+                                  l.length > 1
+                                    ? l.filter((x) => x.id !== p.id)
+                                    : [nuevaPersona()],
+                                )
                               }
-                              placeholder={`Persona ${i + 1}`}
-                            />
-                          )}
-                          <label
-                            className="flex shrink-0 items-center gap-1.5 text-[12px] font-bold text-muted"
-                            title="Coordinador: se paga con el valor hora coordinador"
-                          >
-                            <input
-                              type="checkbox"
-                              checked={p.coord}
-                              onChange={(e) =>
-                                cambiarP(p.id, { coord: e.target.checked })
-                              }
-                              className="h-4 w-4 accent-[rgb(var(--brand))]"
-                            />
-                            Coord.
-                          </label>
-                        </div>
-                      </Celda>
-                      {!conHoja && (
+                              className="grid h-10 w-9 place-items-center rounded-ctl text-muted hover:bg-subtle hover:text-danger"
+                            >
+                              <IconTrash width={16} height={16} />
+                            </button>
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+                {!conHoja && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Button
+                      icon={<IconPlus width={16} height={16} />}
+                      onClick={() => setPersonal((l) => [...l, nuevaPersona()])}
+                    >
+                      Agregar persona
+                    </Button>
+                    {!hayCoordinador && (
+                      <Button
+                        variant="ghost"
+                        icon={<IconPlus width={16} height={16} />}
+                        onClick={() =>
+                          setPersonal((l) => [
+                            nuevaPersona({
+                              coord: true,
+                              nombre: coordinador || slyaCoordinador,
+                            }),
+                            ...l.filter((x) => x.nombre.trim()),
+                          ])
+                        }
+                      >
+                        Agregarme como coordinador
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </section>
+            )}
+
+            {/* 5 · Vista previa y descarga (en computador el botón también está en el panel de la derecha) */}
+            <section className="border-t border-border pb-8 pt-6">
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between lg:hidden">
+                <div>
+                  <Paso n={5} listo={!faltaOpc}>
+                    Descargar la planilla OPC
+                  </Paso>
+                  <p className="mt-1 flex items-center gap-2 text-[13px]">
+                    {faltaOpc ? (
+                      <>
+                        <IconAlert
+                          width={14}
+                          height={14}
+                          className="shrink-0 text-warn"
+                        />
+                        {faltaOpc}
+                      </>
+                    ) : (
+                      <span className="text-muted">Lista para descargar.</span>
+                    )}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    variant="primary"
+                    size="lg"
+                    icon={<IconDownload width={16} height={16} />}
+                    loading={generando === "opc"}
+                    disabled={!!generando || !!faltaOpc}
+                    onClick={descargarOpc}
+                  >
+                    Descargar OPC
+                  </Button>
+                  {conHoja && (
+                    <>
+                      <Button
+                        size="lg"
+                        className=""
+                        icon={<IconFile width={16} height={16} />}
+                        loading={generando === "word"}
+                        disabled={!!generando || !!faltaOpc}
+                        onClick={descargarWordOpc}
+                      >
+                        Descargar Word
+                      </Button>
+                      {puedeCompartir && (
+                        <Button
+                          size="lg"
+                          className=""
+                          icon={<IconUpload width={16} height={16} />}
+                          disabled={!!generando || !!faltaOpc || actualizando}
+                          onClick={compartirOpc}
+                        >
+                          Abrir en Goodnotes
+                        </Button>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+              <h2 className="hidden text-[17px] font-bold lg:block">
+                Vista previa
+              </h2>
+              {!(conHoja && personal.length > 0) && (
+                <p className="mt-1 hidden text-[13px] text-muted lg:block">
+                  Aparece cuando subas la hoja firmada.
+                </p>
+              )}
+              {conHoja && personal.length > 0 && (
+                <div className="mt-6 lg:mt-3">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <p className="flex items-center gap-1.5 text-[13px] font-bold">
+                      {actualizando ? (
+                        <span className="text-muted">
+                          Actualizando la vista previa…
+                        </span>
+                      ) : (
                         <>
-                          <Celda etiqueta="Cédula">
-                            <Input
-                              aria-label="Cédula"
-                              inputMode="numeric"
-                              value={p.cedula}
-                              onChange={(e) =>
-                                cambiarP(p.id, {
-                                  cedula: soloDigitos(e.target.value).slice(
-                                    0,
-                                    12,
-                                  ),
-                                })
-                              }
-                            />
-                          </Celda>
-                          <Celda etiqueta="Teléfono">
-                            <Input
-                              aria-label="Teléfono"
-                              inputMode="tel"
-                              value={p.telefono}
-                              onChange={(e) =>
-                                cambiarP(p.id, {
-                                  telefono: soloDigitos(e.target.value).slice(
-                                    0,
-                                    12,
-                                  ),
-                                })
-                              }
-                            />
-                          </Celda>
+                          <IconCheck
+                            width={15}
+                            height={15}
+                            className="text-ok"
+                          />{" "}
+                          Así queda la hoja (se actualiza sola)
                         </>
                       )}
-                      <Celda etiqueta="Llegada">
-                        <Input
-                          aria-label="Llegada"
-                          type="time"
-                          value={p.llegada || horaCitacion}
-                          onChange={(e) =>
-                            cambiarP(p.id, {
-                              llegada:
-                                e.target.value === horaCitacion
-                                  ? ""
-                                  : e.target.value,
-                            })
-                          }
-                        />
-                      </Celda>
-                      <Celda etiqueta="Salida">
-                        <Input
-                          aria-label="Salida"
-                          type="time"
-                          value={p.salida || horaFin}
-                          onChange={(e) =>
-                            cambiarP(p.id, {
-                              salida:
-                                e.target.value === horaFin
-                                  ? ""
-                                  : e.target.value,
-                            })
-                          }
-                        />
-                      </Celda>
-                      <Celda etiqueta="Horas">
-                        <Input
-                          aria-label="Horas"
-                          inputMode="decimal"
-                          value={p.horas}
-                          placeholder={horasOpc(c.horas) || "—"}
-                          onChange={(e) =>
-                            cambiarP(p.id, {
-                              horas: e.target.value.replace(/[^\d,.]/g, ""),
-                            })
-                          }
-                        />
-                      </Celda>
-                      <Celda etiqueta="Valor">
-                        <Input
-                          aria-label="Valor"
-                          inputMode="numeric"
-                          value={p.valor}
-                          placeholder={valorOpc(c.valor) || "—"}
-                          onChange={(e) =>
-                            cambiarP(p.id, {
-                              valor: formatMiles(e.target.value),
-                            })
-                          }
-                        />
-                      </Celda>
-                      {!conHoja && (
-                        <div className="col-span-2 flex items-end justify-end sm:col-span-2 lg:col-span-1 lg:items-center">
-                          <button
-                            type="button"
-                            aria-label={`Quitar a ${p.nombre || `la persona ${i + 1}`}`}
-                            onClick={() =>
-                              setPersonal((l) =>
-                                l.length > 1
-                                  ? l.filter((x) => x.id !== p.id)
-                                  : [nuevaPersona()],
-                              )
-                            }
-                            className="grid h-10 w-9 place-items-center rounded-ctl text-muted hover:bg-subtle hover:text-danger"
-                          >
-                            <IconTrash width={16} height={16} />
-                          </button>
-                        </div>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-              {!conHoja && (
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <Button
-                    icon={<IconPlus width={16} height={16} />}
-                    onClick={() => setPersonal((l) => [...l, nuevaPersona()])}
-                  >
-                    Agregar persona
-                  </Button>
-                  {!hayCoordinador && (
-                    <Button
-                      variant="ghost"
-                      icon={<IconPlus width={16} height={16} />}
+                    </p>
+                    <button
+                      type="button"
                       onClick={() =>
-                        setPersonal((l) => [
-                          nuevaPersona({
-                            coord: true,
-                            nombre: coordinador || slyaCoordinador,
-                          }),
-                          ...l.filter((x) => x.nombre.trim()),
-                        ])
+                        setSemilla(Math.floor(Math.random() * 2 ** 31))
                       }
+                      className="text-[13px] text-muted underline-offset-2 hover:text-fg hover:underline"
                     >
-                      Agregarme como coordinador
-                    </Button>
+                      Otra letra
+                    </button>
+                  </div>
+                  {previa ? (
+                    <div className="space-y-3">
+                      {previa.map((src, i) => (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          key={i}
+                          src={src}
+                          alt={`Vista previa, página ${i + 1}`}
+                          className="w-full rounded-box border border-border bg-white"
+                        />
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="grid h-40 place-items-center rounded-box border border-dashed border-border text-[13px] text-muted">
+                      Preparando la vista previa…
+                    </div>
                   )}
                 </div>
               )}
             </section>
-          )}
+          </div>
 
-          {/* 5 · Vista previa y descarga (en computador el botón también está en el panel de la derecha) */}
-          <section className="border-t border-border pb-8 pt-6">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between lg:hidden">
-              <div>
-                <Paso n={5} listo={!faltaOpc}>
-                  Descargar la planilla OPC
-                </Paso>
-                <p className="mt-1 flex items-center gap-2 text-[13px]">
-                  {faltaOpc ? (
-                    <>
-                      <IconAlert
-                        width={14}
-                        height={14}
-                        className="shrink-0 text-warn"
-                      />
-                      {faltaOpc}
-                    </>
-                  ) : (
-                    <span className="text-muted">Lista para descargar.</span>
-                  )}
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  variant="primary"
-                  size="lg"
-                  icon={<IconDownload width={16} height={16} />}
-                  loading={generando === "opc"}
-                  disabled={!!generando || !!faltaOpc}
-                  onClick={descargarOpc}
-                >
-                  Descargar OPC
-                </Button>
-                {conHoja && (
-                  <>
-                    <Button
-                      size="lg"
-                      className=""
-                      icon={<IconFile width={16} height={16} />}
-                      loading={generando === "word"}
-                      disabled={!!generando || !!faltaOpc}
-                      onClick={descargarWordOpc}
-                    >
-                      Descargar Word
-                    </Button>
-                    {puedeCompartir && (
-                      <Button
-                        size="lg"
-                        className=""
-                        icon={<IconUpload width={16} height={16} />}
-                        disabled={!!generando || !!faltaOpc || actualizando}
-                        onClick={compartirOpc}
-                      >
-                        Abrir en Goodnotes
-                      </Button>
-                    )}
-                  </>
-                )}
-              </div>
-            </div>
-            <h2 className="hidden text-[17px] font-bold lg:block">
-              Vista previa
-            </h2>
-            {!(conHoja && personal.length > 0) && (
-              <p className="mt-1 hidden text-[13px] text-muted lg:block">
-                Aparece cuando subas la hoja firmada.
+          {/* Panel fijo: qué falta, total y descarga */}
+          <aside className="hidden lg:block">
+            <div className="sticky top-6 border-l border-border pl-6">
+              <p className="text-[11px] font-bold uppercase tracking-[0.06em] text-muted">
+                Planilla OPC
               </p>
-            )}
-            {conHoja && personal.length > 0 && (
-              <div className="mt-6 lg:mt-3">
-                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                  <p className="flex items-center gap-1.5 text-[13px] font-bold">
-                    {actualizando ? (
-                      <span className="text-muted">
-                        Actualizando la vista previa…
-                      </span>
-                    ) : (
-                      <>
-                        <IconCheck width={15} height={15} className="text-ok" />{" "}
-                        Así queda la hoja (se actualiza sola)
-                      </>
-                    )}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setSemilla(Math.floor(Math.random() * 2 ** 31))
-                    }
-                    className="text-[13px] text-muted underline-offset-2 hover:text-fg hover:underline"
-                  >
-                    Otra letra
-                  </button>
-                </div>
-                {previa ? (
-                  <div className="space-y-3">
-                    {previa.map((src, i) => (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        key={i}
-                        src={src}
-                        alt={`Vista previa, página ${i + 1}`}
-                        className="w-full rounded-box border border-border bg-white"
-                      />
-                    ))}
-                  </div>
-                ) : (
-                  <div className="grid h-40 place-items-center rounded-box border border-dashed border-border text-[13px] text-muted">
-                    Preparando la vista previa…
-                  </div>
-                )}
-              </div>
-            )}
-          </section>
-
-          {/* 6 · SLYA (plegada: se usa una vez por dependencia y mes) */}
-          <details
-            className="group border-t border-border pb-10 pt-6"
-            open={slyaAbierta}
-            onToggle={(e) =>
-              setSlyaAbierta((e.target as HTMLDetailsElement).open)
-            }
-          >
-            <summary className="flex cursor-pointer list-none items-center justify-between gap-3 [&::-webkit-details-marker]:hidden">
-              <span className="text-[17px] font-bold">
-                Planilla SLYA del coordinador
-              </span>
-              <span className="text-[13px] text-muted">
-                {totalSlya > 0 ? `$${valorOpc(totalSlya)} · ` : ""}
-                <span className="underline underline-offset-2 group-open:hidden">
-                  Abrir
-                </span>
-                <span className="hidden underline underline-offset-2 group-open:inline">
-                  Cerrar
-                </span>
-              </span>
-            </summary>
-            <p className="mt-1 text-[13px] text-muted">
-              Una fila por evento que hiciste en esta dependencia (hasta 12 por
-              hoja), con la dependencia y el centro de costos del paso 2.
-            </p>
-            <div className="mt-4 grid gap-4 sm:grid-cols-3">
-              <Field label="Nombre del coordinador">
-                {(id) => (
-                  <Input
-                    id={id}
-                    value={slyaCoordinador}
-                    onChange={(e) => setSlyaCoordinador(e.target.value)}
-                  />
-                )}
-              </Field>
-              <Field label="Cédula del coordinador" hint="No se guarda">
-                {(id) => (
-                  <Input
-                    id={id}
-                    inputMode="numeric"
-                    value={cedulaCoordinador}
-                    onChange={(e) =>
-                      setCedulaCoordinador(
-                        soloDigitos(e.target.value).slice(0, 12),
-                      )
-                    }
-                  />
-                )}
-              </Field>
-              <Field label="Cuenta" hint="Se recuerda con la dependencia">
-                {(id) => (
-                  <Input
-                    id={id}
-                    value={dep.cuenta}
-                    onChange={(e) => setDep({ ...dep, cuenta: e.target.value })}
-                  />
-                )}
-              </Field>
-            </div>
-
-            <ul className="mt-4 divide-y divide-border border-y border-border">
-              {eventos.map((e, i) => {
-                const c = calcEventos[i];
-                return (
-                  <li
-                    key={e.id}
-                    className="grid grid-cols-2 gap-x-2 gap-y-3 py-4 sm:grid-cols-[1.45fr_1.15fr_1.15fr_0.6fr_0.95fr_36px]"
-                  >
-                    <Celda
-                      etiqueta={`Evento ${i + 1}`}
-                      siempre
-                      className="col-span-2 sm:col-span-6"
-                    >
-                      <Input
-                        aria-label="Nombre del evento"
-                        value={e.evento}
-                        onChange={(x) =>
-                          cambiarE(e.id, { evento: x.target.value })
-                        }
-                        placeholder={`Evento ${i + 1}`}
-                      />
-                    </Celda>
-                    <Celda
-                      etiqueta="Fecha"
-                      siempre
-                      className="col-span-2 sm:col-span-1"
-                    >
-                      <Input
-                        aria-label="Fecha"
-                        type="date"
-                        value={e.fecha}
-                        onChange={(x) =>
-                          cambiarE(e.id, { fecha: x.target.value })
-                        }
-                      />
-                    </Celda>
-                    <Celda etiqueta="Llegada" siempre>
-                      <Input
-                        aria-label="Llegada"
-                        type="time"
-                        value={e.llegada}
-                        onChange={(x) =>
-                          cambiarE(e.id, { llegada: x.target.value })
-                        }
-                      />
-                    </Celda>
-                    <Celda etiqueta="Salida" siempre>
-                      <Input
-                        aria-label="Salida"
-                        type="time"
-                        value={e.salida}
-                        onChange={(x) =>
-                          cambiarE(e.id, { salida: x.target.value })
-                        }
-                      />
-                    </Celda>
-                    <Celda etiqueta="Horas" siempre>
-                      <Input
-                        aria-label="Horas"
-                        inputMode="decimal"
-                        value={e.horas}
-                        placeholder={horasOpc(c.horas) || "—"}
-                        onChange={(x) =>
-                          cambiarE(e.id, {
-                            horas: x.target.value.replace(/[^\d,.]/g, ""),
-                          })
-                        }
-                      />
-                    </Celda>
-                    <Celda etiqueta="Valor" siempre>
-                      <Input
-                        aria-label="Valor"
-                        inputMode="numeric"
-                        value={e.valor}
-                        placeholder={valorOpc(c.valor) || "—"}
-                        onChange={(x) =>
-                          cambiarE(e.id, { valor: formatMiles(x.target.value) })
-                        }
-                      />
-                    </Celda>
-                    <div className="col-span-2 flex items-end justify-end sm:col-span-1">
-                      <button
-                        type="button"
-                        aria-label={`Quitar el evento ${i + 1}`}
-                        onClick={() =>
-                          setEventos((l) =>
-                            l.length > 1
-                              ? l.filter((x) => x.id !== e.id)
-                              : [nuevoEvento()],
-                          )
-                        }
-                        className="grid h-10 w-9 place-items-center rounded-ctl text-muted hover:bg-subtle hover:text-danger"
-                      >
-                        <IconTrash width={16} height={16} />
-                      </button>
-                    </div>
+              <p className="tabular mt-2 text-[28px] font-bold leading-none">
+                ${valorOpc(totalOpc) || "0"}
+              </p>
+              <p className="mt-1 text-[13px] text-muted">
+                {personasValidas.length}{" "}
+                {personasValidas.length === 1 ? "persona" : "personas"}
+              </p>
+              <ul className="mt-5 space-y-2 text-[13px]">
+                {pendientes.map(([texto, ok]) => (
+                  <li key={texto} className="flex items-center gap-2">
+                    <span
+                      className={cx(
+                        "h-1.5 w-1.5 shrink-0 rounded-full",
+                        ok ? "bg-ok" : "bg-warn",
+                      )}
+                    />
+                    <span className={ok ? "text-muted" : "text-fg"}>
+                      {texto}
+                    </span>
                   </li>
-                );
-              })}
-            </ul>
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  icon={<IconPlus width={16} height={16} />}
-                  onClick={() =>
-                    setEventos((l) => [...l, nuevoEvento({ fecha })])
-                  }
-                >
-                  Agregar evento
-                </Button>
-                <span className="text-[13px] text-muted">
-                  Total SLYA{" "}
-                  <span className="font-bold text-fg">
-                    ${valorOpc(totalSlya) || "0"}
-                  </span>
-                </span>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  variant="primary"
-                  size="lg"
-                  icon={<IconDownload width={16} height={16} />}
-                  loading={generando === "slya"}
-                  disabled={!!generando || !!faltaSlya}
-                  onClick={descargarSlya}
-                  title={faltaSlya || undefined}
-                >
-                  Descargar SLYA
-                </Button>
-              </div>
-            </div>
-            <div className="mt-5">
-              <p className="mb-2 flex items-center gap-1.5 text-[13px] font-bold">
-                {faltaSlya ? (
-                  <span className="text-muted">Vista previa: {faltaSlya}</span>
-                ) : viendoSlya || !slyaVigente ? (
-                  <span className="text-muted">
-                    Actualizando la vista previa…
-                  </span>
-                ) : (
-                  <>
-                    <IconCheck width={15} height={15} className="text-ok" /> Así
-                    queda la SLYA (se actualiza sola)
-                  </>
-                )}
-              </p>
-              {!slyaLista && (
-                <div className="grid h-40 place-items-center rounded-box border border-dashed border-border text-[13px] text-muted">
-                  {faltaSlya
-                    ? "Aparece cuando completes los datos de arriba."
-                    : "Preparando la vista previa…"}
-                </div>
-              )}
-              {slyaLista && (
-                <div>
-                  <div
-                    className={cx(
-                      "space-y-3 transition-opacity",
-                      !slyaVigente && "opacity-60",
-                    )}
-                  >
-                    {slyaLista.imagenes.map((src, k) => (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        key={k}
-                        src={src}
-                        alt={`Vista previa de la SLYA, página ${k + 1}`}
-                        className="w-full rounded-box border border-border bg-white"
-                      />
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          </details>
-        </div>
-
-        {/* Panel fijo: qué falta, total y descarga */}
-        <aside className="hidden lg:block">
-          <div className="sticky top-6 border-l border-border pl-6">
-            <p className="text-[11px] font-bold uppercase tracking-[0.06em] text-muted">
-              Planilla OPC
-            </p>
-            <p className="tabular mt-2 text-[28px] font-bold leading-none">
-              ${valorOpc(totalOpc) || "0"}
-            </p>
-            <p className="mt-1 text-[13px] text-muted">
-              {personasValidas.length}{" "}
-              {personasValidas.length === 1 ? "persona" : "personas"}
-            </p>
-            <ul className="mt-5 space-y-2 text-[13px]">
-              {pendientes.map(([texto, ok]) => (
-                <li key={texto} className="flex items-center gap-2">
-                  <span
-                    className={cx(
-                      "h-1.5 w-1.5 shrink-0 rounded-full",
-                      ok ? "bg-ok" : "bg-warn",
-                    )}
-                  />
-                  <span className={ok ? "text-muted" : "text-fg"}>{texto}</span>
-                </li>
-              ))}
-            </ul>
-            <Button
-              variant="primary"
-              size="lg"
-              className="mt-6 w-full"
-              icon={<IconDownload width={16} height={16} />}
-              loading={generando === "opc"}
-              disabled={!!generando || !!faltaOpc}
-              onClick={descargarOpc}
-            >
-              Descargar OPC
-            </Button>
-            {conHoja && (
-              <>
-                <Button
-                  size="lg"
-                  className="mt-2 w-full"
-                  icon={<IconFile width={16} height={16} />}
-                  loading={generando === "word"}
-                  disabled={!!generando || !!faltaOpc}
-                  onClick={descargarWordOpc}
-                >
-                  Descargar Word
-                </Button>
-                {puedeCompartir && (
+                ))}
+              </ul>
+              <Button
+                variant="primary"
+                size="lg"
+                className="mt-6 w-full"
+                icon={<IconDownload width={16} height={16} />}
+                loading={generando === "opc"}
+                disabled={!!generando || !!faltaOpc}
+                onClick={descargarOpc}
+              >
+                Descargar OPC
+              </Button>
+              {conHoja && (
+                <>
                   <Button
                     size="lg"
                     className="mt-2 w-full"
-                    icon={<IconUpload width={16} height={16} />}
-                    disabled={!!generando || !!faltaOpc || actualizando}
-                    onClick={compartirOpc}
+                    icon={<IconFile width={16} height={16} />}
+                    loading={generando === "word"}
+                    disabled={!!generando || !!faltaOpc}
+                    onClick={descargarWordOpc}
                   >
-                    Abrir en Goodnotes
+                    Descargar Word
                   </Button>
-                )}
-              </>
-            )}
-            {faltaOpc && (
-              <p className="mt-2 text-[12px] text-muted">{faltaOpc}</p>
-            )}
-            {conHoja && personal.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setSemilla(Math.floor(Math.random() * 2 ** 31))}
-                className="mt-3 text-[13px] text-muted underline-offset-2 hover:text-fg hover:underline"
+                  {puedeCompartir && (
+                    <Button
+                      size="lg"
+                      className="mt-2 w-full"
+                      icon={<IconUpload width={16} height={16} />}
+                      disabled={!!generando || !!faltaOpc || actualizando}
+                      onClick={compartirOpc}
+                    >
+                      Abrir en Goodnotes
+                    </Button>
+                  )}
+                </>
+              )}
+              {faltaOpc && (
+                <p className="mt-2 text-[12px] text-muted">{faltaOpc}</p>
+              )}
+              {conHoja && personal.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSemilla(Math.floor(Math.random() * 2 ** 31))
+                  }
+                  className="mt-3 text-[13px] text-muted underline-offset-2 hover:text-fg hover:underline"
+                >
+                  Otra letra
+                </button>
+              )}
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {vista === "slya" && (
+        <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_280px] lg:gap-10">
+          <div className="min-w-0 pt-4">
+            {/* SLYA */}
+            <section className="pb-10 pt-2">
+              <Paso
+                n={1}
+                listo={
+                  !!depSlya.dependencia.trim() && !!depSlya.centroCostos.trim()
+                }
               >
-                Otra letra
-              </button>
-            )}
+                Dependencia de la SLYA
+              </Paso>
+              <div className="mt-1 flex flex-wrap items-baseline justify-between gap-2">
+                <p className="text-[13px] text-muted">
+                  La de la planilla del coordinador; puede ser distinta a la de
+                  la OPC.
+                </p>
+                {(dep.dependencia.trim() || dep.centroCostos.trim()) && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDepSlya((d) => ({
+                        ...dep,
+                        cuenta: d.cuenta || dep.cuenta,
+                      }))
+                    }
+                    className="text-[13px] font-bold text-brand underline-offset-2 hover:underline"
+                  >
+                    Copiar de la OPC
+                  </button>
+                )}
+              </div>
+              <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <Field
+                  label="Dependencia encargada"
+                  className="sm:col-span-2 lg:col-span-3"
+                >
+                  {(id) => (
+                    <Input
+                      id={id}
+                      list="opc-dependencias"
+                      value={depSlya.dependencia}
+                      onChange={(e) => cambiarDependenciaSlya(e.target.value)}
+                      placeholder="Escribe o elige la dependencia"
+                      autoComplete="off"
+                    />
+                  )}
+                </Field>
+                <Field
+                  label="Centro de costos *"
+                  error={
+                    !depSlya.centroCostos.trim() && depSlya.dependencia.trim()
+                      ? "Obligatorio"
+                      : null
+                  }
+                  hint="Obligatorio"
+                >
+                  {(id) => (
+                    <Input
+                      id={id}
+                      inputMode="numeric"
+                      value={depSlya.centroCostos}
+                      onChange={(e) =>
+                        setDepSlya({ ...depSlya, centroCostos: e.target.value })
+                      }
+                      placeholder="Escríbelo cada vez"
+                    />
+                  )}
+                </Field>
+                <Field label="Área">
+                  {(id) => (
+                    <Input
+                      id={id}
+                      value={depSlya.area}
+                      onChange={(e) =>
+                        setDepSlya({ ...depSlya, area: e.target.value })
+                      }
+                    />
+                  )}
+                </Field>
+                <Field label="Proyecto">
+                  {(id) => (
+                    <Input
+                      id={id}
+                      value={depSlya.proyecto}
+                      onChange={(e) =>
+                        setDepSlya({ ...depSlya, proyecto: e.target.value })
+                      }
+                    />
+                  )}
+                </Field>
+              </div>
+
+              <div className="mt-8 border-t border-border pt-6">
+                <Paso n={2} listo={!!slyaCoordinador.trim()}>
+                  Coordinador
+                </Paso>
+              </div>
+              <div className="mt-4 grid gap-4 sm:grid-cols-3">
+                <Field label="Nombre del coordinador">
+                  {(id) => (
+                    <Input
+                      id={id}
+                      value={slyaCoordinador}
+                      onChange={(e) => setSlyaCoordinador(e.target.value)}
+                    />
+                  )}
+                </Field>
+                <Field label="Cédula del coordinador" hint="No se guarda">
+                  {(id) => (
+                    <Input
+                      id={id}
+                      inputMode="numeric"
+                      value={cedulaCoordinador}
+                      onChange={(e) =>
+                        setCedulaCoordinador(
+                          soloDigitos(e.target.value).slice(0, 12),
+                        )
+                      }
+                    />
+                  )}
+                </Field>
+                <Field label="Cuenta" hint="Se recuerda con la dependencia">
+                  {(id) => (
+                    <Input
+                      id={id}
+                      value={depSlya.cuenta}
+                      onChange={(e) =>
+                        setDepSlya({ ...depSlya, cuenta: e.target.value })
+                      }
+                    />
+                  )}
+                </Field>
+              </div>
+
+              <div className="mt-8 border-t border-border pt-6">
+                <Paso n={3} listo={eventosValidos.length > 0}>
+                  Eventos
+                </Paso>
+                <p className="mt-1 text-[13px] text-muted">
+                  Una fila por evento que hiciste en esta dependencia (hasta 12
+                  por hoja).
+                </p>
+              </div>
+              <ul className="mt-4 divide-y divide-border border-y border-border">
+                {eventos.map((e, i) => {
+                  const c = calcEventos[i];
+                  return (
+                    <li
+                      key={e.id}
+                      className="grid grid-cols-2 gap-x-2 gap-y-3 py-4 sm:grid-cols-[1.45fr_1.15fr_1.15fr_0.6fr_0.95fr_36px]"
+                    >
+                      <Celda
+                        etiqueta={`Evento ${i + 1}`}
+                        siempre
+                        className="col-span-2 sm:col-span-6"
+                      >
+                        <Input
+                          aria-label="Nombre del evento"
+                          value={e.evento}
+                          onChange={(x) =>
+                            cambiarE(e.id, { evento: x.target.value })
+                          }
+                          placeholder={`Evento ${i + 1}`}
+                        />
+                      </Celda>
+                      <Celda
+                        etiqueta="Fecha"
+                        siempre
+                        className="col-span-2 sm:col-span-1"
+                      >
+                        <Input
+                          aria-label="Fecha"
+                          type="date"
+                          value={e.fecha}
+                          onChange={(x) =>
+                            cambiarE(e.id, { fecha: x.target.value })
+                          }
+                        />
+                      </Celda>
+                      <Celda etiqueta="Llegada" siempre>
+                        <Input
+                          aria-label="Llegada"
+                          type="time"
+                          value={e.llegada}
+                          onChange={(x) =>
+                            cambiarE(e.id, { llegada: x.target.value })
+                          }
+                        />
+                      </Celda>
+                      <Celda etiqueta="Salida" siempre>
+                        <Input
+                          aria-label="Salida"
+                          type="time"
+                          value={e.salida}
+                          onChange={(x) =>
+                            cambiarE(e.id, { salida: x.target.value })
+                          }
+                        />
+                      </Celda>
+                      <Celda etiqueta="Horas" siempre>
+                        <Input
+                          aria-label="Horas"
+                          inputMode="decimal"
+                          value={e.horas}
+                          placeholder={horasOpc(c.horas) || "—"}
+                          onChange={(x) =>
+                            cambiarE(e.id, {
+                              horas: x.target.value.replace(/[^\d,.]/g, ""),
+                            })
+                          }
+                        />
+                      </Celda>
+                      <Celda etiqueta="Valor" siempre>
+                        <Input
+                          aria-label="Valor"
+                          inputMode="numeric"
+                          value={e.valor}
+                          placeholder={valorOpc(c.valor) || "—"}
+                          onChange={(x) =>
+                            cambiarE(e.id, {
+                              valor: formatMiles(x.target.value),
+                            })
+                          }
+                        />
+                      </Celda>
+                      <div className="col-span-2 flex items-end justify-end sm:col-span-1">
+                        <button
+                          type="button"
+                          aria-label={`Quitar el evento ${i + 1}`}
+                          onClick={() =>
+                            setEventos((l) =>
+                              l.length > 1
+                                ? l.filter((x) => x.id !== e.id)
+                                : [nuevoEvento()],
+                            )
+                          }
+                          className="grid h-10 w-9 place-items-center rounded-ctl text-muted hover:bg-subtle hover:text-danger"
+                        >
+                          <IconTrash width={16} height={16} />
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    icon={<IconPlus width={16} height={16} />}
+                    onClick={() =>
+                      setEventos((l) => [...l, nuevoEvento({ fecha })])
+                    }
+                  >
+                    Agregar evento
+                  </Button>
+                  <span className="text-[13px] text-muted">
+                    Total SLYA{" "}
+                    <span className="font-bold text-fg">
+                      ${valorOpc(totalSlya) || "0"}
+                    </span>
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    variant="primary"
+                    size="lg"
+                    icon={<IconDownload width={16} height={16} />}
+                    loading={generando === "slya"}
+                    disabled={!!generando || !!faltaSlya}
+                    onClick={descargarSlya}
+                    title={faltaSlya || undefined}
+                  >
+                    Descargar SLYA
+                  </Button>
+                </div>
+              </div>
+              <div className="mt-5">
+                <p className="mb-2 flex items-center gap-1.5 text-[13px] font-bold">
+                  {faltaSlya ? (
+                    <span className="text-muted">
+                      Vista previa: {faltaSlya}
+                    </span>
+                  ) : viendoSlya || !slyaVigente ? (
+                    <span className="text-muted">
+                      Actualizando la vista previa…
+                    </span>
+                  ) : (
+                    <>
+                      <IconCheck width={15} height={15} className="text-ok" />{" "}
+                      Así queda la SLYA (se actualiza sola)
+                    </>
+                  )}
+                </p>
+                {!slyaLista && (
+                  <div className="grid h-40 place-items-center rounded-box border border-dashed border-border text-[13px] text-muted">
+                    {faltaSlya
+                      ? "Aparece cuando completes los datos de arriba."
+                      : "Preparando la vista previa…"}
+                  </div>
+                )}
+                {slyaLista && (
+                  <div>
+                    <div
+                      className={cx(
+                        "space-y-3 transition-opacity",
+                        !slyaVigente && "opacity-60",
+                      )}
+                    >
+                      {slyaLista.imagenes.map((src, k) => (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          key={k}
+                          src={src}
+                          alt={`Vista previa de la SLYA, página ${k + 1}`}
+                          className="w-full rounded-box border border-border bg-white"
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </section>
           </div>
-        </aside>
-      </div>
+          <aside className="hidden lg:block">
+            <div className="sticky top-6 mt-6 border-l border-border pl-6">
+              <p className="text-[11px] font-bold uppercase tracking-[0.06em] text-muted">
+                Planilla SLYA
+              </p>
+              <p className="tabular mt-2 text-[28px] font-bold leading-none">
+                ${valorOpc(totalSlya) || "0"}
+              </p>
+              <p className="mt-1 text-[13px] text-muted">
+                {eventosValidos.length}{" "}
+                {eventosValidos.length === 1 ? "evento" : "eventos"}
+              </p>
+              <ul className="mt-5 space-y-2 text-[13px]">
+                {(
+                  [
+                    [
+                      "Dependencia y centro de costos",
+                      !!depSlya.dependencia.trim() &&
+                        !!depSlya.centroCostos.trim(),
+                    ],
+                    ["Coordinador", !!slyaCoordinador.trim()],
+                    ["Eventos", eventosValidos.length > 0],
+                  ] as const
+                ).map(([texto, ok]) => (
+                  <li key={texto} className="flex items-center gap-2">
+                    <span
+                      className={cx(
+                        "h-1.5 w-1.5 shrink-0 rounded-full",
+                        ok ? "bg-ok" : "bg-warn",
+                      )}
+                    />
+                    <span className={ok ? "text-muted" : "text-fg"}>
+                      {texto}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <Button
+                variant="primary"
+                size="lg"
+                className="mt-6 w-full"
+                icon={<IconDownload width={16} height={16} />}
+                loading={generando === "slya"}
+                disabled={!!generando || !!faltaSlya}
+                onClick={descargarSlya}
+              >
+                Descargar SLYA
+              </Button>
+              {faltaSlya && (
+                <p className="mt-2 text-[12px] text-muted">{faltaSlya}</p>
+              )}
+            </div>
+          </aside>
+        </div>
+      )}
     </>
   );
 }
