@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export async function POST(req: Request) {
   try {
     const user = await requireUser(req);
-    await Promise.all([requireSeccion(user, "personal"), rateLimit(user.uid, "personal-uso", 300, 60 * 60 * 1000)]);
+    await Promise.all([requireSeccion(user, "hojas"), rateLimit(user.uid, "personal-uso", 300, 60 * 60 * 1000)]);
     const raw = await req.text();
     if (raw.length > 100_000) throw new HttpError(413, "La solicitud supera el límite permitido.");
     let json: unknown;

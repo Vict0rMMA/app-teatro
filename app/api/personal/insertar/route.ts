@@ -27,7 +27,7 @@ export async function POST(req: Request) {
   try {
     const user = await requireUser(req);
     await Promise.all([
-      requireSeccion(user, "personal"),
+      requireSeccion(user, "hojas"),
       rateLimit(user.uid, "personal-insertar", 120, 60 * 60 * 1000),
     ]);
     const raw = await req.text();

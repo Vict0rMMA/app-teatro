@@ -28,7 +28,7 @@ async function validarPng(firma: string) {
 export async function PUT(req: Request, { params }: { params: { id: string } }) {
   try {
     const user = await requireUser(req);
-    await Promise.all([requireSeccion(user, "personal"), rateLimit(user.uid, "personal-guardar", 60, 60 * 60 * 1000)]);
+    await Promise.all([requireSeccion(user, "hojas"), rateLimit(user.uid, "personal-guardar", 60, 60 * 60 * 1000)]);
     if (!idPersonaSchema.safeParse(params.id).success) throw new HttpError(400, "Persona no válida.");
     const raw = await req.text();
     if (raw.length > 220_000) throw new HttpError(413, "Los datos de la persona superan el límite permitido.");
@@ -58,7 +58,7 @@ export async function PUT(req: Request, { params }: { params: { id: string } }) 
 export async function DELETE(req: Request, { params }: { params: { id: string } }) {
   try {
     const user = await requireUser(req);
-    await Promise.all([requireSeccion(user, "personal"), rateLimit(user.uid, "personal-borrar", 60, 60 * 60 * 1000)]);
+    await Promise.all([requireSeccion(user, "hojas"), rateLimit(user.uid, "personal-borrar", 60, 60 * 60 * 1000)]);
     if (!idPersonaSchema.safeParse(params.id).success) throw new HttpError(400, "Persona no válida.");
     const db = adminDb();
     const ref = db.collection("personal").doc(params.id);

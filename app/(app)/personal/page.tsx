@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import { FirmaEditor } from "@/components/firma/firma-editor";
 import { blobToBase64, FIRMA_MAX_BYTES } from "@/components/firma/image-tools";
 import { IconPlus, IconTrash } from "@/components/icons";
@@ -54,7 +55,11 @@ export default function PersonalPage() {
   }
 
   return <>
-    <PageHeader eyebrow="Base de firmas" title="Personal autorizado" description="Guarda una firma solo después de recibir autorización expresa de la persona. Cada cuenta tiene su propia base." action={<Button variant="primary" icon={<IconPlus width={16} height={16} />} onClick={() => setNuevo(true)}>Agregar persona</Button>} />
+    <PageHeader eyebrow="Historial de hojas · Firmas" title="Firmas autorizadas" description="Guarda una firma solo después de recibir autorización expresa de la persona. Cada cuenta tiene su propia base." action={<Button variant="primary" icon={<IconPlus width={16} height={16} />} onClick={() => setNuevo(true)}>Agregar persona</Button>} />
+    <nav aria-label="Historial de hojas" className="mb-5 inline-flex rounded-ctl border border-border bg-surface p-1 text-[13px]">
+      <Link href="/hojas" className="rounded-[5px] px-3 py-2 font-medium text-muted hover:text-fg">Historial</Link>
+      <Link href="/personal" aria-current="page" className="rounded-[5px] bg-brand px-3 py-2 font-medium text-brand-fg">Firmas autorizadas</Link>
+    </nav>
     <Notice tone="warn" className="mb-6">La firma y los datos opcionales solo se usan en las planillas que generes. Puedes revocar el permiso y borrar todo desde aquí.</Notice>
     <div className="mb-5 max-w-md"><Field label="Buscar persona">{(id) => <Input id={id} value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Nombre" />}</Field></div>
     {error && <Notice tone="danger" className="mb-5">{error}<button className="ml-2 font-bold underline" onClick={() => void cargar()}>Reintentar</button></Notice>}

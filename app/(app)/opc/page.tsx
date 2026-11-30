@@ -1796,7 +1796,7 @@ export default function PlanillaOpcPage() {
                     ? "Solo cambia el horario de quien llegó o se fue a otra hora."
                     : "Horas y valor se calculan solos. Marca «Coord.» en tu fila."}
                 </p>
-                {puede("personal") && <div className="mt-4 space-y-2 border-l-2 border-brand pl-3">
+                {puede("hojas") && <div className="mt-4 space-y-2 border-l-2 border-brand pl-3">
                   <label className="flex items-center gap-2 text-[13px] font-bold"><input type="checkbox" checked={completarFirmas} onChange={async (e) => {
                     const on = e.target.checked;
                     if (on && !baseCargada) { try { await cargarBasePersonal(); } catch (err) { toast.error("No se pudo cargar la base", (err as Error).message); return; } }

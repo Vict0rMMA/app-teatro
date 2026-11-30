@@ -110,15 +110,15 @@ service cloud.firestore {
 
     // Base de firmas: solo el dueño con permiso explícito; sin consentimiento no hay firma guardada.
     match /personal/{id} {
-      allow read: if isOwner(resource.data.uid) && tieneExplicito('personal');
-      allow create: if createsOwn() && tieneExplicito('personal') && validPersonal(request.resource.data);
-      allow update: if owns() && keepsOwner() && tieneExplicito('personal') && validPersonal(request.resource.data);
-      allow delete: if owns() && tieneExplicito('personal');
+      allow read: if isOwner(resource.data.uid) && tieneExplicito('hojas');
+      allow create: if createsOwn() && tieneExplicito('hojas') && validPersonal(request.resource.data);
+      allow update: if owns() && keepsOwner() && tieneExplicito('hojas') && validPersonal(request.resource.data);
+      allow delete: if owns() && tieneExplicito('hojas');
     }
 
     // El historial de auditoría solo lo escribe el servidor; el dueño puede consultarlo.
     match /auditoria/{id} {
-      allow read: if owns() && tieneExplicito('personal');
+      allow read: if owns() && tieneExplicito('hojas');
       allow write: if false;
     }
 

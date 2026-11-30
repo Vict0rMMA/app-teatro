@@ -21,7 +21,6 @@ const NAV: Array<{ href: string; label: string; icon: typeof IconClock; seccion?
   { href: "/general", label: "Planilla Teatro", icon: IconFile, seccion: "general" },
   { href: "/opc", label: "Planilla OPC", icon: IconFile, seccion: "opc" },
   { href: "/hojas", label: "Historial de hojas", icon: IconHistory, seccion: "hojas" },
-  { href: "/personal", label: "Base de firmas", icon: IconUsers, seccion: "personal" },
   { href: "/ajustes", label: "Ajustes", icon: IconSettings, seccion: "ajustes" },
   { href: "/admin", label: "Administración", icon: IconUsers, admin: true },
 ];
@@ -110,7 +109,6 @@ export function AppShell({ children }: { children: ReactNode }) {
     { href: "/cuenta-cobro", label: "Cobro", icon: IconReceipt, seccion: "cobro" },
     { href: "/general", label: "Teatro", icon: IconFile, seccion: "general" },
     { href: "/opc", label: "OPC", icon: IconFile, seccion: "opc" },
-    { href: "/personal", label: "Firmas", icon: IconUsers, seccion: "personal" },
     { href: "/ajustes", label: "Ajustes", icon: IconSettings, seccion: "ajustes" },
   ];
   const pestanas = todas.filter((t) => puede(t === "nueva" ? "planillas" : t.seccion));

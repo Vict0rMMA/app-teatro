@@ -29,7 +29,7 @@ async function validarPng(firma: string) {
 export async function GET(req: Request) {
   try {
     const user = await requireUser(req);
-    await Promise.all([requireSeccion(user, "personal"), rateLimit(user.uid, "personal-lista", 120, 60 * 60 * 1000)]);
+    await Promise.all([requireSeccion(user, "hojas"), rateLimit(user.uid, "personal-lista", 120, 60 * 60 * 1000)]);
     const db = adminDb();
     const [personas, auditoria] = await Promise.all([
       db.collection("personal").where("uid", "==", user.uid).orderBy("nombreNorm").limit(500).get(),
@@ -51,7 +51,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     const user = await requireUser(req);
-    await Promise.all([requireSeccion(user, "personal"), rateLimit(user.uid, "personal-guardar", 60, 60 * 60 * 1000)]);
+    await Promise.all([requireSeccion(user, "hojas"), rateLimit(user.uid, "personal-guardar", 60, 60 * 60 * 1000)]);
     const raw = await req.text();
     if (raw.length > 220_000) throw new HttpError(413, "Los datos de la persona superan el límite permitido.");
     const parsed = guardarPersonaSchema.safeParse(cuerpo(raw));

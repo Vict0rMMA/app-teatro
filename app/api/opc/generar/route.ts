@@ -32,7 +32,7 @@ export async function POST(req: Request) {
     const completarFirmas = !!d.opc?.completarFirmas;
     const completarDatosBase = !!d.opc?.completarDatosBase;
     const idsElegidos = d.opc?.personal.map((p) => p.firmaPersonaId).filter((x): x is string => !!x) ?? [];
-    if (idsElegidos.length || completarFirmas || completarDatosBase) await requireSeccion(user, "personal");
+    if (idsElegidos.length || completarFirmas || completarDatosBase) await requireSeccion(user, "hojas");
 
     if (d.opc && (idsElegidos.length || completarFirmas || completarDatosBase)) {
       const base = await adminDb().collection("personal").where("uid", "==", user.uid).get();
