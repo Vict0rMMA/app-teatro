@@ -16,7 +16,7 @@ import {
 } from "@/components/icons";
 import { useToast } from "@/components/toast";
 import { FirmaEditor } from "@/components/firma/firma-editor";
-import { blobToBase64 } from "@/components/firma/image-tools";
+import { blobToBase64, FIRMA_MAX_BYTES } from "@/components/firma/image-tools";
 import {
   SignatureCanvas,
   type SignatureCanvasHandle,
@@ -302,6 +302,7 @@ export default function PlanillaOpcPage() {
   const [basePersonal, setBasePersonal] = useState<Array<PersonaCoincidencia & { firma: string; updatedAt: number; cedula?: string; telefono?: string }>>([]);
   const [baseCargada, setBaseCargada] = useState(false);
   const [firmaPorPersona, setFirmaPorPersona] = useState<Record<number, string>>({});
+  const [guardarFirmaBase, setGuardarFirmaBase] = useState<Record<number, boolean>>({});
   const [slyaCoordinador, setSlyaCoordinador] = useState(profile.nombre ?? "");
   const [cedulaCoordinador, setCedulaCoordinador] = useState("");
   // Valor por hora del coordinador: su fila en la OPC y la SLYA (en los formatos llenos: 2 h = 22.000).
@@ -347,12 +348,14 @@ export default function PlanillaOpcPage() {
 
   const conHoja = !!hoja && !!paginas;
 
-  async function cargarBasePersonal() {
+  async function cargarBasePersonal(): Promise<Array<PersonaCoincidencia & { firma: string; updatedAt: number; cedula?: string; telefono?: string }>> {
     const res = await apiFetch("/api/personal");
     const data = await res.json();
     if (!res.ok) throw new Error(data.error ?? "No se pudo cargar la base de firmas.");
-    setBasePersonal(data.personas ?? []);
+    const personas = data.personas ?? [];
+    setBasePersonal(personas);
     setBaseCargada(true);
+    return personas;
   }
   const coincidenciaPersona = (p: Persona) => coincidirNombre(p.nombre, basePersonal);
   const idFirmaPersona = (p: Persona) => {
@@ -571,6 +574,7 @@ export default function PlanillaOpcPage() {
     setHoraEvento("");
     setHoraFin("");
     setPersonal([]);
+    setGuardarFirmaBase({});
     setEventos([nuevoEvento()]);
     setPrevia(null);
     setError("");
@@ -626,6 +630,7 @@ export default function PlanillaOpcPage() {
   async function subirHoja(f: File | null | undefined) {
     if (!f) return;
     setError("");
+    setGuardarFirmaBase({});
     if (!(f.type === "application/pdf" || /\.pdf$/i.test(f.name)))
       return setError(
         "Sube el PDF de la planilla OPC (el que exporta Goodnotes).",
@@ -961,7 +966,7 @@ export default function PlanillaOpcPage() {
       );
       await registrarFirmasEnWord();
       recordarDependencia();
-      registrarOpc();
+      avisarFirmasOpc(await registrarOpc());
       toast.success(
         "Word descargado",
         "Toca un nombre, una cédula o un dato para cambiarlo.",
@@ -991,7 +996,7 @@ export default function PlanillaOpcPage() {
       if (!final) throw new Error("No se pudo preparar el PDF.");
       archivo = new File([new Uint8Array(final)], `${hoja.nombre} - completa.pdf`, { type: "application/pdf" });
       await navigator.share({ files: [archivo], title: archivo.name });
-      registrarOpc();
+      avisarFirmasOpc(await registrarOpc());
       recordarDependencia();
     } catch (e) {
       if ((e as Error)?.name === "AbortError") return;
@@ -1046,8 +1051,71 @@ export default function PlanillaOpcPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clave, conHoja]);
 
+  /** Guarda en la base solo firmas marcadas con autorización explícita. */
+  async function guardarFirmasAutorizadasOpc() {
+    type CandidataFirma = { id: number; nombre: string; firma: Uint8Array | null; recorte: { pagina: number; celda: { x0: number; x1: number; y0: number; y1: number }; pxPorPt: number } | null };
+    const candidatas: CandidataFirma[] = personal.flatMap((p): CandidataFirma[] => {
+      if (!guardarFirmaBase[p.id] || !p.nombre.trim()) return [];
+      if (p.firmaDibujada) return [{ id: p.id, nombre: p.nombre.trim(), firma: p.firmaDibujada, recorte: null }];
+      if (!p.ref || !paginas) return [];
+      const pg = paginas[p.ref.pagina], fila = pg?.filas[p.ref.fila];
+      if (!pg || !fila?.conFirma) return [];
+      return [{
+        id: p.id,
+        nombre: p.nombre.trim(),
+        firma: null,
+        recorte: { pagina: pg.n, celda: { x0: OPC.columnas.valor.x1 + 6, x1: OPC.bordesX[OPC.bordesX.length - 1] - 6, y0: fila.y0 + 1, y1: fila.y1 - 1 }, pxPorPt: pg.geo.pxPorPt },
+      }];
+    });
+    if (!candidatas.length) return { guardadas: 0, yaExistian: 0, errores: [] as string[] };
+    try {
+      const base = baseCargada ? basePersonal : await cargarBasePersonal();
+      const pendientes: typeof candidatas = [];
+      const vistos = new Set<string>();
+      let yaExistian = 0;
+      for (const p of candidatas) {
+        const claveNombre = normalize(p.nombre);
+        if (!claveNombre || vistos.has(claveNombre)) continue;
+        vistos.add(claveNombre);
+        if (coincidirNombre(p.nombre, base).estado !== "sin-firma") { yaExistian++; continue; }
+        pendientes.push(p);
+      }
+      const recortadas = pendientes.filter((p) => p.recorte);
+      const pngs = recortadas.length
+        ? await (await import("@/lib/general/navegador")).extraerFirmas(hoja?.bytes ?? new Uint8Array(), recortadas.map((p) => p.recorte!))
+        : [];
+      const pngPorId = new Map(recortadas.map((p, i) => [p.id, pngs[i]]));
+      let guardadas = 0;
+      const errores: string[] = [];
+      for (const p of pendientes) {
+        const png = p.firma ?? pngPorId.get(p.id) ?? null;
+        if (!png?.length) { errores.push(`${p.nombre}: no se pudo recortar la firma.`); continue; }
+        if (png.byteLength > FIRMA_MAX_BYTES) { errores.push(`${p.nombre}: la firma supera 150 KB.`); continue; }
+        const firma = bytesABase64(png);
+        const res = await apiFetch("/api/personal", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ nombre: p.nombre, firma, consentimiento: { otorgado: true, nota: "Autorización para reutilizar la firma confirmada al guardar la planilla OPC." }, guardarCedula: false, guardarTelefono: false, eventoNombre: evento }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) { errores.push(`${p.nombre}: ${data.error ?? "no se pudo guardar."}`); continue; }
+        guardadas++;
+        setBasePersonal((actual) => [...actual, { id: data.id, nombre: p.nombre, nombreNorm: normalize(p.nombre), firma, updatedAt: Date.now() }]);
+      }
+      return { guardadas, yaExistian, errores };
+    } catch (e) {
+      return { guardadas: 0, yaExistian: 0, errores: [(e as Error).message] };
+    }
+  }
+
+  function avisarFirmasOpc(resultado: Awaited<ReturnType<typeof guardarFirmasAutorizadasOpc>>) {
+    if (resultado.guardadas) toast.success("Firmas autorizadas guardadas", resultado.guardadas === 1 ? "1 firma se agregó a Firmas autorizadas." : `${resultado.guardadas} firmas se agregaron a Firmas autorizadas.`);
+    if (resultado.yaExistian) toast.info("Firmas ya registradas", resultado.yaExistian === 1 ? "1 firma no se reemplazó porque ya estaba en la base." : `${resultado.yaExistian} firmas no se reemplazaron porque ya estaban en la base.`);
+    if (resultado.errores.length) toast.error("Algunas firmas no se guardaron", resultado.errores[0]);
+  }
+
   /** Guarda la OPC en el Historial de hojas (sin cédulas ni teléfonos). */
-  function registrarOpc() {
+  async function registrarOpc() {
     guardarEnHistorial({
       tipo: "opc",
       clave: hoja?.nombre ?? `a mano|${evento}|${fecha}`,
@@ -1077,6 +1145,7 @@ export default function PlanillaOpcPage() {
       totalHoras: calcPersonal.reduce((a, c) => a + (c.horas ?? 0), 0),
       totalValor: totalOpc,
     });
+    return guardarFirmasAutorizadasOpc();
   }
 
   /** Guarda la SLYA en el historial: con esto se puede volver a descargar (sin la cédula). */
@@ -1165,7 +1234,7 @@ export default function PlanillaOpcPage() {
       } else {
         await descargarServidor("opc");
       }
-      registrarOpc();
+      avisarFirmasOpc(await registrarOpc());
       toast.success("Planilla OPC descargada");
     } catch (e) {
       toast.error("No se pudo generar", (e as Error).message);
@@ -1340,8 +1409,10 @@ export default function PlanillaOpcPage() {
     };
   }
 
-  const cambiarP = (id: number, patch: Partial<Persona>) =>
+  const cambiarP = (id: number, patch: Partial<Persona>) => {
     setPersonal((l) => l.map((p) => (p.id === id ? { ...p, ...patch } : p)));
+    if ("nombre" in patch || "firmaDibujada" in patch) setGuardarFirmaBase((s) => ({ ...s, [id]: false }));
+  };
   const cambiarE = (id: number, patch: Partial<EventoSlya>) =>
     setEventos((l) => l.map((e) => (e.id === id ? { ...e, ...patch } : e)));
   const yaEscrito = (c: CampoOpc): ReactNode => {
@@ -1835,6 +1906,8 @@ export default function PlanillaOpcPage() {
                       p.ref && paginas
                         ? paginas[p.ref.pagina].filas[p.ref.fila]
                         : null;
+                    const puedeGuardarFirma = !!p.nombre.trim() && (!!p.firmaDibujada || !!filaHoja?.conFirma);
+                    const firmaYaGuardada = baseCargada && p.nombre.trim() ? coincidirNombre(p.nombre, basePersonal).estado !== "sin-firma" : false;
                     return (
                       <li
                         key={p.id}
@@ -1910,6 +1983,23 @@ export default function PlanillaOpcPage() {
                             {matchFirma?.estado === "ambigua" && <Select aria-label={`Firma autorizada para ${p.nombre}`} value={firmaElegida} onChange={(e) => setFirmaPorPersona((s) => ({ ...s, [p.id]: e.target.value }))}>
                               <option value="">Sin firma</option>{matchFirma.personas.map((x) => <option key={x.id} value={x.id}>{x.nombre} · {x.id.slice(-4)}</option>)}
                             </Select>}
+                          </div>}
+                          {puede("hojas") && puedeGuardarFirma && <div className="mt-2 w-full text-left text-[12px]">
+                            {firmaYaGuardada ? <p className="text-ok">La firma de {p.nombre} ya está en Firmas autorizadas; se conservará sin cambios.</p> : <label className="flex items-start gap-2 text-muted">
+                              <input type="checkbox" checked={!!guardarFirmaBase[p.id]} onChange={async (e) => {
+                                const activar = e.target.checked;
+                                setGuardarFirmaBase((actual) => ({ ...actual, [p.id]: activar }));
+                                if (!activar || baseCargada) return;
+                                try {
+                                  const base = await cargarBasePersonal();
+                                  if (coincidirNombre(p.nombre, base).estado !== "sin-firma") {
+                                    setGuardarFirmaBase((actual) => ({ ...actual, [p.id]: false }));
+                                    toast.info("La firma ya existe", "No se reemplazará la firma que ya está guardada para este nombre.");
+                                  }
+                                } catch (err) { toast.error("No se pudo consultar Firmas autorizadas", (err as Error).message); }
+                              }} className="mt-0.5 accent-[rgb(var(--brand))]" />
+                              <span>Guardar esta firma en Firmas autorizadas. Confirmo que la persona autorizó reutilizarla en otras planillas.<span className="mt-1 block text-[11px]">Se guardará al descargar o compartir la OPC.</span></span>
+                            </label>}
                           </div>}
                         </Celda>
                         {!conHoja && (
@@ -2763,8 +2853,8 @@ function FirmarAhora({
         ) : (
           "La persona"
         )}{" "}
-        firma aquí con el dedo o el lápiz. Solo va en esta planilla; no se
-        guarda.
+        firma aquí con el dedo o el lápiz. Solo se reutiliza en otras planillas
+        si marcas la autorización explícita para guardarla en Firmas autorizadas.
       </p>
       <div className="mt-3 rounded-box border border-border bg-white">
         <SignatureCanvas
