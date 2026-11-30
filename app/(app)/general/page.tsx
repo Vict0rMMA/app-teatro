@@ -58,7 +58,11 @@ interface FilaUI {
   yaLlena: boolean;
   /** texto reconocido del nombre (Goodnotes), para emparejar */
   texto: string;
+  /** corrección hecha en la app: se tapa lo escrito en esa celda y se escribe esto (cédula y teléfono no se guardan) */
+  corr?: { nombre?: string; cedula?: string; telefono?: string };
 }
+
+const COLS_CORREGIBLES = ["nombre", "cedula", "telefono"] as const;
 
 /** Lo que se guarda en el equipo para no perder el avance (sin cédulas ni celulares del REGISTRO). */
 interface Borrador {
@@ -201,7 +205,10 @@ export default function CoordinacionGeneralPage() {
         ...registro,
         personas: registro.personas.map((p) => ({ nombre: p.nombre, cargo: p.cargo, llegada: p.llegada, salida: p.salida, horas: p.horas, valor: p.valor })),
       };
-      void guardarBorrador<Borrador>(claveBorrador, { hoja, filas, registro: reg, citacion, evento, fecha, horaEvento, llenarEncabezado, salida, valorHora, semilla });
+      void guardarBorrador<Borrador>(claveBorrador, {
+        hoja,
+        filas: filas.map((f) => (f.corr ? { ...f, corr: f.corr.nombre ? { nombre: f.corr.nombre } : undefined } : f)),
+        registro: reg, citacion, evento, fecha, horaEvento, llenarEncabezado, salida, valorHora, semilla });
     }, 500);
     return () => window.clearTimeout(t);
   }, [restaurado, claveBorrador, hoja, filas, registro, citacion, evento, fecha, horaEvento, llenarEncabezado, salida, valorHora, semilla]);
@@ -371,6 +378,24 @@ export default function CoordinacionGeneralPage() {
   }
   const NOMBRE_CAMPO: Record<CampoEncabezado, string> = { evento: "evento", fecha: "fecha", citacion: "hora de citación", horaEvento: "hora del evento", finalizacion: "hora de finalización" };
 
+  /** Correcciones de nombre, cédula o teléfono: se tapa la celda (sin borrar sus líneas) y se escribe encima. */
+  function trazosCorrecciones(): Trazo[] {
+    if (!paginas) return [];
+    return filas.flatMap((f, i) => {
+      if (!f.corr) return [];
+      const p = paginas[f.pagina];
+      const k = p.geo.pxPorPt;
+      return COLS_CORREGIBLES.flatMap((col) => {
+        const texto = f.corr?.[col]?.trim();
+        if (!texto) return [];
+        const c = p.tabla.filas[f.fila].celdas[col];
+        const m = 1.3 * k;
+        return [{ pagina: p.n, celda: { x0: c.x0 + 2 * k, x1: c.x1 - 2 * k, y0: c.y0 + k, y1: c.y1 - k }, texto, pluma: 20_000 + i, tapar: { x0: c.x0 + m, x1: c.x1 - m, y0: c.y0 + m, y1: c.y1 - m } }];
+      });
+    });
+  }
+  const [corrigiendo, setCorrigiendo] = useState<number | null>(null);
+
   /** Arma el PDF completo con lo que hay en pantalla (misma semilla = misma letra). */
   async function armar(): Promise<{ out: Uint8Array; total: boolean; trazos: Trazo[]; geos: PaginaGeo[] } | null> {
     if (!hoja || !paginas || !listo || !fuentes || !personas.length) return null;
@@ -386,7 +411,7 @@ export default function CoordinacionGeneralPage() {
     });
     const total = celdaTotal();
     const plan = planificar(elegidas, total, opciones);
-    const trazos = [...plan.trazos, ...trazosEncabezado()];
+    const trazos = [...plan.trazos, ...trazosEncabezado(), ...trazosCorrecciones()];
     const geos: PaginaGeo[] = [];
     paginas.forEach((p) => (geos[p.n] = p.geo));
     const { escribirPdf } = await import("@/lib/general/escribir");
@@ -458,7 +483,12 @@ export default function CoordinacionGeneralPage() {
           ),
         );
         const { fondos, celdas } = await paginasComoImagen(hoja.bytes, recortes);
-        const originales = recortes.map((r, i) => ({ ...r, jpeg: celdas[i] }));
+        // Celdas corregidas en la app: sin la letra original (la corrección va en su propio cuadro de texto).
+        const corregidas = new Set(
+          filas.flatMap((f) => COLS_CORREGIBLES.filter((col) => f.corr?.[col]?.trim()).map((col) => `${paginas![f.pagina].n}|${f.fila}|${col}`)),
+        );
+        const claves = (paginas ?? []).flatMap((p) => p.tabla.filas.flatMap((_, j) => COLS_CORREGIBLES.map((col) => `${p.n}|${j}|${col}`)));
+        const originales = recortes.map((r, i) => ({ ...r, jpeg: corregidas.has(claves[i]) ? null : celdas[i] }));
         const cajas = r.trazos.map((t) => {
           const k = r.geos[t.pagina].pxPorPt;
           return { pagina: t.pagina, x: t.celda.x0 / k, y: t.celda.y0 / k, ancho: (t.celda.x1 - t.celda.x0) / k, alto: (t.celda.y1 - t.celda.y0) / k, texto: t.texto, pluma: t.pluma };
@@ -703,7 +733,48 @@ export default function CoordinacionGeneralPage() {
                               "Falta la salida"
                             )}
                           </p>
+                          <button
+                            type="button"
+                            onClick={() => setCorrigiendo((c) => (c === i ? null : i))}
+                            className="pb-2 text-[12px] font-bold text-brand underline-offset-2 hover:underline"
+                          >
+                            {corrigiendo === i ? "Cerrar" : f.corr && Object.values(f.corr).some((x) => x?.trim()) ? "Corregido · cambiar" : "Corregir datos"}
+                          </button>
                         </div>
+                        {corrigiendo === i && (
+                          <div className="w-full pl-[52px]">
+                            <div className="rounded-ctl border border-brand/30 bg-brand/[0.04] p-3">
+                              <p className="text-[12px] text-muted">
+                                Escribe solo lo que está mal. En la hoja se tapa lo escrito en esa casilla y se escribe esto con letra a mano. La firma no se toca.
+                              </p>
+                              <div className="mt-2 flex flex-wrap gap-2">
+                                {(
+                                  [
+                                    ["nombre", "Nombre", "w-[260px]", "text"],
+                                    ["cedula", "Cédula", "w-[150px]", "numeric"],
+                                    ["telefono", "Teléfono", "w-[150px]", "tel"],
+                                  ] as const
+                                ).map(([col, etiqueta, ancho, modo]) => (
+                                  <label key={col} className={ETIQUETA + " " + ancho + " max-w-full"}>
+                                    {etiqueta}
+                                    <Input
+                                      className={NORMAL}
+                                      inputMode={modo}
+                                      value={f.corr?.[col] ?? ""}
+                                      placeholder="Sin cambio"
+                                      onChange={(e) =>
+                                        cambiar(i, {
+                                          corr: { ...f.corr, [col]: col === "nombre" ? e.target.value : e.target.value.replace(/[^\d ]/g, "").slice(0, 14) },
+                                        })
+                                      }
+                                    />
+                                  </label>
+                                ))}
+                              </div>
+                              <p className="mt-2 text-[11px] text-muted">La cédula y el teléfono no se guardan.</p>
+                            </div>
+                          </div>
+                        )}
                       </>
                     ) : (
                       <span className="text-[12px] text-muted">{f.yaLlena ? "Ya tiene datos escritos" : "Vacía"}</span>
