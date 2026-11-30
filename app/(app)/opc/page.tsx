@@ -11,6 +11,7 @@ import {
   IconPlus,
   IconTrash,
   IconUpload,
+  IconUsers,
 } from "@/components/icons";
 import { useToast } from "@/components/toast";
 import { BotonOtraLetra, Paso, SubidaArchivo } from "@/components/pasos";
@@ -1096,39 +1097,68 @@ export default function PlanillaOpcPage() {
         )}
       </div>
 
+      {/* Las dos planillas como tarjetas: la abierta en rojo */}
       <div
         role="tablist"
         aria-label="Planilla"
-        className="mb-2 flex gap-7 border-b border-border"
+        className="grid grid-cols-2 gap-3 border-b border-border pb-6 sm:max-w-2xl"
       >
         {(
           [
-            ["opc", "Planilla OPC", "Personal logístico", totalOpc],
-            ["slya", "Planilla SLYA", "Coordinador", totalSlya],
+            ["opc", "Planilla OPC", "Personal logístico", totalOpc, IconUsers],
+            ["slya", "Planilla SLYA", "Coordinador", totalSlya, IconFile],
           ] as const
-        ).map(([id, titulo, sub, total]) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={vista === id}
-            onClick={() => setVista(id)}
-            className={cx(
-              "-mb-px border-b-[3px] pb-3 pt-1 text-left transition-colors duration-100",
-              vista === id
-                ? "border-brand"
-                : "border-transparent text-muted hover:text-fg",
-            )}
-          >
-            <span className="block text-[16px] font-bold">{titulo}</span>
-            <span className="block text-[12px] text-muted">
-              {sub}
-              {total > 0 && (
-                <span className="tabular"> · ${valorOpc(total)}</span>
+        ).map(([id, titulo, sub, total, Icono]) => {
+          const activa = vista === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={activa}
+              onClick={() => setVista(id)}
+              className={cx(
+                "flex min-w-0 items-center gap-3 rounded-box border px-3 py-3 text-left transition-colors duration-100 sm:px-4",
+                activa
+                  ? "border-brand bg-brand/[0.05]"
+                  : "border-border hover:border-fg/30",
               )}
-            </span>
-          </button>
-        ))}
+            >
+              <span
+                aria-hidden
+                className={cx(
+                  "hidden h-10 w-10 shrink-0 place-items-center rounded-ctl sm:grid",
+                  activa ? "bg-brand text-brand-fg" : "bg-subtle text-muted",
+                )}
+              >
+                <Icono width={18} height={18} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span
+                  className={cx(
+                    "block truncate text-[15px] font-bold",
+                    !activa && "text-fg/70",
+                  )}
+                >
+                  {titulo}
+                </span>
+                <span className="block truncate text-[12px] text-muted">
+                  {sub}
+                </span>
+              </span>
+              {total > 0 && (
+                <span
+                  className={cx(
+                    "tabular shrink-0 text-[13px] font-bold",
+                    activa ? "text-brand" : "text-muted",
+                  )}
+                >
+                  ${valorOpc(total)}
+                </span>
+              )}
+            </button>
+          );
+        })}
       </div>
 
       {vista === "opc" && (
@@ -1930,7 +1960,8 @@ export default function PlanillaOpcPage() {
                 <Paso
                   n={1}
                   listo={
-                    !!depSlya.dependencia.trim() && !!depSlya.centroCostos.trim()
+                    !!depSlya.dependencia.trim() &&
+                    !!depSlya.centroCostos.trim()
                   }
                 >
                   Dependencia de la SLYA
