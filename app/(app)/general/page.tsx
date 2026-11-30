@@ -10,6 +10,7 @@ import { apiFetch } from "@/lib/firebase/client";
 import { emparejar } from "@/lib/general/emparejar";
 import { analizar, vistaPrevia, type Pagina } from "@/lib/general/navegador";
 import {
+  horaPlanilla,
   horasBase,
   pesosPlanilla,
   planificar,
@@ -22,7 +23,8 @@ import {
   type Trazo,
   type Valores,
 } from "@/lib/general/completar";
-import { formatMiles } from "@/lib/format";
+import { formatMiles, titleCase } from "@/lib/format";
+import { CAMPOS_ENCABEZADO, type CampoEncabezado } from "@/lib/general/cuadricula";
 import { moda } from "@/lib/registro/calculo";
 import { withDefaults } from "@/lib/schemas";
 
@@ -111,6 +113,11 @@ export default function CoordinacionGeneralPage() {
   const [leyendo, setLeyendo] = useState<"" | "hoja" | "registro">("");
   const [error, setError] = useState("");
   const [citacion, setCitacion] = useState("");
+  // Encabezado: se escribe solo donde la hoja lo trae vacío (las firmas de coordinadores, nunca).
+  const [evento, setEvento] = useState("");
+  const [fecha, setFecha] = useState("");
+  const [horaEvento, setHoraEvento] = useState("");
+  const [llenarEncabezado, setLlenarEncabezado] = useState(true);
   const [salida, setSalida] = useState("");
   const [valorHora, setValorHora] = useState(formatMiles(defaults.valorHora));
   const [verVacias, setVerVacias] = useState(false);
@@ -183,6 +190,9 @@ export default function CoordinacionGeneralPage() {
       setRegistro(reg);
       // Horario del REGISTRO; si se cambia aquí, se recalcula toda la hoja.
       if (reg.horaCitacion) setCitacion(reg.horaCitacion);
+      if (data.evento) setEvento(titleCase(String(data.evento)));
+      if (data.fecha) setFecha(String(data.fecha));
+      if (data.horaEvento) setHoraEvento(String(data.horaEvento));
       if (sal) setSalida(sal);
       setFilas((l) => conEmparejamiento(l, reg));
     } catch (e) {
@@ -247,6 +257,21 @@ export default function CoordinacionGeneralPage() {
     return { pagina: paginas[sig.pagina].n, horas: c.horas, valor: c.valor };
   }
 
+  const valoresEncabezado: Record<CampoEncabezado, string> = {
+    evento: evento.trim(),
+    fecha: /^\d{4}-\d{2}-\d{2}$/.test(fecha) ? `${fecha.slice(8, 10)}/${fecha.slice(5, 7)}/${fecha.slice(0, 4)}` : "",
+    citacion: opciones.citacion ? horaPlanilla(opciones.citacion) : "",
+    horaEvento: /^\d{2}:\d{2}$/.test(horaEvento) ? horaPlanilla(horaEvento) : "",
+    finalizacion: /^\d{2}:\d{2}$/.test(salida) ? horaPlanilla(salida) : "",
+  };
+  /** Campos del encabezado que se van a escribir (vacíos en la hoja y con dato). */
+  const porEscribir = (p: Pagina) => (llenarEncabezado ? CAMPOS_ENCABEZADO.filter((c) => p.encabezado[c] && !p.encabezado[c]!.conTinta && valoresEncabezado[c]) : []);
+  function trazosEncabezado(): Trazo[] {
+    if (!paginas) return [];
+    return paginas.flatMap((p, i) => porEscribir(p).map((c) => ({ pagina: p.n, celda: p.encabezado[c]!.caja, texto: valoresEncabezado[c], pluma: 10_000 + i })));
+  }
+  const NOMBRE_CAMPO: Record<CampoEncabezado, string> = { evento: "evento", fecha: "fecha", citacion: "hora de citación", horaEvento: "hora del evento", finalizacion: "hora de finalización" };
+
   /** Arma el PDF completo con lo que hay en pantalla (misma semilla = misma letra). */
   async function armar(): Promise<{ out: Uint8Array; total: boolean; trazos: Trazo[]; geos: PaginaGeo[] } | null> {
     if (!hoja || !paginas || !listo || !fuentes || !personas.length) return null;
@@ -262,14 +287,15 @@ export default function CoordinacionGeneralPage() {
     });
     const total = celdaTotal();
     const plan = planificar(elegidas, total, opciones);
+    const trazos = [...plan.trazos, ...trazosEncabezado()];
     const geos: PaginaGeo[] = [];
     paginas.forEach((p) => (geos[p.n] = p.geo));
     const { escribirPdf } = await import("@/lib/general/escribir");
-    return { out: await escribirPdf(hoja.bytes, plan.trazos, geos, fuentes, semilla), total: !!total, trazos: plan.trazos, geos };
+    return { out: await escribirPdf(hoja.bytes, trazos, geos, fuentes, semilla), total: !!total, trazos, geos };
   }
 
   // Vista previa en vivo: cualquier cambio (horario, valor, cargo, persona) redibuja la hoja.
-  const clave = JSON.stringify([filas, opciones, registro?.nombre, semilla, !!fuentes, hoja?.nombre]);
+  const clave = JSON.stringify([filas, opciones, registro?.nombre, semilla, !!fuentes, hoja?.nombre, valoresEncabezado, llenarEncabezado]);
   useEffect(() => {
     if (!listo || !fuentes || !paginas || !personas.length) return;
     let vigente = true;
@@ -359,21 +385,48 @@ export default function CoordinacionGeneralPage() {
         <>
           {/* 3 · Horario y valor */}
           <section className="border-t border-border pb-8 pt-6">
-            <h2 className="text-[17px] font-bold">3. Horario y valor</h2>
+            <h2 className="text-[17px] font-bold">3. Evento, horario y valor</h2>
             <p className="mt-1 text-[13px] text-muted">
               {registro ? "Vienen del REGISTRO. Si los cambias, se recalcula toda la hoja." : "Las horas salen del cargo de cada persona. Si los cambias, se recalcula toda la hoja."}
             </p>
-            <div className="mt-4 grid gap-4 sm:grid-cols-3">
+            <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <Field label="Evento" hint="Va en el encabezado si está vacío" className="sm:col-span-2">
+                {(id) => <Input id={id} value={evento} onChange={(e) => setEvento(e.target.value)} placeholder="Nombre del evento" />}
+              </Field>
+              <Field label="Fecha">
+                {(id) => <Input id={id} type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} />}
+              </Field>
+              <Field label="Hora del evento">
+                {(id) => <Input id={id} type="time" value={horaEvento} onChange={(e) => setHoraEvento(e.target.value)} />}
+              </Field>
               <Field label="Hora de citación" hint="Llegada de los acomodadores">
                 {(id) => <Input id={id} type="time" value={citacion} onChange={(e) => setCitacion(e.target.value)} />}
               </Field>
-              <Field label="Salida de todos" hint="Obligatoria">
+              <Field label="Salida de todos" hint="También es la hora de finalización">
                 {(id) => <Input id={id} type="time" value={salida} onChange={(e) => setSalida(e.target.value)} />}
               </Field>
               <Field label="Valor por hora" hint="De Ajustes; puedes cambiarlo aquí">
                 {(id) => <Input id={id} inputMode="numeric" value={valorHora} onChange={(e) => setValorHora(formatMiles(e.target.value))} />}
               </Field>
             </div>
+            <label className="mt-4 flex items-start gap-2.5 text-[13px]">
+              <input type="checkbox" checked={llenarEncabezado} onChange={(e) => setLlenarEncabezado(e.target.checked)} className="mt-0.5 h-4 w-4 accent-[rgb(var(--brand))]" />
+              <span>
+                <span className="font-bold">Llenar el encabezado si está vacío</span>
+                <span className="block text-muted">
+                  {(() => {
+                    const p = paginas[0];
+                    if (!p || !Object.keys(p.encabezado).length) return "No se encontraron las líneas del encabezado en esta hoja.";
+                    const faltan = porEscribir(p);
+                    const escritos = CAMPOS_ENCABEZADO.filter((c) => p.encabezado[c]?.conTinta);
+                    if (!llenarEncabezado) return "El encabezado se deja como viene.";
+                    return faltan.length
+                      ? `Se escribe: ${faltan.map((c) => NOMBRE_CAMPO[c]).join(", ")}.${escritos.length ? ` Ya venía escrito: ${escritos.map((c) => NOMBRE_CAMPO[c]).join(", ")}.` : ""} Las firmas de los coordinadores no se tocan.`
+                      : "El encabezado ya viene completo; no se escribe nada.";
+                  })()}
+                </span>
+              </span>
+            </label>
             {listo && (
               <p className="mt-3 text-[13px] text-muted">
                 Por cargo: A = {horasBase(opciones)} h · AC = {horasBase(opciones) + opciones.extras.ac} h · C y coordinación general = {horasBase(opciones) + opciones.extras.c} h

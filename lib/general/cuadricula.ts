@@ -209,3 +209,81 @@ export function aGris(rgba: Uint8ClampedArray | Uint8Array, w: number, h: number
   }
   return { w, h, gris };
 }
+
+// ---------------------------------------------------------------------------
+// Encabezado del formato (arriba de la tabla)
+
+export const CAMPOS_ENCABEZADO = ["evento", "fecha", "citacion", "horaEvento", "finalizacion"] as const;
+export type CampoEncabezado = (typeof CAMPOS_ENCABEZADO)[number];
+
+export interface LineaEncabezado {
+  /** espacio donde se escribe: encima de la línea */
+  caja: Rect;
+  /** ya tiene algo escrito (no se escribe encima) */
+  conTinta: boolean;
+}
+
+/**
+ * Líneas para escribir del encabezado: "NOMBRE DEL EVENTO: ____" y, debajo, los cuatro "____" de
+ * FECHA, HORA CITACIÓN, HORA EVENTO y HORA FINALIZACIÓN. Las de las firmas de los coordinadores
+ * (más abajo) se ignoran: esas las firma cada quien.
+ */
+export function detectarEncabezado(r: Raster, t: Tabla): Partial<Record<CampoEncabezado, LineaEncabezado>> {
+  const ancho = t.xs[10] - t.xs[0];
+  const y1 = Math.max(0, t.encabezado.y0 - 3);
+  const y0 = Math.max(0, Math.round(t.encabezado.y0 - ancho * 0.2));
+  const hueco = Math.max(2, Math.round(r.w * 0.002));
+  // Tramos horizontales de largo medio (las líneas para escribir; no los bordes de recuadros).
+  const tramos: Array<{ y: number; ini: number; fin: number }> = [];
+  for (let y = y0; y <= y1; y++) {
+    let ini = -1;
+    let ultimo = -1;
+    const cerrar = () => {
+      const largo = ultimo - ini + 1;
+      if (ini >= 0 && largo >= ancho * 0.07 && largo <= ancho * 0.6) tramos.push({ y, ini, fin: ultimo });
+    };
+    for (let x = Math.max(0, t.xs[0] - 10); x <= Math.min(r.w - 1, t.xs[10] + 10); x++) {
+      if (r.gris[y * r.w + x] < 130) {
+        if (ini < 0 || x - ultimo > hueco + 1) {
+          cerrar();
+          ini = x;
+        }
+        ultimo = x;
+      }
+    }
+    cerrar();
+  }
+  // Una línea gruesa ocupa varias filas de píxeles: se juntan por posición.
+  const lineas: Array<{ y: number; ini: number; fin: number }> = [];
+  for (const s of tramos) {
+    const l = lineas.find((o) => s.y - o.y <= 4 && Math.abs(s.ini - o.ini) <= ancho * 0.01 && Math.abs(s.fin - o.fin) <= ancho * 0.01);
+    if (l) l.y = s.y;
+    else lineas.push({ ...s });
+  }
+  // Renglones: líneas a la misma altura.
+  const renglones: Array<typeof lineas> = [];
+  for (const l of [...lineas].sort((a, b) => a.y - b.y)) {
+    const g = renglones.find((x) => Math.abs(x[0].y - l.y) <= 6);
+    if (g) g.push(l);
+    else renglones.push([l]);
+  }
+  const iHoras = renglones.findIndex((g) => g.length === 4);
+  if (iHoras < 0) return {};
+  const altoFila = t.filas[0] ? t.filas[0].celdas.nombre.y1 - t.filas[0].celdas.nombre.y0 : ancho * 0.027;
+  const linea = (l: { y: number; ini: number; fin: number }): LineaEncabezado => {
+    const caja = { x0: l.ini, x1: l.fin, y0: l.y - altoFila * 1.05, y1: l.y - 2 };
+    // Se mira solo justo encima de la línea (donde se escribe), para no tomar bordes o letreros de arriba.
+    const zona = { x0: l.ini, x1: l.fin, y0: l.y - altoFila * 0.75, y1: l.y - 3 };
+    return { caja, conTinta: tinta(r, zona, 0.03, 0.05) > 0.004 };
+  };
+  const horas = [...renglones[iHoras]].sort((a, b) => a.ini - b.ini);
+  const out: Partial<Record<CampoEncabezado, LineaEncabezado>> = {
+    fecha: linea(horas[0]),
+    citacion: linea(horas[1]),
+    horaEvento: linea(horas[2]),
+    finalizacion: linea(horas[3]),
+  };
+  const arriba = renglones[iHoras - 1];
+  if (arriba?.length) out.evento = linea(arriba.reduce((a, b) => (b.fin - b.ini > a.fin - a.ini ? b : a)));
+  return out;
+}

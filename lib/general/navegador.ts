@@ -2,7 +2,7 @@
  * Coordinación general en el navegador: pdf.js dibuja cada página, se detecta la tabla y se recortan
  * los nombres para reconocer las filas. Nada sale del equipo (el registro tiene cédulas y teléfonos).
  */
-import { aGris, detectarTabla, type Tabla } from "./cuadricula";
+import { aGris, detectarEncabezado, detectarTabla, type CampoEncabezado, type LineaEncabezado, type Tabla } from "./cuadricula";
 import type { PaginaGeo } from "./completar";
 
 /** Ancho al que se dibuja cada página para detectar la tabla (suficiente para ver la tinta). */
@@ -33,6 +33,8 @@ export interface Pagina {
   nombres: string[];
   /** texto reconocido de la celda NOMBRE (Goodnotes guarda el reconocimiento de escritura); "" si no hay */
   textos: string[];
+  /** líneas del encabezado (evento, fecha, horas) y si ya vienen escritas */
+  encabezado: Partial<Record<CampoEncabezado, LineaEncabezado>>;
 }
 
 interface ItemTexto {
@@ -99,7 +101,8 @@ export async function analizar(bytes: Uint8Array): Promise<Pagina[]> {
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     await page.render({ canvasContext: ctx, viewport: vp }).promise;
     const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const tabla = detectarTabla(aGris(img.data, img.width, img.height));
+    const raster = aGris(img.data, img.width, img.height);
+    const tabla = detectarTabla(raster);
     if (!tabla) {
       liberar(canvas);
       continue;
@@ -116,7 +119,7 @@ export async function analizar(bytes: Uint8Array): Promise<Pagina[]> {
       return url;
     });
     liberar(canvas);
-    out.push({ n: n - 1, tabla, nombres, textos, geo: { aPdf: (x, y) => vp.convertToPdfPoint(x, y) as [number, number], pxPorPt: escala } });
+    out.push({ n: n - 1, tabla, nombres, textos, encabezado: detectarEncabezado(raster, tabla), geo: { aPdf: (x, y) => vp.convertToPdfPoint(x, y) as [number, number], pxPorPt: escala } });
   }
   await doc.destroy();
   return out;

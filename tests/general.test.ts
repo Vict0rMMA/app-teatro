@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { PDFDocument, rgb } from "pdf-lib";
 import { describe, expect, it } from "vitest";
-import { detectarTabla, type Raster } from "@/lib/general/cuadricula";
+import { detectarEncabezado, detectarTabla, type Raster } from "@/lib/general/cuadricula";
 import { planificar, valoresDeRegistro, valoresFila, type FilaElegida, type Opciones } from "@/lib/general/completar";
 import { emparejar, similitud } from "@/lib/general/emparejar";
 import { escribirPdf } from "@/lib/general/escribir";
@@ -96,6 +96,31 @@ describe("Coordinación general: completar la planilla escrita a mano", () => {
     expect(t.filas[6].conFirma).toBe(false);
     expect(t.filas.filter((f) => f.conNombre && !f.conFirma)).toHaveLength(1);
     expect(t.filas.every((f) => !f.yaLlena)).toBe(true);
+  });
+
+  it("encuentra las líneas del encabezado y sabe cuáles ya vienen escritas", () => {
+    const { raster } = planilla(4, []);
+    const linea = (x0: number, x1: number, y: number) => {
+      for (let yy = y; yy <= y + 1; yy++) for (let x = x0; x <= x1; x++) raster.gris[yy * W + x] = 0;
+    };
+    // Formato oficial: evento; fecha, citación, hora evento, finalización; firmas de coordinadores.
+    linea(228, 656, 152);
+    linea(112, 237, 186);
+    linea(360, 510, 186);
+    linea(633, 788, 186);
+    linea(945, 1120, 186);
+    linea(296, 538, 215);
+    linea(876, 1126, 215);
+    // La fecha ya viene escrita (trazos encima de su línea).
+    for (let x = 130; x < 220; x += 5) for (let y = 172; y < 183; y++) raster.gris[y * W + x] = 20;
+    const t = detectarTabla(raster)!;
+    const e = detectarEncabezado(raster, t);
+    expect(Object.keys(e).sort()).toEqual(["citacion", "evento", "fecha", "finalizacion", "horaEvento"]);
+    expect(Math.abs(e.evento!.caja.x0 - 228)).toBeLessThanOrEqual(3);
+    expect(Math.abs(e.finalizacion!.caja.x1 - 1120)).toBeLessThanOrEqual(3);
+    expect(e.fecha!.conTinta).toBe(true);
+    expect(e.evento!.conTinta).toBe(false);
+    expect(e.horaEvento!.conTinta).toBe(false);
   });
 
   it("no reconoce una página sin la tabla", () => {
