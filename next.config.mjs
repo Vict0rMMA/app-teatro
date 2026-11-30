@@ -23,6 +23,7 @@ const nextConfig = {
       "/api/generate": ["./templates/**/*"],
       "/api/planillas/[eventId]/[file]": ["./templates/**/*"],
       "/api/cuenta-cobro/generar": ["./plantilla/**/*"],
+      "/api/opc/generar": ["./templates/opc/**/*", "./public/fonts/manuscrita/*.ttf"],
     },
   },
 };

@@ -475,7 +475,7 @@ export default function CoordinacionGeneralPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Completar planillas"
+        eyebrow="Planilla Teatro"
         title="Completar la hoja firmada"
         description="Sube la hoja que firmó el personal y el REGISTRO del coordinador: se copian cargo, llegada, salida, horas y valor de cada persona, con letra a mano. Lo que llevas queda guardado en este equipo por 12 horas, por si se recarga la página."
       />

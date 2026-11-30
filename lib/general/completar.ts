@@ -74,6 +74,10 @@ export interface Trazo {
   texto: string;
   /** misma pluma = misma letra y tinta (una por fila) */
   pluma: number;
+  /** escribir desde el borde izquierdo (sobre una línea de formulario) en vez de centrado */
+  izquierda?: boolean;
+  /** tamaño de la letra como fracción del alto de la celda (por defecto 0,55) */
+  escala?: number;
 }
 
 /** Fila del REGISTRO del coordinador (lo que devuelve /api/parse; sin cédula ni teléfono). */

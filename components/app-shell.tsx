@@ -16,7 +16,8 @@ const NAV: Array<{ href: string; label: string; icon: typeof IconClock; seccion?
   { href: "/planillas", label: "Historial", icon: IconHistory, seccion: "planillas" },
   { href: "/horas", label: "Mis horas", icon: IconClock, seccion: "horas" },
   { href: "/cuenta-cobro", label: "Cuenta de cobro", icon: IconReceipt, seccion: "cobro" },
-  { href: "/general", label: "Completar planillas", icon: IconFile, seccion: "general" },
+  { href: "/general", label: "Planilla Teatro", icon: IconFile, seccion: "general" },
+  { href: "/opc", label: "Planilla OPC", icon: IconFile, seccion: "opc" },
   { href: "/ajustes", label: "Ajustes", icon: IconSettings, seccion: "ajustes" },
   { href: "/admin", label: "Administración", icon: IconUsers, admin: true },
 ];
@@ -89,7 +90,8 @@ export function AppShell({ children }: { children: ReactNode }) {
     { href: "/horas", label: "Horas", icon: IconClock, seccion: "horas" },
     "nueva",
     { href: "/cuenta-cobro", label: "Cobro", icon: IconReceipt, seccion: "cobro" },
-    { href: "/general", label: "Completar", icon: IconFile, seccion: "general" },
+    { href: "/general", label: "Teatro", icon: IconFile, seccion: "general" },
+    { href: "/opc", label: "OPC", icon: IconFile, seccion: "opc" },
     { href: "/ajustes", label: "Ajustes", icon: IconSettings, seccion: "ajustes" },
   ];
   const pestanas = todas.filter((t) => puede(t === "nueva" ? "planillas" : t.seccion));

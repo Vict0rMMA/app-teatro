@@ -47,7 +47,7 @@ export async function escribirPdf(original: Uint8Array, trazos: Trazo[], geos: P
     const alto = t.celda.y1 - t.celda.y0;
     // Tamaño ≈ 55 % del alto de la fila, sin pasar del 84 % del ancho de la celda.
     const anchoPx = (pt: number) => font.widthOfTextAtSize(t.texto, pt) * geo.pxPorPt;
-    let pt = (alto * 0.55) / geo.pxPorPt;
+    let pt = (alto * (t.escala ?? 0.55)) / geo.pxPorPt;
     if (anchoPx(pt) > ancho * 0.84) pt *= (ancho * 0.84) / anchoPx(pt);
     const tamPx = pt * geo.pxPorPt;
     const capPx = font.heightAtSize(pt, { descender: false }) * geo.pxPorPt * 0.72;
@@ -57,7 +57,7 @@ export async function escribirPdf(original: Uint8Array, trazos: Trazo[], geos: P
     const [dx, dy] = geo.aPdf(1, 0);
     const angulo = (Math.atan2(dy - oy, dx - ox) * 180) / Math.PI;
 
-    let x = t.celda.x0 + (ancho - anchoPx(pt)) / 2 + u(-0.04, 0.04) * tamPx;
+    let x = t.izquierda ? t.celda.x0 + u(0, 0.25) * tamPx : t.celda.x0 + (ancho - anchoPx(pt)) / 2 + u(-0.04, 0.04) * tamPx;
     const base = t.celda.y0 + alto / 2 + capPx / 2 + u(-0.05, 0.05) * tamPx;
     for (const ch of t.texto) {
       const s = pt * u(0.94, 1.06);

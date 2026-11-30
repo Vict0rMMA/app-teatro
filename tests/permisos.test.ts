@@ -39,6 +39,8 @@ describe("permisos por sección", () => {
     expect(seccionDeRuta("/general")).toBe("general");
     expect(TODAS).toContain("general");
     expect(POR_DEFECTO).not.toContain("general");
+    expect(POR_DEFECTO).not.toContain("opc");
+    expect(seccionDeRuta("/opc")).toBe("opc");
     expect(POR_DEFECTO).toEqual(["planillas", "horas", "cobro", "ajustes"]);
     expect(sanearSecciones(["general", "horas"])).toEqual(["horas", "general"]);
     expect(rutaInicial(["general"])).toBe("/general");
