@@ -78,6 +78,8 @@ export interface Trazo {
   izquierda?: boolean;
   /** tamaño de la letra como fracción del alto de la celda (por defecto 0,55) */
   escala?: number;
+  /** antes de escribir, se tapa con blanco este rectángulo (corregir algo ya escrito; nunca una firma) */
+  tapar?: Rect;
 }
 
 /** Fila del REGISTRO del coordinador (lo que devuelve /api/parse; sin cédula ni teléfono). */

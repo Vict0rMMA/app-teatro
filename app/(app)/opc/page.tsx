@@ -15,7 +15,7 @@ import { Paso, SubidaArchivo } from "@/components/pasos";
 import { Button, Field, Input, Notice, PageHeader, cx } from "@/components/ui";
 import { borrarBorrador, guardarBorrador, leerBorrador } from "@/lib/borrador";
 import { apiFetch } from "@/lib/firebase/client";
-import { diffHoras, formatMiles, normalize } from "@/lib/format";
+import { diffHoras, formatMiles, normalize, parseHora } from "@/lib/format";
 import type { PaginaGeo } from "@/lib/general/completar";
 import { similitud } from "@/lib/general/emparejar";
 import { fechaOpc, horaOpc, horasOpc, valorOpc } from "@/lib/opc/formato";
@@ -106,6 +106,36 @@ const numero = (s: string) => {
   return Number.isFinite(n) && n >= 0 ? n : null;
 };
 const soloDigitos = (s: string) => s.replace(/\D/g, "");
+/**
+ * Fecha escrita a mano como la reconoce Goodnotes: "07/09/2026", "7-9-2026" o "0710912026" (las barras
+ * suelen leerse como "1"). Devuelve "aaaa-mm-dd" o null si no es una fecha válida.
+ */
+function fechaLeida(v?: string): string | null {
+  if (!v) return null;
+  let d: string, m: string, a: string;
+  const partes = v.match(/(\d{1,2})\D+(\d{1,2})\D+(\d{4})/);
+  if (partes) [, d, m, a] = partes;
+  else {
+    const n = v.replace(/\D/g, "");
+    if (n.length === 10) [d, m, a] = [n.slice(0, 2), n.slice(3, 5), n.slice(6)];
+    else if (n.length === 8)
+      [d, m, a] = [n.slice(0, 2), n.slice(2, 4), n.slice(4)];
+    else return null;
+  }
+  const dia = Number(d);
+  const mes = Number(m);
+  const anio = Number(a);
+  if (!(
+    dia >= 1 &&
+    dia <= 31 &&
+    mes >= 1 &&
+    mes <= 12 &&
+    anio >= 2020 &&
+    anio <= 2100
+  ))
+    return null;
+  return `${anio}-${String(mes).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
+}
 /** Quita el nombre si trae rayas "____" (quedan de copiar el formato o de lecturas viejas). */
 const limpiarEvento = (s: string) => (/_{3,}/.test(s) ? "" : s);
 
@@ -198,6 +228,17 @@ export default function PlanillaOpcPage() {
   const [previa, setPrevia] = useState<string[] | null>(null);
   const [actualizando, setActualizando] = useState(false);
   const [slyaAbierta, setSlyaAbierta] = useState(false);
+  // Encabezado de la hoja: lo que Goodnotes leyó en cada línea y qué líneas se corrigen (se tapan y se reescriben).
+  const [leidos, setLeidos] = useState<Partial<Record<CampoOpc, string>>>({});
+  const [corregir, setCorregir] = useState<CampoOpc[]>([]);
+  // SLYA: vista previa antes de descargar (se descarga exactamente lo que se vio).
+  const [slyaLista, setSlyaLista] = useState<{
+    clave: string;
+    blob: Blob;
+    nombre: string;
+    imagenes: string[];
+  } | null>(null);
+  const [viendoSlya, setViendoSlya] = useState(false);
   const ultimoPdf = useRef<{ clave: string; out: Uint8Array } | null>(null);
 
   const conHoja = !!hoja && !!paginas;
@@ -342,6 +383,30 @@ export default function PlanillaOpcPage() {
     }
   }
 
+  /** Llena las casillas con lo que ya está escrito en la hoja (para que las horas se calculen igual). */
+  function usarLeidos(t: Partial<Record<CampoOpc, string>>) {
+    setLeidos(t);
+    const digitos = (v?: string) => (v ?? "").replace(/[^\d ]/g, "").trim();
+    if (t.evento?.trim()) setEvento(t.evento.trim());
+    setDep((d) => ({
+      ...d,
+      dependencia: t.dependencia?.trim() || d.dependencia,
+      area: digitos(t.area) || d.area,
+      proyecto: digitos(t.proyecto) || d.proyecto,
+      centroCostos: digitos(t.centroCostos) || d.centroCostos,
+    }));
+    const f = fechaLeida(t.fecha);
+    if (f) setFecha(f);
+    const hora = (v?: string) =>
+      v ? parseHora(v.replace(/(\d)\s*[:.]\s*(\d)/, "$1:$2")) : null;
+    const cit = hora(t.horaCitacion);
+    const ev = hora(t.horaEvento);
+    const fin = hora(t.horaFin);
+    if (cit) setHoraCitacion(cit);
+    if (ev) setHoraEvento(ev);
+    if (fin) setHoraFin(fin);
+  }
+
   async function subirHoja(f: File | null | undefined) {
     if (!f) return;
     setError("");
@@ -364,6 +429,8 @@ export default function PlanillaOpcPage() {
       setHoja({ nombre: f.name.replace(/\.[^.]+$/, ""), bytes });
       setPaginas(pags);
       setManual(false);
+      setCorregir([]);
+      usarLeidos(pags[0].textosEncabezado);
       // El coordinador primero en la lista (en la hoja queda donde lo escribieron).
       setPersonal(personas);
       setSemilla(Math.floor(Math.random() * 2 ** 31));
@@ -500,9 +567,17 @@ export default function PlanillaOpcPage() {
     const enc = paginas.flatMap((pg) =>
       (Object.keys(encabezado) as CampoOpc[])
         .filter(
-          (c) => !pg.encabezadoEscrito.includes(c) && encabezado[c].trim(),
+          (c) =>
+            (!pg.encabezadoEscrito.includes(c) || corregir.includes(c)) &&
+            encabezado[c].trim(),
         )
-        .map((campo) => ({ pagina: pg.n, campo, texto: encabezado[campo] })),
+        .map((campo) => ({
+          pagina: pg.n,
+          campo,
+          texto: encabezado[campo],
+          corregir:
+            corregir.includes(campo) && pg.encabezadoEscrito.includes(campo),
+        })),
     );
     const geos: PaginaGeo[] = [];
     paginas.forEach((p) => (geos[p.n] = p.geo));
@@ -531,6 +606,7 @@ export default function PlanillaOpcPage() {
     slyaValorHora,
     semilla,
     !!fuentes,
+    corregir,
   ]);
   useEffect(() => {
     if (!conHoja || !fuentes || !personal.length) return;
@@ -600,11 +676,42 @@ export default function PlanillaOpcPage() {
     }
   }
 
+  // Lo que define la SLYA: si cambia, la vista previa ya no sirve.
+  const claveSlya = JSON.stringify([
+    dep,
+    slyaCoordinador,
+    cedulaCoordinador,
+    eventos,
+    slyaValorHora,
+  ]);
+  const slyaVigente = slyaLista?.clave === claveSlya;
+
+  async function verSlya() {
+    if (faltaSlya) return toast.error("Falta un dato", faltaSlya);
+    setViendoSlya(true);
+    try {
+      const { blob, nombre } = await pedirServidor("slya");
+      const { vistaPrevia } = await import("@/lib/general/navegador");
+      const imagenes = await vistaPrevia(
+        new Uint8Array(await blob.arrayBuffer()),
+      );
+      setSlyaLista({ clave: claveSlya, blob, nombre, imagenes });
+    } catch (e) {
+      toast.error("No se pudo preparar", (e as Error).message);
+    } finally {
+      setViendoSlya(false);
+    }
+  }
+
   async function descargarSlya() {
     if (faltaSlya) return toast.error("Falta un dato", faltaSlya);
     setGenerando("slya");
     try {
-      await descargarServidor("slya");
+      if (slyaLista && slyaVigente) saveBlob(slyaLista.blob, slyaLista.nombre);
+      else {
+        const { blob, nombre } = await pedirServidor("slya");
+        saveBlob(blob, nombre);
+      }
       toast.success("Planilla SLYA descargada");
     } catch (e) {
       toast.error("No se pudo generar", (e as Error).message);
@@ -613,8 +720,16 @@ export default function PlanillaOpcPage() {
     }
   }
 
-  /** OPC desde cero o SLYA: se arman en el servidor sobre la plantilla en blanco. */
+  /** OPC desde cero o SLYA: se descarga lo que arma el servidor. */
   async function descargarServidor(documento: "opc" | "slya") {
+    const { blob, nombre } = await pedirServidor(documento);
+    saveBlob(blob, nombre);
+  }
+
+  /** OPC desde cero o SLYA: se arman en el servidor sobre la plantilla en blanco. */
+  async function pedirServidor(
+    documento: "opc" | "slya",
+  ): Promise<{ blob: Blob; nombre: string }> {
     const body = {
       documento,
       comun: dep,
@@ -663,24 +778,51 @@ export default function PlanillaOpcPage() {
       const data = await res.json().catch(() => ({}));
       throw new Error(data.error ?? "No se pudo generar la planilla.");
     }
-    saveBlob(
-      await res.blob(),
-      filenameFrom(res, `${documento.toUpperCase()}.pdf`),
-    );
+    const blob = await res.blob();
     setGuardadas((g) => [
       dep,
       ...g.filter(
         (x) => normalize(x.dependencia) !== normalize(dep.dependencia),
       ),
     ]);
+    return {
+      blob,
+      nombre: filenameFrom(res, `${documento.toUpperCase()}.pdf`),
+    };
   }
 
   const cambiarP = (id: number, patch: Partial<Persona>) =>
     setPersonal((l) => l.map((p) => (p.id === id ? { ...p, ...patch } : p)));
   const cambiarE = (id: number, patch: Partial<EventoSlya>) =>
     setEventos((l) => l.map((e) => (e.id === id ? { ...e, ...patch } : e)));
-  const yaEscrito = (c: CampoOpc) =>
-    conHoja && escritos.has(c) ? "Ya viene escrito en la hoja" : undefined;
+  const yaEscrito = (c: CampoOpc): ReactNode => {
+    if (!conHoja || !escritos.has(c)) return undefined;
+    const activo = corregir.includes(c);
+    return (
+      <span className="flex flex-wrap items-baseline gap-x-2">
+        <span>
+          {activo
+            ? "Se tapa lo escrito y se escribe esto."
+            : leidos[c]
+              ? `En la hoja: ${leidos[c]}`
+              : "Ya viene escrito en la hoja"}
+        </span>
+        {c !== "firmaCoordinador" && (
+          <button
+            type="button"
+            onClick={() =>
+              setCorregir((l) =>
+                l.includes(c) ? l.filter((x) => x !== c) : [...l, c],
+              )
+            }
+            className="font-bold text-fg underline underline-offset-2"
+          >
+            {activo ? "No corregir" : "Corregir en la hoja"}
+          </button>
+        )}
+      </span>
+    );
+  };
 
   return (
     <>
@@ -784,6 +926,12 @@ export default function PlanillaOpcPage() {
             <p className="mt-1 text-[13px] text-muted">
               Cada dependencia tiene su propio centro de costos: revísalo
               siempre. Va en la OPC y en la SLYA.
+            </p>
+            <p className="mt-2 border-l-2 border-brand pl-3 text-[13px]">
+              Estas casillas y las del paso 3 son las líneas de arriba de la hoja
+              (encabezado). Si en la hoja están <b>vacías</b>, se escriben con
+              lo que pongas aquí. Si ya están <b>escritas</b>, se leen de la hoja;
+              para cambiar una, usa «Corregir en la hoja» debajo de la casilla.
             </p>
             <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               <Field
@@ -1359,26 +1507,19 @@ export default function PlanillaOpcPage() {
                 )}
               </Field>
             </div>
-            <div className="mt-5 hidden grid-cols-[2.2fr_1.1fr_0.95fr_0.95fr_0.6fr_0.9fr_36px] gap-2 px-0.5 text-[11px] font-bold uppercase tracking-[0.05em] text-muted lg:grid">
-              <span>Nombre del evento</span>
-              <span>Fecha</span>
-              <span>Llegada</span>
-              <span>Salida</span>
-              <span>Horas</span>
-              <span>Valor</span>
-              <span />
-            </div>
-            <ul className="mt-2 divide-y divide-border lg:divide-y-0">
+
+            <ul className="mt-4 divide-y divide-border border-y border-border">
               {eventos.map((e, i) => {
                 const c = calcEventos[i];
                 return (
                   <li
                     key={e.id}
-                    className="grid grid-cols-2 gap-2 py-3 sm:grid-cols-4 lg:grid-cols-[2.2fr_1.1fr_0.95fr_0.95fr_0.6fr_0.9fr_36px] lg:py-1"
+                    className="grid grid-cols-2 gap-x-2 gap-y-3 py-4 sm:grid-cols-[1.45fr_1.15fr_1.15fr_0.6fr_0.95fr_36px]"
                   >
                     <Celda
-                      etiqueta="Nombre del evento"
-                      className="col-span-2 sm:col-span-4 lg:col-span-1"
+                      etiqueta={`Evento ${i + 1}`}
+                      siempre
+                      className="col-span-2 sm:col-span-6"
                     >
                       <Input
                         aria-label="Nombre del evento"
@@ -1391,6 +1532,7 @@ export default function PlanillaOpcPage() {
                     </Celda>
                     <Celda
                       etiqueta="Fecha"
+                      siempre
                       className="col-span-2 sm:col-span-1"
                     >
                       <Input
@@ -1402,7 +1544,7 @@ export default function PlanillaOpcPage() {
                         }
                       />
                     </Celda>
-                    <Celda etiqueta="Llegada">
+                    <Celda etiqueta="Llegada" siempre>
                       <Input
                         aria-label="Llegada"
                         type="time"
@@ -1412,7 +1554,7 @@ export default function PlanillaOpcPage() {
                         }
                       />
                     </Celda>
-                    <Celda etiqueta="Salida">
+                    <Celda etiqueta="Salida" siempre>
                       <Input
                         aria-label="Salida"
                         type="time"
@@ -1422,7 +1564,7 @@ export default function PlanillaOpcPage() {
                         }
                       />
                     </Celda>
-                    <Celda etiqueta="Horas">
+                    <Celda etiqueta="Horas" siempre>
                       <Input
                         aria-label="Horas"
                         inputMode="decimal"
@@ -1435,7 +1577,7 @@ export default function PlanillaOpcPage() {
                         }
                       />
                     </Celda>
-                    <Celda etiqueta="Valor">
+                    <Celda etiqueta="Valor" siempre>
                       <Input
                         aria-label="Valor"
                         inputMode="numeric"
@@ -1446,7 +1588,7 @@ export default function PlanillaOpcPage() {
                         }
                       />
                     </Celda>
-                    <div className="col-span-2 flex items-end justify-end sm:col-span-3 lg:col-span-1 lg:items-center">
+                    <div className="col-span-2 flex items-end justify-end sm:col-span-1">
                       <button
                         type="button"
                         aria-label={`Quitar el evento ${i + 1}`}
@@ -1483,17 +1625,57 @@ export default function PlanillaOpcPage() {
                   </span>
                 </span>
               </div>
-              <Button
-                size="lg"
-                icon={<IconDownload width={16} height={16} />}
-                loading={generando === "slya"}
-                disabled={!!generando || !!faltaSlya}
-                onClick={descargarSlya}
-                title={faltaSlya || undefined}
-              >
-                Descargar SLYA
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="lg"
+                  loading={viendoSlya}
+                  disabled={!!generando || viendoSlya || !!faltaSlya}
+                  onClick={verSlya}
+                >
+                  {slyaVigente
+                    ? "Actualizar vista previa"
+                    : "Ver antes de descargar"}
+                </Button>
+                <Button
+                  variant="primary"
+                  size="lg"
+                  icon={<IconDownload width={16} height={16} />}
+                  loading={generando === "slya"}
+                  disabled={!!generando || !!faltaSlya}
+                  onClick={descargarSlya}
+                  title={faltaSlya || undefined}
+                >
+                  Descargar SLYA
+                </Button>
+              </div>
             </div>
+            {slyaLista && (
+              <div className="mt-5">
+                <p className="mb-2 flex items-center gap-1.5 text-[13px] font-bold">
+                  {slyaVigente ? (
+                    <>
+                      <IconCheck width={15} height={15} className="text-ok" />{" "}
+                      Así queda la SLYA
+                    </>
+                  ) : (
+                    <span className="text-muted">
+                      Cambiaste algo: actualiza la vista previa.
+                    </span>
+                  )}
+                </p>
+                <div className={cx("space-y-3", !slyaVigente && "opacity-50")}>
+                  {slyaLista.imagenes.map((src, k) => (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      key={k}
+                      src={src}
+                      alt={`Vista previa de la SLYA, página ${k + 1}`}
+                      className="w-full rounded-box border border-border bg-white"
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
             {faltaSlya && (
               <p className="mt-2 text-right text-[12px] text-muted">
                 {faltaSlya}
@@ -1561,16 +1743,24 @@ export default function PlanillaOpcPage() {
 /** Celda de la tabla: en celular y tableta lleva su etiqueta encima; en escritorio la da el encabezado. */
 function Celda({
   etiqueta,
+  siempre,
   className,
   children,
 }: {
   etiqueta: string;
+  /** mostrar la etiqueta también en computador (filas en dos líneas) */
+  siempre?: boolean;
   className?: string;
   children: ReactNode;
 }) {
   return (
     <div className={cx("min-w-0", className)}>
-      <span className="mb-1 block text-[11px] font-bold uppercase tracking-[0.05em] text-muted lg:hidden">
+      <span
+        className={cx(
+          "mb-1 block text-[11px] font-bold uppercase tracking-[0.05em] text-muted",
+          !siempre && "lg:hidden",
+        )}
+      >
         {etiqueta}
       </span>
       {children}

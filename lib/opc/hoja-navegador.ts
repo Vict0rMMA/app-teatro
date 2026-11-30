@@ -4,7 +4,7 @@
  */
 import type { PaginaGeo } from "@/lib/general/completar";
 import { escalaSegura, liberar, pdfjs } from "@/lib/general/navegador";
-import { detectarHojaOpc, type HojaDetectada } from "./hoja";
+import { detectarHojaOpc, type CampoOpc, type HojaDetectada } from "./hoja";
 import { OPC } from "./plantillas";
 
 export interface PaginaHoja extends HojaDetectada {
@@ -12,6 +12,8 @@ export interface PaginaHoja extends HojaDetectada {
   n: number;
   /** nombre reconocido por fila ("" si no hay) */
   nombres: string[];
+  /** lo que ya está escrito en cada línea del encabezado, según el reconocimiento de Goodnotes */
+  textosEncabezado: Partial<Record<CampoOpc, string>>;
   geo: PaginaGeo;
 }
 
@@ -61,6 +63,28 @@ export async function analizarHojaOpc(bytes: Uint8Array): Promise<PaginaHoja[]> 
       const nombres = det.filas.map(() => [] as Array<{ x0: number; x1: number; t: string; alto: number }>);
       const col = OPC.columnas.nombre;
       const contenido = await page.getTextContent().catch(() => ({ items: [] as unknown[] }));
+      const enLinea = new Map<CampoOpc, Array<{ x0: number; x1: number; t: string; alto: number }>>();
+      for (const raw of contenido.items) {
+        const it = raw as ItemTexto;
+        if (!it.str?.trim() || !it.transform) continue;
+        const [x, y] = vp1.convertToViewportPoint(it.transform[4], it.transform[5]);
+        const alto = Math.hypot(it.transform[2], it.transform[3]);
+        const cy = y - alto * 0.35;
+        const porLetra = it.width / Math.max(it.str.length, 1);
+        let pos = 0;
+        for (const palabra of it.str.split(/(\s+)/)) {
+          const x0 = x + pos * porLetra;
+          const x1 = x0 + palabra.length * porLetra;
+          pos += palabra.length;
+          if (!palabra.trim() || /^_+$/.test(palabra)) continue;
+          const cx = (x0 + x1) / 2;
+          for (const campo of Object.keys(OPC.campos) as CampoOpc[]) {
+            const l = OPC.campos[campo];
+            if (cx >= l.x0 && cx <= l.x1 && cy >= l.linea - 16 && cy <= l.linea + 3) enLinea.set(campo, [...(enLinea.get(campo) ?? []), { x0, x1, t: palabra.trim(), alto }]);
+          }
+        }
+      }
+      const textosEncabezado = Object.fromEntries([...enLinea].map(([c, t]) => [c, unir(t)])) as Partial<Record<CampoOpc, string>>;
       for (const raw of contenido.items) {
         const it = raw as ItemTexto;
         if (!it.str?.trim() || !it.transform) continue;
@@ -78,7 +102,8 @@ export async function analizarHojaOpc(bytes: Uint8Array): Promise<PaginaHoja[]> 
           if (palabra.trim() && (x0 + x1) / 2 >= col.x0 && (x0 + x1) / 2 <= col.x1) nombres[fila].push({ x0, x1, t: palabra.trim(), alto });
         }
       }
-      out.push({ ...det, n: n - 1, nombres: nombres.map(unir), geo: { pxPorPt: 1, aPdf: (x, y) => vp1.convertToPdfPoint(x, y) as [number, number] } });
+      out.push({ ...det, n: n - 1, nombres: nombres.map(unir),
+        textosEncabezado, geo: { pxPorPt: 1, aPdf: (x, y) => vp1.convertToPdfPoint(x, y) as [number, number] } });
     }
   } finally {
     await doc.destroy();

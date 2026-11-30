@@ -163,3 +163,19 @@ describe("Planilla OPC firmada", () => {
     expect(t.some((x) => x.texto === "35010001")).toBe(true);
   });
 });
+
+describe("Corregir el encabezado de la hoja", () => {
+  it("tapa lo escrito encima de la línea (sin borrar la línea) y nunca la firma", async () => {
+    const { trazosHojaOpc } = await import("@/lib/opc/hoja");
+    const t = trazosHojaOpc([], null, [
+      { pagina: 0, campo: "horaFin", texto: "4:00 PM", corregir: true },
+      { pagina: 0, campo: "firmaCoordinador", texto: "Otra persona", corregir: true },
+      { pagina: 0, campo: "area", texto: "206001" },
+    ]);
+    const fin = t.find((x) => x.texto === "4:00 PM")!;
+    expect(!!fin.tapar).toBe(true);
+    expect(fin.tapar!.y1 < OPC.campos.horaFin.linea).toBe(true);
+    expect(t.find((x) => x.texto === "Otra persona")!.tapar).toBe(undefined);
+    expect(t.find((x) => x.texto === "206001")!.tapar).toBe(undefined);
+  });
+});

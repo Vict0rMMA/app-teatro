@@ -126,7 +126,7 @@ export interface FilaAEscribir {
 export function trazosHojaOpc(
   filas: FilaAEscribir[],
   total: { pagina: number; celda: Rect; valor: number } | null,
-  encabezado: Array<{ pagina: number; campo: CampoOpc; texto: string }>,
+  encabezado: Array<{ pagina: number; campo: CampoOpc; texto: string; corregir?: boolean }>,
 ): Trazo[] {
   const c = OPC.columnas;
   const trazos: Trazo[] = [];
@@ -144,8 +144,10 @@ export function trazosHojaOpc(
     trazos.push({ pagina: total.pagina, celda: { x0: total.celda.x0 + 2, x1: total.celda.x1 - 2, y0: total.celda.y0 + 1, y1: total.celda.y1 - 1 }, texto: valorOpc(total.valor), pluma: 5000, escala: 0.72 });
   for (const e of encabezado) {
     const l = OPC.campos[e.campo];
-    if (e.texto.trim())
-      trazos.push({ pagina: e.pagina, celda: { x0: l.x0 + 3, x1: l.x1 - 3, y0: l.linea - 13, y1: l.linea + 1.5 }, texto: e.texto.trim(), pluma: 1000 + e.pagina, izquierda: true, escala: 1 });
+    if (!e.texto.trim()) continue;
+    // Corregir: se tapa lo escrito encima de la línea (sin borrar la línea). La firma nunca se tapa.
+    const tapar = e.corregir && e.campo !== "firmaCoordinador" ? { x0: l.x0 + 0.5, x1: l.x1 - 0.5, y0: l.linea - 17, y1: l.linea - 1 } : undefined;
+    trazos.push({ pagina: e.pagina, celda: { x0: l.x0 + 3, x1: l.x1 - 3, y0: l.linea - 13, y1: l.linea + 1.5 }, texto: e.texto.trim(), pluma: 1000 + e.pagina, izquierda: true, escala: 1, tapar });
   }
   return trazos;
 }

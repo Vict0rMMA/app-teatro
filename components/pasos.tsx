@@ -27,7 +27,7 @@ export function Paso({
         aria-hidden
         className={cx(
           "grid h-6 w-6 shrink-0 place-items-center rounded-full text-[12px] font-bold transition-colors duration-150",
-          listo ? "bg-ok text-white" : "border border-border text-muted",
+          listo ? "bg-ok text-white" : "bg-brand text-brand-fg",
         )}
       >
         {listo ? <IconCheck width={13} height={13} /> : n}
@@ -73,7 +73,7 @@ export function SubidaArchivo({
           ? "border-brand bg-brand/5"
           : listo
             ? "border-ok/40 bg-ok/5"
-            : "border-dashed border-border hover:border-fg/30",
+            : "border-dashed border-brand/35 bg-brand/[0.035] hover:border-brand/70 hover:bg-brand/[0.06]",
         leyendo && "pointer-events-none",
       )}
       onDragOver={(e) => {
@@ -90,9 +90,7 @@ export function SubidaArchivo({
       <span
         className={cx(
           "grid h-11 w-11 shrink-0 place-items-center rounded-ctl",
-          listo
-            ? "bg-ok/15 text-ok"
-            : "bg-subtle text-muted group-hover:text-fg",
+          listo ? "bg-ok/15 text-ok" : "bg-brand text-brand-fg",
         )}
       >
         {leyendo ? (
@@ -122,7 +120,7 @@ export function SubidaArchivo({
               {tipos.map((t) => (
                 <span
                   key={t}
-                  className="rounded border border-border px-1.5 py-px text-[10px] font-bold uppercase tracking-[0.04em] text-muted"
+                  className="rounded border border-brand/30 px-1.5 py-px text-[10px] font-bold uppercase tracking-[0.04em] text-brand"
                 >
                   {t}
                 </span>
@@ -131,7 +129,14 @@ export function SubidaArchivo({
           </>
         )}
       </span>
-      <span className="hidden shrink-0 rounded-ctl border border-border px-3 py-1.5 text-[13px] font-bold transition-colors group-hover:border-fg/30 sm:inline">
+      <span
+        className={cx(
+          "hidden shrink-0 rounded-ctl px-3.5 py-1.5 text-[13px] font-bold transition-colors sm:inline",
+          listo
+            ? "border border-border group-hover:border-fg/30"
+            : "bg-brand text-brand-fg group-hover:bg-brand-hover",
+        )}
+      >
         {listo ? "Cambiar" : "Elegir"}
       </span>
       <input
@@ -153,23 +158,33 @@ export function PasosSiguientes({
   pasos: Array<[number, string, string]>;
 }) {
   return (
-    <ol className="mt-8 space-y-4">
-      {pasos.map(([n, titulo, texto]) => (
-        <li key={n} className="flex gap-3">
-          <span
-            aria-hidden
-            className="grid h-6 w-6 shrink-0 place-items-center rounded-full border border-border text-[12px] font-bold text-muted"
-          >
-            {n}
-          </span>
-          <span>
-            <span className="block text-[14px] font-bold text-fg/60">
-              {titulo}
+    <div className="mt-6">
+      <p className="text-[11px] font-bold uppercase tracking-[0.06em] text-brand">
+        Después
+      </p>
+      <ol className="mt-3">
+        {pasos.map(([n, titulo, texto], i) => (
+          <li key={n} className="relative flex gap-3 pb-5 last:pb-0">
+            {/* línea que une los pasos */}
+            {i < pasos.length - 1 && (
+              <span
+                aria-hidden
+                className="absolute left-3 top-7 h-[calc(100%-1.75rem)] w-px bg-brand/25"
+              />
+            )}
+            <span
+              aria-hidden
+              className="relative grid h-6 w-6 shrink-0 place-items-center rounded-full border-2 border-brand/40 bg-bg text-[11px] font-bold text-brand"
+            >
+              {n}
             </span>
-            <span className="block text-[13px] text-muted">{texto}</span>
-          </span>
-        </li>
-      ))}
-    </ol>
+            <span className="pt-0.5">
+              <span className="block text-[14px] font-bold">{titulo}</span>
+              <span className="block text-[13px] text-muted">{texto}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }

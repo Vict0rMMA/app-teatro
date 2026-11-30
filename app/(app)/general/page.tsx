@@ -502,7 +502,7 @@ export default function CoordinacionGeneralPage() {
           <div className="mt-3">
             <SubidaArchivo
               titulo={hoja ? "Hoja firmada" : "Sube la hoja firmada"}
-              ayuda="La que firmó el personal en Goodnotes, escaneada o en foto"
+              ayuda="La que firmó el personal (Goodnotes, escaneo o foto)"
               tipos={["PDF", "Foto"]}
               archivo={hoja?.nombre}
               detalle={hoja ? `${personas.length} personas` : undefined}
