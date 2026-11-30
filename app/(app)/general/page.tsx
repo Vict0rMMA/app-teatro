@@ -387,7 +387,9 @@ export default function CoordinacionGeneralPage() {
           <section className="border-t border-border pb-8 pt-6">
             <h2 className="text-[17px] font-bold">3. Evento, horario y valor</h2>
             <p className="mt-1 text-[13px] text-muted">
-              {registro ? "Vienen del REGISTRO. Si los cambias, se recalcula toda la hoja." : "Las horas salen del cargo de cada persona. Si los cambias, se recalcula toda la hoja."}
+              {registro
+                ? "Vienen del REGISTRO. Si los cambias, se recalcula toda la hoja."
+                : "Se llenan solos al subir el REGISTRO del coordinador (paso 2). Sin REGISTRO, escríbelos aquí y las horas salen del cargo de cada persona."}
             </p>
             <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <Field label="Evento" hint="Va en el encabezado si está vacío" className="sm:col-span-2">
@@ -417,12 +419,16 @@ export default function CoordinacionGeneralPage() {
                   {(() => {
                     const p = paginas[0];
                     if (!p || !Object.keys(p.encabezado).length) return "No se encontraron las líneas del encabezado en esta hoja.";
-                    const faltan = porEscribir(p);
-                    const escritos = CAMPOS_ENCABEZADO.filter((c) => p.encabezado[c]?.conTinta);
                     if (!llenarEncabezado) return "El encabezado se deja como viene.";
-                    return faltan.length
-                      ? `Se escribe: ${faltan.map((c) => NOMBRE_CAMPO[c]).join(", ")}.${escritos.length ? ` Ya venía escrito: ${escritos.map((c) => NOMBRE_CAMPO[c]).join(", ")}.` : ""} Las firmas de los coordinadores no se tocan.`
-                      : "El encabezado ya viene completo; no se escribe nada.";
+                    const vacios = CAMPOS_ENCABEZADO.filter((c) => p.encabezado[c] && !p.encabezado[c]!.conTinta);
+                    if (!vacios.length) return "El encabezado ya viene completo; no se escribe nada.";
+                    const sinDato = vacios.filter((c) => !valoresEncabezado[c]);
+                    const seEscribe = vacios.filter((c) => valoresEncabezado[c]);
+                    const partes = [];
+                    if (seEscribe.length) partes.push(`Se escribe: ${seEscribe.map((c) => NOMBRE_CAMPO[c]).join(", ")}.`);
+                    if (sinDato.length) partes.push(`Vacío en la hoja pero sin dato: ${sinDato.map((c) => NOMBRE_CAMPO[c]).join(", ")}${registro ? " (complétalo arriba)" : " (sube el REGISTRO o escríbelo arriba)"}.`);
+                    partes.push("Las firmas de los coordinadores no se tocan.");
+                    return partes.join(" ");
                   })()}
                 </span>
               </span>
