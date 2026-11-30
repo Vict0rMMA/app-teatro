@@ -24,8 +24,12 @@ interface ItemTexto {
 }
 
 /** Junta los trozos de una fila de izquierda a derecha, con espacio solo donde hay hueco entre ellos. */
-function unir(trozos: Array<{ x0: number; x1: number; t: string; alto: number }>): string {
-  const orden = [...trozos].sort((a, b) => a.x0 - b.x0);
+export function unir(trozos: Array<{ x0: number; x1: number; t: string; alto: number }>): string {
+  // Goodnotes a veces deja dos lecturas del mismo trazo ("8" y "8:" en el mismo sitio): se queda la más completa.
+  const sinRepetidos = trozos.filter(
+    (p) => !trozos.some((q) => q !== p && q.t.length > p.t.length && q.t.includes(p.t) && q.x0 <= p.x0 + 0.5 && q.x1 >= p.x1 - 0.5),
+  );
+  const orden = [...sinRepetidos].sort((a, b) => a.x0 - b.x0);
   let out = "";
   orden.forEach((p, i) => {
     const antes = orden[i - 1];

@@ -427,14 +427,22 @@ export default function PlanillaOpcPage() {
   /** Llena las casillas con lo que ya está escrito en la hoja (para que las horas se calculen igual). */
   function usarLeidos(t: Partial<Record<CampoOpc, string>>) {
     setLeidos(t);
-    const digitos = (v?: string) => (v ?? "").replace(/[^\d ]/g, "").trim();
+    // Números: sin espacios. Goodnotes a veces los lee mal, así que si la dependencia ya se usó
+    // antes se prefieren los números guardados (y no se aprende un número mal leído).
+    const digitos = (v?: string) => (v ?? "").replace(/\D/g, "");
     if (t.evento?.trim()) setEvento(t.evento.trim());
+    const nombreDep = t.dependencia?.trim();
+    const conocida = nombreDep
+      ? guardadas.find((g) => normalize(g.dependencia) === normalize(nombreDep))
+      : undefined;
     setDep((d) => ({
       ...d,
-      dependencia: t.dependencia?.trim() || d.dependencia,
-      area: digitos(t.area) || d.area,
-      proyecto: digitos(t.proyecto) || d.proyecto,
-      centroCostos: digitos(t.centroCostos) || d.centroCostos,
+      dependencia: nombreDep || d.dependencia,
+      area: conocida?.area || digitos(t.area) || d.area,
+      proyecto: conocida?.proyecto || digitos(t.proyecto) || d.proyecto,
+      centroCostos:
+        conocida?.centroCostos || digitos(t.centroCostos) || d.centroCostos,
+      cuenta: conocida?.cuenta || d.cuenta,
     }));
     const f = fechaLeida(t.fecha);
     if (f) setFecha(f);
@@ -1033,7 +1041,7 @@ export default function PlanillaOpcPage() {
             ? "Se tapa lo escrito y se escribe esto."
             : leidos[c]
               ? `En la hoja: ${leidos[c]}`
-              : "Ya viene escrito en la hoja"}
+              : "Escrito en la hoja, no se pudo leer: cópialo aquí"}
         </span>
         {c !== "firmaCoordinador" && (
           <button
@@ -1918,14 +1926,28 @@ export default function PlanillaOpcPage() {
           <div className="min-w-0 pt-4">
             {/* SLYA */}
             <section className="pb-10 pt-2">
-              <Paso
-                n={1}
-                listo={
-                  !!depSlya.dependencia.trim() && !!depSlya.centroCostos.trim()
-                }
-              >
-                Dependencia de la SLYA
-              </Paso>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Paso
+                  n={1}
+                  listo={
+                    !!depSlya.dependencia.trim() && !!depSlya.centroCostos.trim()
+                  }
+                >
+                  Dependencia de la SLYA
+                </Paso>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDepSlya(VACIA);
+                    setCedulaCoordinador("");
+                    setEventos([nuevoEvento()]);
+                    setSlyaLista(null);
+                  }}
+                  className="text-[13px] text-muted underline-offset-2 hover:text-fg hover:underline"
+                >
+                  Empezar una nueva
+                </button>
+              </div>
               <div className="mt-1 flex flex-wrap items-baseline justify-between gap-2">
                 <p className="text-[13px] text-muted">
                   Puede ser distinta a la de la OPC.

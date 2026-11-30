@@ -179,3 +179,24 @@ describe("Corregir el encabezado de la hoja", () => {
     expect(t.find((x) => x.texto === "206001")!.tapar).toBe(undefined);
   });
 });
+
+describe("Lectura del encabezado (texto de Goodnotes)", () => {
+  it("une los trozos de una hora sin las lecturas repetidas", async () => {
+    const { unir } = await import("@/lib/opc/hoja-navegador");
+    const { parseHora } = await import("@/lib/format");
+    // Trozos reales de una hoja: "8" y "8:" en el mismo sitio, luego "00" y "AM".
+    const cita = unir([
+      { x0: 136.1, x1: 144.9, t: "8", alto: 11.7 },
+      { x0: 136.1, x1: 153.2, t: "8:", alto: 11.7 },
+      { x0: 155.7, x1: 172.0, t: "00", alto: 11.4 },
+      { x0: 174.6, x1: 197.9, t: "AM", alto: 11.7 },
+    ]);
+    expect(parseHora(cita.replace(/(\d)\s*[:.]\s*(\d)/, "$1:$2"))).toBe("08:00");
+    const fin = unir([
+      { x0: 607.0, x1: 615.9, t: "4", alto: 10.6 },
+      { x0: 619.8, x1: 624.2, t: ":", alto: 7.7 },
+      { x0: 624.2, x1: 661.5, t: "00PM", alto: 11.6 },
+    ]);
+    expect(parseHora(fin.replace(/(\d)\s*[:.]\s*(\d)/, "$1:$2"))).toBe("16:00");
+  });
+});
