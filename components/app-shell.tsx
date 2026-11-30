@@ -109,7 +109,6 @@ export function AppShell({ children }: { children: ReactNode }) {
     { href: "/cuenta-cobro", label: "Cobro", icon: IconReceipt, seccion: "cobro" },
     { href: "/general", label: "Teatro", icon: IconFile, seccion: "general" },
     { href: "/opc", label: "OPC", icon: IconFile, seccion: "opc" },
-    { href: "/ajustes", label: "Ajustes", icon: IconSettings, seccion: "ajustes" },
   ];
   const pestanas = todas.filter((t) => puede(t === "nueva" ? "planillas" : t.seccion));
 
@@ -203,6 +202,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="flex items-center">
             <ReportarProblema compacto />
             <ThemeToggle className={ICONO_MOVIL} />
+            {puede("ajustes") && <Link href="/ajustes" aria-current={ajustesActivo ? "page" : undefined} aria-label="Ajustes" title="Ajustes" className={cx(ICONO_MOVIL, ajustesActivo && "text-brand")}>
+              <IconSettings width={18} height={18} />
+            </Link>}
             <button onClick={signOut} aria-label="Cerrar sesión" title="Cerrar sesión" className={ICONO_MOVIL}>
               <IconLogout width={18} height={18} />
             </button>
@@ -247,7 +249,7 @@ function Tab({ href, label, icon: Icon, active }: { href: string; label: string;
     <Link
       href={href}
       aria-current={active ? "page" : undefined}
-      className={cx("relative flex h-[60px] flex-col items-center justify-center gap-1 text-[11px]", active ? "font-medium text-fg" : "text-muted")}
+      className={cx("relative flex h-[60px] min-w-0 flex-col items-center justify-center gap-1 px-1 text-[11px] active:bg-subtle", active ? "font-medium text-fg" : "text-muted")}
     >
       {active && <span aria-hidden className="absolute inset-x-5 top-0 h-0.5 bg-brand" />}
       <Icon width={20} height={20} />
