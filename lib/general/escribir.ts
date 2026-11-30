@@ -38,16 +38,34 @@ export async function escribirPdf(original: Uint8Array, trazos: Trazo[], geos: P
     return plumas.get(n)!;
   };
 
+  const imagenes = new Map<Uint8Array, Awaited<ReturnType<typeof pdf.embedPng>>>();
   for (const t of trazos) {
     const page = paginas[t.pagina];
     const geo = geos[t.pagina];
-    if (!page || !geo || !t.texto) continue;
+    if (!page || !geo || (!t.texto && !t.imagen)) continue;
     if (t.tapar) {
       // Las cuatro esquinas en coordenadas del PDF (sirve aunque la página venga rotada).
       const esquinas = [geo.aPdf(t.tapar.x0, t.tapar.y0), geo.aPdf(t.tapar.x1, t.tapar.y0), geo.aPdf(t.tapar.x0, t.tapar.y1), geo.aPdf(t.tapar.x1, t.tapar.y1)];
       const xs = esquinas.map((e) => e[0]);
       const ys = esquinas.map((e) => e[1]);
       page.drawRectangle({ x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys), color: rgb(1, 1, 1) });
+    }
+    if (t.imagen) {
+      // Firma: cabe en la celda sin deformarse, a la izquierda y apoyada sobre la línea.
+      let png = imagenes.get(t.imagen);
+      if (!png) {
+        png = await pdf.embedPng(t.imagen);
+        imagenes.set(t.imagen, png);
+      }
+      const W = t.celda.x1 - t.celda.x0;
+      const H = t.celda.y1 - t.celda.y0;
+      const prop = png.width / Math.max(png.height, 1);
+      const alto = Math.min(H, W / prop);
+      const ancho = alto * prop;
+      const [ax, ay] = geo.aPdf(t.celda.x0, t.celda.y1);
+      const [bx, by] = geo.aPdf(t.celda.x0 + ancho, t.celda.y1 - alto);
+      page.drawImage(png, { x: Math.min(ax, bx), y: Math.min(ay, by), width: Math.abs(bx - ax), height: Math.abs(by - ay) });
+      continue;
     }
     const { font, tinta } = pluma(t.pluma);
     const ancho = t.celda.x1 - t.celda.x0;

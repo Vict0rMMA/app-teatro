@@ -96,7 +96,13 @@ describe("Planilla OPC y SLYA", () => {
     expect(trazos.some((t) => t.texto === "12:00 PM")).toBe(true);
     expect(trazos.some((t) => t.texto === "2,5")).toBe(true);
     // El nombre del coordinador va arriba y en la firma.
-    expect(trazos.filter((t) => t.texto === "Coordinadora Prueba")).toHaveLength(2);
+    // El nombre va en NOMBRE COORDINADOR; en FIRMA nunca se escribe el nombre.
+    expect(trazos.filter((t) => t.texto === "Coordinadora Prueba")).toHaveLength(1);
+    expect(trazos.some((t) => t.imagen)).toBe(false);
+    // Con firma propia, la línea de firma lleva la imagen.
+    const conFirma = trazosSlya({ ...slya, firma: new Uint8Array([1, 2, 3]) }).trazos.filter((t) => t.imagen);
+    expect(conFirma).toHaveLength(1);
+    expect(conFirma[0].celda.y1 > SLYA.campos.firmaCoordinador.linea).toBe(true);
     // Filas dentro de la tabla, en su orden.
     const ev = trazos.filter((t) => slya.eventos.some((e) => e.evento === t.texto));
     expect(ev.map((t) => t.celda.y0)).toEqual(SLYA.filas.slice(0, 3).map((f) => f.y0 + 1));

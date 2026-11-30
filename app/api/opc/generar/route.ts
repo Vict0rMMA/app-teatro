@@ -2,6 +2,9 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { handleError, HttpError, rateLimit, requireSeccion, requireUser } from "@/lib/api";
+import { similitud } from "@/lib/general/emparejar";
+import { adminDb } from "@/lib/firebase/admin";
+import { normalize } from "@/lib/format";
 import { generarOpc, generarSlya } from "@/lib/opc/generar";
 import { recordarDependencia } from "@/lib/opc/dependencias";
 import { generarOpcSchema } from "@/lib/opc/schema";
@@ -41,16 +44,20 @@ export async function POST(req: Request) {
     const d = r.data;
 
     const fuentes = await Promise.all(FUENTES.map((f) => leer("public", "fonts", "manuscrita", f)));
+    // Firma propia (Ajustes): solo si el coordinador es la persona de esta cuenta. Nunca el nombre escrito.
+    const perfil = (await adminDb().collection("users").doc(user.uid).get()).data();
+    const miFirma = typeof perfil?.firma === "string" && perfil.firma ? new Uint8Array(Buffer.from(perfil.firma, "base64")) : null;
+    const esMio = (n?: string) => !!n?.trim() && !!perfil?.nombre && (normalize(n) === normalize(perfil.nombre) || similitud(n, perfil.nombre) >= 0.8);
     const semilla = Math.floor(Math.random() * 2 ** 31);
     const pdfs: Array<{ nombre: string; bytes: Uint8Array }> = [];
 
     if (d.documento !== "slya" && d.opc) {
       const plantilla = await leer("templates", "opc", "Plantilla_OPC.pdf");
-      pdfs.push({ nombre: archivo("OPC", d.opc.evento), bytes: await generarOpc({ ...d.comun, ...d.opc }, plantilla, fuentes, semilla) });
+      pdfs.push({ nombre: archivo("OPC", d.opc.evento), bytes: await generarOpc({ ...d.comun, ...d.opc, firma: esMio(d.opc.coordinador) ? miFirma : null }, plantilla, fuentes, semilla) });
     }
     if (d.documento !== "opc" && d.slya) {
       const plantilla = await leer("templates", "opc", "Plantilla_SLYA.pdf");
-      pdfs.push({ nombre: archivo("SLYA", d.comun.dependencia), bytes: await generarSlya({ ...d.comun, ...d.slya }, plantilla, fuentes, semilla + 1) });
+      pdfs.push({ nombre: archivo("SLYA", d.comun.dependencia), bytes: await generarSlya({ ...d.comun, ...d.slya, firma: esMio(d.slya.coordinador) ? miFirma : null }, plantilla, fuentes, semilla + 1) });
     }
 
     // Si no se pudiera recordar, la descarga igual sale.

@@ -80,6 +80,8 @@ export interface Trazo {
   escala?: number;
   /** antes de escribir, se tapa con blanco este rectángulo (corregir algo ya escrito; nunca una firma) */
   tapar?: Rect;
+  /** en vez de texto, una imagen PNG (la firma propia de la cuenta), ajustada a la celda y apoyada abajo */
+  imagen?: Uint8Array;
 }
 
 /** Fila del REGISTRO del coordinador (lo que devuelve /api/parse; sin cédula ni teléfono). */

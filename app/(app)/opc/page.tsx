@@ -14,9 +14,24 @@ import {
   IconUsers,
 } from "@/components/icons";
 import { useToast } from "@/components/toast";
+import { FirmaEditor } from "@/components/firma/firma-editor";
+import { blobToBase64 } from "@/components/firma/image-tools";
+import {
+  SignatureCanvas,
+  type SignatureCanvasHandle,
+} from "@/components/firma/signature-canvas";
 import { BotonOtraLetra, Paso, SubidaArchivo } from "@/components/pasos";
-import { Button, Field, Input, Notice, PageHeader, cx } from "@/components/ui";
+import {
+  Button,
+  Field,
+  Input,
+  Modal,
+  Notice,
+  PageHeader,
+  cx,
+} from "@/components/ui";
 import { borrarBorrador, guardarBorrador, leerBorrador } from "@/lib/borrador";
+import { setFirma } from "@/lib/data";
 import { apiFetch } from "@/lib/firebase/client";
 import { diffHoras, formatMiles, normalize, parseHora } from "@/lib/format";
 import type { PaginaGeo, Trazo } from "@/lib/general/completar";
@@ -40,6 +55,8 @@ interface Persona {
   salida: string;
   horas: string;
   valor: string;
+  /** firma que la persona dibujó en el equipo porque no había firmado la hoja (solo en memoria) */
+  firmaDibujada?: Uint8Array;
   /** fila de la hoja firmada donde está la persona (página y fila detectadas) */
   ref?: { pagina: number; fila: number };
 }
@@ -199,6 +216,39 @@ const NOMBRE_CAMPO: Record<CampoOpc, string> = {
 
 export default function PlanillaOpcPage() {
   const { profile, user } = useSession();
+  // Firma propia (Ajustes) en PNG: va en las líneas de firma cuando el coordinador es esta cuenta.
+  const firmaPng = useMemo(() => {
+    if (!profile.firma) return null;
+    try {
+      return Uint8Array.from(atob(profile.firma), (c) => c.charCodeAt(0));
+    } catch {
+      return null;
+    }
+  }, [profile.firma]);
+  const esMiNombre = (n: string) =>
+    !!n.trim() &&
+    (normalize(n) === normalize(profile.nombre ?? "") ||
+      similitud(n, profile.nombre ?? "") >= 0.8);
+  /** Qué dice debajo de la casilla del coordinador sobre la firma. */
+  const notaFirma = (n: string) =>
+    !n.trim() ? (
+      "Escribe el nombre"
+    ) : !esMiNombre(n) ? (
+      "La firma queda en blanco: la pone esa persona"
+    ) : firmaPng ? (
+      "Va tu firma (la de Ajustes)"
+    ) : (
+      <span>
+        No tienes firma guardada.{" "}
+        <button
+          type="button"
+          onClick={() => setEditandoMiFirma(true)}
+          className="font-bold text-brand underline-offset-2 hover:underline"
+        >
+          Agregar mi firma
+        </button>
+      </span>
+    );
   const toast = useToast();
   const defaults = withDefaults(profile.defaults);
 
@@ -224,6 +274,9 @@ export default function PlanillaOpcPage() {
   const [horaCitacion, setHoraCitacion] = useState("");
   // La citación se llena sola con la hora del evento mientras nadie la cambie a mano.
   const [citacionAuto, setCitacionAuto] = useState(false);
+  // Firmar en el equipo: id de la persona que está firmando; y agregar la firma propia sin ir a Ajustes.
+  const [firmando, setFirmando] = useState<number | null>(null);
+  const [editandoMiFirma, setEditandoMiFirma] = useState(false);
   const [horaEvento, setHoraEvento] = useState("");
   const [horaFin, setHoraFin] = useState("");
   useEffect(() => {
@@ -365,7 +418,7 @@ export default function PlanillaOpcPage() {
         coordinador,
         valorHora,
         personal: personal.map(
-          ({ cedula: _c, telefono: _t, ...resto }) => resto,
+          ({ cedula: _c, telefono: _t, firmaDibujada: _f, ...resto }) => resto,
         ),
         slyaCoordinador,
         depSlya,
@@ -519,7 +572,10 @@ export default function PlanillaOpcPage() {
     ) ?? 0;
   const sinFirma = conHoja
     ? personal.filter(
-        (p) => p.ref && !paginas![p.ref.pagina].filas[p.ref.fila].conFirma,
+        (p) =>
+          p.ref &&
+          !p.firmaDibujada &&
+          !paginas![p.ref.pagina].filas[p.ref.fila].conFirma,
       )
     : [];
 
@@ -607,7 +663,7 @@ export default function PlanillaOpcPage() {
     horaCitacion: horaOpc(horaCitacion),
     horaEvento: horaOpc(horaEvento),
     horaFin: horaOpc(horaFin),
-    firmaCoordinador: coordinador,
+    firmaCoordinador: "", // la firma es la imagen de la firma propia, nunca el nombre
   };
 
   /** Qué se escribe en la hoja firmada: llegada, salida, horas, valor, total y el encabezado que falte. */
@@ -651,7 +707,37 @@ export default function PlanillaOpcPage() {
             corregir.includes(campo) && pg.encabezadoEscrito.includes(campo),
         })),
     );
-    return trazosHojaOpc(filas, total, enc);
+    // Tu firma en "FIRMA COORDINADOR EVENTO" si eres el coordinador y la línea está vacía.
+    if (firmaPng && esMiNombre(coordinador))
+      for (const pg of paginas)
+        if (!pg.encabezadoEscrito.includes("firmaCoordinador"))
+          enc.push({
+            pagina: pg.n,
+            campo: "firmaCoordinador",
+            texto: "",
+            corregir: false,
+            imagen: firmaPng,
+          } as (typeof enc)[number]);
+    // Firmas hechas en el equipo por quien no había firmado: en su casilla FIRMA.
+    const firmasEnVivo: Trazo[] = personal
+      .filter((x) => x.firmaDibujada && x.ref)
+      .map((x) => {
+        const pg = paginas[x.ref!.pagina];
+        const f = pg.filas[x.ref!.fila];
+        return {
+          pagina: pg.n,
+          celda: {
+            x0: OPC.columnas.valor.x1 + 6,
+            x1: OPC.bordesX[OPC.bordesX.length - 1] - 6,
+            y0: f.y0 + 1,
+            y1: f.y1 - 1,
+          },
+          texto: "",
+          pluma: 0,
+          imagen: x.firmaDibujada,
+        };
+      });
+    return [...trazosHojaOpc(filas, total, enc), ...firmasEnVivo];
   }
 
   /** La hoja firmada completa, en PDF. */
@@ -710,17 +796,33 @@ export default function PlanillaOpcPage() {
         ...recortes,
         ...tapados,
       ]);
-      const originales = recortes.map((r, i) => ({ ...r, jpeg: celdas[i] }));
-      const cajas = trazos.map((t) => ({
-        pagina: t.pagina,
-        x: t.celda.x0,
-        y: t.celda.y0,
-        ancho: t.celda.x1 - t.celda.x0,
-        alto: t.celda.y1 - t.celda.y0,
-        texto: t.texto,
-        pluma: t.pluma,
-        escala: t.escala,
-      }));
+      const originales = [
+        ...recortes.map((r, i) => ({ ...r, jpeg: celdas[i] })),
+        // Firma propia: imagen en su cuadro (se puede mover o borrar en Word).
+        ...trazos
+          .filter((t) => t.imagen)
+          .map((t) => ({
+            pagina: t.pagina,
+            x: t.celda.x0,
+            y: t.celda.y0,
+            ancho: t.celda.x1 - t.celda.x0,
+            alto: t.celda.y1 - t.celda.y0,
+            jpeg: t.imagen!,
+            png: true,
+          })),
+      ];
+      const cajas = trazos
+        .filter((t) => !t.imagen)
+        .map((t) => ({
+          pagina: t.pagina,
+          x: t.celda.x0,
+          y: t.celda.y0,
+          ancho: t.celda.x1 - t.celda.x0,
+          alto: t.celda.y1 - t.celda.y0,
+          texto: t.texto,
+          pluma: t.pluma,
+          escala: t.escala,
+        }));
       const letras = FUENTES.map((_, i) => ({
         nombre: NOMBRES_FUENTES[i],
         bytes: fuentes[i],
@@ -888,6 +990,7 @@ export default function PlanillaOpcPage() {
     const datos = {
       ...depSlya,
       coordinador: slyaCoordinador.trim(),
+      firma: esMiNombre(slyaCoordinador) ? firmaPng : null,
       cedulaCoordinador,
       eventos: eventos
         .map((e, i) => ({ e, c: calcEventos[i] }))
@@ -1376,9 +1479,7 @@ export default function PlanillaOpcPage() {
                 <Field
                   className="sm:col-span-2"
                   label="Coordinador"
-                  hint={
-                    yaEscrito("firmaCoordinador") ?? "Se escribe en la firma"
-                  }
+                  hint={yaEscrito("firmaCoordinador") ?? notaFirma(coordinador)}
                 >
                   {(id) => (
                     <Input
@@ -1545,6 +1646,25 @@ export default function PlanillaOpcPage() {
                                 }
                                 placeholder={`Persona ${i + 1}`}
                               />
+                            )}
+                            {filaHoja && !filaHoja.conFirma && (
+                              <button
+                                type="button"
+                                onClick={() => setFirmando(p.id)}
+                                className={cx(
+                                  "shrink-0 rounded-ctl px-2 py-1 text-[12px] font-bold transition-colors",
+                                  p.firmaDibujada
+                                    ? "text-ok hover:underline"
+                                    : "border border-warn/50 bg-warn/10 text-warn hover:bg-warn/20",
+                                )}
+                                title={
+                                  p.firmaDibujada
+                                    ? "Ya firmó en el equipo: toca para cambiarla"
+                                    : "No firmó la hoja: que firme aquí"
+                                }
+                              >
+                                {p.firmaDibujada ? "✓ Firmó" : "Firmar"}
+                              </button>
                             )}
                             <label
                               className="flex shrink-0 items-center gap-1.5 text-[12px] font-bold text-muted"
@@ -1951,6 +2071,37 @@ export default function PlanillaOpcPage() {
         </div>
       )}
 
+      <Modal
+        open={firmando !== null}
+        onClose={() => setFirmando(null)}
+        title="Firma de la persona"
+      >
+        {firmando !== null && (
+          <FirmarAhora
+            nombre={personal.find((x) => x.id === firmando)?.nombre ?? ""}
+            onListo={(png) => {
+              cambiarP(firmando, { firmaDibujada: png ?? undefined });
+              setFirmando(null);
+            }}
+            onCancelar={() => setFirmando(null)}
+          />
+        )}
+      </Modal>
+      <Modal
+        open={editandoMiFirma}
+        onClose={() => setEditandoMiFirma(false)}
+        title="Tu firma"
+      >
+        <FirmaEditor
+          onCancel={() => setEditandoMiFirma(false)}
+          onSave={async (blob) => {
+            await setFirma(user.uid, await blobToBase64(blob));
+            setEditandoMiFirma(false);
+            toast.success("Firma guardada", "También queda en Ajustes.");
+          }}
+        />
+      </Modal>
+
       {vista === "slya" && (
         <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_280px] lg:gap-10">
           <div className="min-w-0 pt-4">
@@ -2071,7 +2222,10 @@ export default function PlanillaOpcPage() {
                 </Paso>
               </div>
               <div className="mt-4 grid gap-4 sm:grid-cols-3">
-                <Field label="Nombre del coordinador">
+                <Field
+                  label="Nombre del coordinador"
+                  hint={notaFirma(slyaCoordinador)}
+                >
                   {(id) => (
                     <Input
                       id={id}
@@ -2353,6 +2507,78 @@ export default function PlanillaOpcPage() {
         </div>
       )}
     </>
+  );
+}
+
+/**
+ * La persona firma en el equipo (dedo o lápiz) porque no firmó la hoja. La firma va solo en su casilla
+ * de esta planilla y no se guarda en ningún lado.
+ */
+function FirmarAhora({
+  nombre,
+  onListo,
+  onCancelar,
+}: {
+  nombre: string;
+  onListo: (png: Uint8Array | null) => void;
+  onCancelar: () => void;
+}) {
+  const lienzo = useRef<SignatureCanvasHandle>(null);
+  const [vacio, setVacio] = useState(true);
+  return (
+    <div>
+      <p className="text-[13px] text-muted">
+        {nombre ? (
+          <span className="font-bold text-fg">{nombre}</span>
+        ) : (
+          "La persona"
+        )}{" "}
+        firma aquí con el dedo o el lápiz. Solo va en esta planilla; no se
+        guarda.
+      </p>
+      <div className="mt-3 rounded-box border border-border bg-white">
+        <SignatureCanvas
+          ref={lienzo}
+          height={190}
+          onChange={(e) => setVacio(e)}
+        />
+      </div>
+      <div className="mt-3 flex flex-wrap justify-between gap-2">
+        <div className="flex gap-2">
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => lienzo.current?.undo()}
+          >
+            Deshacer
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => lienzo.current?.clear()}
+          >
+            Borrar
+          </Button>
+        </div>
+        <div className="flex gap-2">
+          <Button type="button" size="sm" variant="ghost" onClick={onCancelar}>
+            Cancelar
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="primary"
+            disabled={vacio}
+            onClick={async () => {
+              const blob = await lienzo.current?.toPng();
+              onListo(blob ? new Uint8Array(await blob.arrayBuffer()) : null);
+            }}
+          >
+            Usar esta firma
+          </Button>
+        </div>
+      </div>
+    </div>
   );
 }
 

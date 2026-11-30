@@ -41,6 +41,8 @@ export interface CeldaOriginal {
   ancho: number;
   alto: number;
   jpeg: Uint8Array | null;
+  /** la imagen es PNG (p. ej. la firma propia), no JPEG */
+  png?: boolean;
 }
 
 export interface FuenteWord {
@@ -187,14 +189,14 @@ export async function hojaEditableAWord(fondos: PaginaImagen[], cajas: CajaTexto
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${fondos
       .map((_, i) => `<Relationship Id="rIdP${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/hoja${i + 1}.jpeg"/>`)
       .join("")}${originales
-      .map((c, k) => (c.jpeg ? `<Relationship Id="rIdC${k + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/celda${k + 1}.jpeg"/>` : ""))
+      .map((c, k) => (c.jpeg ? `<Relationship Id="rIdC${k + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/celda${k + 1}.${c.png ? "png" : "jpeg"}"/>` : ""))
       .join("")}<Relationship Id="rIdFT" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/fontTable" Target="fontTable.xml"/><Relationship Id="rIdST" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/></Relationships>`,
   );
   fondos.forEach((p, i) => zip.file(`word/media/hoja${i + 1}.jpeg`, p.jpeg));
-  originales.forEach((c, k) => c.jpeg && zip.file(`word/media/celda${k + 1}.jpeg`, c.jpeg));
+  originales.forEach((c, k) => c.jpeg && zip.file(`word/media/celda${k + 1}.${c.png ? "png" : "jpeg"}`, c.jpeg));
   zip.file(
     "[Content_Types].xml",
-    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="jpeg" ContentType="image/jpeg"/><Default Extension="odttf" ContentType="application/vnd.openxmlformats-officedocument.obfuscatedFont"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/fontTable.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml"/><Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/></Types>',
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="jpeg" ContentType="image/jpeg"/><Default Extension="png" ContentType="image/png"/><Default Extension="odttf" ContentType="application/vnd.openxmlformats-officedocument.obfuscatedFont"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/fontTable.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml"/><Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/></Types>',
   );
   zip.file(
     "_rels/.rels",

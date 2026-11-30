@@ -34,9 +34,11 @@ export interface DatosOpc {
   horaCitacion: string;
   horaEvento: string;
   horaFin: string;
-  /** nombre del coordinador, escrito a mano en "FIRMA COORDINADOR EVENTO" */
+  /** nombre del coordinador (solo para saber de quién es la firma) */
   coordinador: string;
   personal: FilaOpc[];
+  /** firma propia (PNG) para "FIRMA COORDINADOR EVENTO"; sin ella la línea queda en blanco */
+  firma?: Uint8Array | null;
 }
 
 export interface FilaSlya {
@@ -57,6 +59,8 @@ export interface DatosSlya {
   coordinador: string;
   cedulaCoordinador: string;
   eventos: FilaSlya[];
+  /** firma propia (PNG) para "FIRMA COORDINADOR"; sin ella la línea queda en blanco */
+  firma?: Uint8Array | null;
 }
 
 // ---- Armado ----
@@ -72,6 +76,15 @@ const sobreLinea = (pagina: number, l: Linea, texto: string, pluma: number): Tra
   pluma,
   izquierda: true,
   escala: 1,
+});
+
+/** Firma propia (imagen) apoyada sobre la línea de firma, desde la izquierda. */
+export const firmaSobreLinea = (pagina: number, l: Linea, png: Uint8Array): Trazo => ({
+  pagina,
+  celda: { x0: l.x0 + 4, x1: Math.min(l.x1 - 4, l.x0 + 190), y0: l.linea - 28, y1: l.linea + 3 },
+  texto: "",
+  pluma: 9000 + pagina,
+  imagen: png,
 });
 
 /** Texto centrado en una celda, con margen para no tocar las líneas. */
@@ -140,10 +153,11 @@ export function trazosOpc(d: DatosOpc): { paginas: number; trazos: Trazo[] } {
     horaCitacion: horaOpc(d.horaCitacion),
     horaEvento: horaOpc(d.horaEvento),
     horaFin: horaOpc(d.horaFin),
-    firmaCoordinador: d.coordinador,
+    firmaCoordinador: "",
   };
   for (let p = 0; p < n; p++)
     for (const [campo, texto] of Object.entries(encabezado)) if (texto.trim()) trazos.push(sobreLinea(p, OPC.campos[campo as keyof typeof OPC.campos], texto.trim(), 1000 + p));
+  if (d.firma) for (let p = 0; p < n; p++) trazos.push(firmaSobreLinea(p, OPC.campos.firmaCoordinador, d.firma));
 
   d.personal.forEach((f, i) => {
     const p = Math.floor(i / porPagina);
@@ -184,10 +198,11 @@ export function trazosSlya(d: DatosSlya): { paginas: number; trazos: Trazo[] } {
     cuenta: d.cuenta,
     nombreCoordinador: d.coordinador,
     cedulaCoordinador: d.cedulaCoordinador,
-    firmaCoordinador: d.coordinador,
+    firmaCoordinador: "",
   };
   for (let p = 0; p < n; p++)
     for (const [campo, texto] of Object.entries(encabezado)) if (texto.trim()) trazos.push(sobreLinea(p, SLYA.campos[campo as keyof typeof SLYA.campos], texto.trim(), 1000 + p));
+  if (d.firma) for (let p = 0; p < n; p++) trazos.push(firmaSobreLinea(p, SLYA.campos.firmaCoordinador, d.firma));
 
   d.eventos.forEach((f, i) => {
     const p = Math.floor(i / porPagina);
