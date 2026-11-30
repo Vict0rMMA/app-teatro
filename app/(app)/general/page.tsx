@@ -90,7 +90,7 @@ export default function CoordinacionGeneralPage() {
   const [salida, setSalida] = useState("");
   const [valorHora, setValorHora] = useState(formatMiles(defaults.valorHora));
   const [verVacias, setVerVacias] = useState(false);
-  const [generando, setGenerando] = useState(false);
+  const [generando, setGenerando] = useState<"" | "pdf" | "word">("");
   const [previa, setPrevia] = useState<string[] | null>(null);
   const [actualizando, setActualizando] = useState(false);
   const [fuentes, setFuentes] = useState<Uint8Array[] | null>(null);
@@ -263,19 +263,25 @@ export default function CoordinacionGeneralPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clave]);
 
-  async function descargar() {
+  /** PDF o Word (cada página como imagen, para agregarle cosas encima en Word). Igual a la vista previa. */
+  async function descargar(formato: "pdf" | "word") {
     if (!hoja) return;
     if (!fuentes) return toast.error("Un momento", "Se están cargando las letras; intenta de nuevo.");
-    setGenerando(true);
+    setGenerando(formato);
     try {
       const r = await armar();
       if (!r) return;
-      saveBlob(new Blob([new Uint8Array(r.out)], { type: "application/pdf" }), `${hoja.nombre}-completo.pdf`);
-      toast.success("Hoja completa descargada", r.total ? undefined : "No había fila libre para el Total; escríbelo a mano.");
+      if (formato === "pdf") {
+        saveBlob(new Blob([new Uint8Array(r.out)], { type: "application/pdf" }), `${hoja.nombre}-completo.pdf`);
+      } else {
+        const [{ paginasComoImagen }, { paginasAWord }] = await Promise.all([import("@/lib/general/navegador"), import("@/lib/general/word")]);
+        saveBlob(await paginasAWord(await paginasComoImagen(r.out)), `${hoja.nombre}-completo.docx`);
+      }
+      toast.success(formato === "pdf" ? "PDF descargado" : "Word descargado", r.total ? undefined : "No había fila libre para el Total; escríbelo a mano.");
     } catch {
       toast.error("No se pudo completar", "Intenta de nuevo o sube el PDF original.");
     } finally {
-      setGenerando(false);
+      setGenerando("");
     }
   }
 
@@ -463,9 +469,21 @@ export default function CoordinacionGeneralPage() {
                   )}
                 </p>
               </div>
-              <Button variant="primary" size="lg" icon={<IconDownload width={16} height={16} />} loading={generando} disabled={!listo || !personas.length} onClick={descargar}>
-                Descargar completo (PDF)
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="primary"
+                  size="lg"
+                  icon={<IconDownload width={16} height={16} />}
+                  loading={generando === "pdf"}
+                  disabled={!listo || !personas.length || !!generando}
+                  onClick={() => descargar("pdf")}
+                >
+                  Descargar PDF
+                </Button>
+                <Button size="lg" icon={<IconFile width={16} height={16} />} loading={generando === "word"} disabled={!listo || !personas.length || !!generando} onClick={() => descargar("word")}>
+                  Descargar Word
+                </Button>
+              </div>
             </div>
             {listo && personas.length > 0 && (
               <div className="mt-6">

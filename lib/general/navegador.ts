@@ -117,3 +117,24 @@ export async function vistaPrevia(bytes: Uint8Array): Promise<string[]> {
   return out;
 }
 
+
+/** Cada página del PDF como JPEG nítido (≈200 ppp) con su tamaño en puntos, para el Word. */
+export async function paginasComoImagen(bytes: Uint8Array): Promise<Array<{ jpeg: Uint8Array; anchoPt: number; altoPt: number }>> {
+  const lib = await pdfjs();
+  const doc = await lib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise;
+  const out: Array<{ jpeg: Uint8Array; anchoPt: number; altoPt: number }> = [];
+  for (let n = 1; n <= doc.numPages; n++) {
+    const page = await doc.getPage(n);
+    const base = page.getViewport({ scale: 1 });
+    const vp = page.getViewport({ scale: 200 / 72 });
+    const canvas = Object.assign(document.createElement("canvas"), { width: Math.round(vp.width), height: Math.round(vp.height) });
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvasContext: ctx, viewport: vp }).promise;
+    const blob = await new Promise<Blob>((ok, mal) => canvas.toBlob((b) => (b ? ok(b) : mal(new Error("imagen"))), "image/jpeg", 0.9));
+    out.push({ jpeg: new Uint8Array(await blob.arrayBuffer()), anchoPt: base.width, altoPt: base.height });
+  }
+  await doc.destroy();
+  return out;
+}
