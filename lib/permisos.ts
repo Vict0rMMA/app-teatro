@@ -12,7 +12,7 @@ export const SECCIONES: Array<{ id: Seccion; label: string; rutas: string[] }> =
   { id: "horas", label: "Mis horas", rutas: ["/horas"] },
   { id: "cobro", label: "Cuenta de cobro", rutas: ["/cuenta-cobro"] },
   { id: "ajustes", label: "Ajustes", rutas: ["/ajustes"] },
-  { id: "general", label: "Planilla Teatro (coord. general)", rutas: ["/general"] },
+  { id: "general", label: "Planilla Teatro", rutas: ["/general"] },
   { id: "opc", label: "Planilla OPC", rutas: ["/opc"] },
 ];
 

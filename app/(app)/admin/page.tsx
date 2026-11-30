@@ -263,12 +263,6 @@ export default function AdminPage() {
                       {!account.emailVerificado && <Badge tone="warn">Correo sin verificar</Badge>}
                       {account.deshabilitado && <Badge tone="danger">Desactivada</Badge>}
                     </div>
-                    <Permisos
-                      account={account}
-                      propia={account.uid === user.uid}
-                      guardando={guardandoPermisos === account.uid}
-                      onCambiar={(secciones) => guardarSecciones(account, secciones)}
-                    />
                   </div>
                   <div className="text-[13px]" title={`Último inicio de sesión: ${fechaHora(account.ultimoIngreso)}`}>
                     <p className="flex items-center gap-1.5 font-medium">
@@ -290,6 +284,15 @@ export default function AdminPage() {
                         {account.deshabilitado ? "Reactivar" : "Desactivar"}
                       </Button>
                     )}
+                  </div>
+                  {/* Secciones a lo ancho de toda la fila: así los interruptores no quedan apretados. */}
+                  <div className="sm:col-span-4">
+                    <Permisos
+                      account={account}
+                      propia={account.uid === user.uid}
+                      guardando={guardandoPermisos === account.uid}
+                      onCambiar={(secciones) => guardarSecciones(account, secciones)}
+                    />
                   </div>
                 </li>
               );
@@ -383,7 +386,7 @@ function Permisos({
   const ninguna = actuales.length === 0;
   const alternar = (s: Seccion) => onCambiar(TODAS.filter((x) => (x === s ? !actuales.includes(s) : actuales.includes(x))));
   return (
-    <div className="ml-12 mt-3 rounded-box border border-border bg-subtle/30 px-3.5 py-3">
+    <div className="rounded-box border border-border bg-subtle/30 px-3.5 py-3 sm:ml-12">
       <div className="mb-2.5 flex items-center justify-between gap-3">
         <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-muted">
           Secciones {ninguna && <span className="ml-1 normal-case tracking-normal text-warn">· no puede usar nada</span>}
@@ -395,7 +398,7 @@ function Permisos({
           </button>
         )}
       </div>
-      <div className="grid grid-cols-1 gap-x-5 gap-y-2 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(11.5rem,1fr))] gap-x-6 gap-y-2.5">
         {SECCIONES.map((s) => {
           const on = actuales.includes(s.id);
           return (
