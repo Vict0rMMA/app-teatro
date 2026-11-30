@@ -186,3 +186,36 @@ describe("Coordinación general: emparejar la hoja firmada con el REGISTRO", () 
     expect(valoresDeRegistro({ nombre: "Y", cargo: "A", llegada: null, salida: null, horas: null, valor: null }, opciones)).toMatchObject({ llegada: "6:30 pm", horas: "4", valor: "40.000" });
   });
 });
+
+describe("Word editable", () => {
+  it("nombre, cédula y teléfono van en cuadros aparte (con la letra original o vacíos) y el XML es válido", async () => {
+    const { hojaEditableAWord } = await import("@/lib/general/word");
+    const { DOMParser } = await import("@xmldom/xmldom");
+    const PizZip = (await import("pizzip")).default;
+    const fuente = new Uint8Array(readFileSync(path.join(process.cwd(), "public/fonts/manuscrita/PatrickHand-Regular.ttf")));
+    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+    const blob = await hojaEditableAWord(
+      [{ jpeg, anchoPt: 842, altoPt: 595 }],
+      [{ pagina: 0, x: 300, y: 200, ancho: 40, alto: 14, texto: "A", pluma: 1 }],
+      [{ nombre: "Patrick Hand", bytes: fuente }],
+      7,
+      [
+        { pagina: 0, x: 20, y: 200, ancho: 150, alto: 12, jpeg },
+        { pagina: 0, x: 175, y: 200, ancho: 50, alto: 12, jpeg: null },
+      ],
+    );
+    const zip = new PizZip(new Uint8Array(await blob.arrayBuffer()));
+    const doc = zip.file("word/document.xml")!.asText();
+    const errores: string[] = [];
+    new DOMParser({ onError: (_n: string, m: string) => errores.push(m) } as never).parseFromString(doc, "text/xml");
+    expect(errores).toEqual([]);
+    expect(doc.match(/txBox="1"/g)).toHaveLength(3); // 2 celdas originales + el dato "A"
+    expect(doc).toContain('r:embed="rIdC1"');
+    expect(doc).not.toContain("rIdC2");
+    expect(zip.file("word/media/celda1.jpeg")).toBeTruthy();
+    expect(zip.file("word/_rels/document.xml.rels")!.asText()).toContain('Id="rIdC1"');
+    // Las ids de dibujo no se repiten (Word se queja si sí).
+    const ids = [...doc.matchAll(/docPr id="(\d+)"/g)].map((m) => m[1]);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+});

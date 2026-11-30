@@ -1,7 +1,8 @@
 /**
  * Word (.docx) editable de la hoja completa: de fondo, la hoja ORIGINAL (como la firmó la gente) y,
  * encima, cada dato que pone la app (cargo, llegada, salida, horas, valor y Total) en su propio cuadro
- * de texto, en su celda exacta. Las letras manuscritas van incrustadas en el archivo, para que se vean
+ * de texto, en su celda exacta. El nombre, la cédula y el teléfono de cada fila van aparte (imagen de la
+ * letra original dentro de un cuadro de texto) para poder corregirlos; la firma queda en el fondo. Las letras manuscritas van incrustadas en el archivo, para que se vean
  * igual aunque el computador no las tenga. Se arma en el navegador: nada sale del equipo.
  */
 import fontkit from "@pdf-lib/fontkit";
@@ -25,6 +26,19 @@ export interface CajaTexto {
   texto: string;
   /** misma pluma = misma letra (una por fila) */
   pluma: number;
+}
+
+/**
+ * Celda escrita por la gente (nombre, cédula, teléfono) que va en su propio cuadro de texto con la letra
+ * original como imagen: si hay un error se borra la imagen y se escribe encima. Vacía = cuadro vacío.
+ */
+export interface CeldaOriginal {
+  pagina: number;
+  x: number;
+  y: number;
+  ancho: number;
+  alto: number;
+  jpeg: Uint8Array | null;
 }
 
 export interface FuenteWord {
@@ -69,8 +83,15 @@ function fondo(n: number) {
   return `<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${n}" name="hoja${n}.jpeg"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdP${n}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{CX}" cy="{CY}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>`;
 }
 
-function cuadro(runs: string) {
-  return `<a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp><wps:cNvSpPr txBox="1"/><wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{CX}" cy="{CY}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></wps:spPr><wps:txbx><w:txbxContent><w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/><w:jc w:val="center"/></w:pPr>${runs}</w:p></w:txbxContent></wps:txbx><wps:bodyPr rot="0" wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr" anchorCtr="0"><a:noAutofit/></wps:bodyPr></wps:wsp></a:graphicData></a:graphic>`;
+function cuadro(runs: string, marca = "") {
+  return `<a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp><wps:cNvSpPr txBox="1"/><wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{CX}" cy="{CY}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></wps:spPr><wps:txbx><w:txbxContent><w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/><w:jc w:val="center"/>${marca}</w:pPr>${runs}</w:p></w:txbxContent></wps:txbx><wps:bodyPr rot="0" wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr" anchorCtr="0"><a:noAutofit/></wps:bodyPr></wps:wsp></a:graphicData></a:graphic>`;
+}
+
+/** Imagen dentro del texto (en línea): la letra original de una celda. */
+function enLinea(id: number, rel: string, ancho: number, alto: number) {
+  const cx = Math.round(ancho * EMU_POR_PT);
+  const cy = Math.round(alto * EMU_POR_PT);
+  return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="${id}" name="Letra ${id}"/><wp:cNvGraphicFramePr/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${id}" name="letra${id}.jpeg"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rel}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
 }
 
 /** Fuente incrustada en Word: se "ofusca" con la clave GUID (ECMA-376), como hace Word al guardar. */
@@ -88,7 +109,7 @@ function guidAzar(rnd: () => number) {
   return `{${g(8)}-${g(4)}-${g(4)}-${g(4)}-${g(12)}}`;
 }
 
-export async function hojaEditableAWord(fondos: PaginaImagen[], cajas: CajaTexto[], fuentes: FuenteWord[], semilla: number): Promise<Blob> {
+export async function hojaEditableAWord(fondos: PaginaImagen[], cajas: CajaTexto[], fuentes: FuenteWord[], semilla: number, originales: CeldaOriginal[] = []): Promise<Blob> {
   const { default: PizZip } = await import("pizzip");
   const rnd = azar(semilla);
   const u = (a: number, b: number) => a + (b - a) * rnd();
@@ -105,6 +126,15 @@ export async function hojaEditableAWord(fondos: PaginaImagen[], cajas: CajaTexto
     .map((p, i) => {
       const n = i + 1;
       const objetos = [ancla(id++, 0, 0, p.anchoPt, p.altoPt, true, fondo(n))];
+      // Lo que escribió la gente: cada celda en su cuadro, con la letra original como imagen.
+      originales.forEach((c, k) => {
+        if (c.pagina !== i) return;
+        const nombre = fuentes[0].nombre;
+        const medios = Math.max(8, Math.round(c.alto * 0.55 * 2));
+        const marca = `<w:rPr><w:rFonts w:ascii="${nombre}" w:hAnsi="${nombre}" w:cs="${nombre}"/><w:color w:val="${TINTA}"/><w:sz w:val="${medios}"/><w:szCs w:val="${medios}"/></w:rPr>`;
+        const imagen = c.jpeg ? enLinea(id++, `rIdC${k + 1}`, c.ancho, c.alto) : "";
+        objetos.push(ancla(id++, c.x, c.y, c.ancho, c.alto, false, cuadro(imagen, marca)));
+      });
       for (const c of cajas.filter((x) => x.pagina === i && x.texto)) {
         const fi = pluma(c.pluma);
         // Tamaño ≈ 55 % del alto de la fila, sin pasar del 84 % del ancho de la celda.
@@ -154,11 +184,12 @@ export async function hojaEditableAWord(fondos: PaginaImagen[], cajas: CajaTexto
     "word/_rels/document.xml.rels",
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${fondos
       .map((_, i) => `<Relationship Id="rIdP${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/hoja${i + 1}.jpeg"/>`)
-      .join(
-        "",
-      )}<Relationship Id="rIdFT" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/fontTable" Target="fontTable.xml"/><Relationship Id="rIdST" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/></Relationships>`,
+      .join("")}${originales
+      .map((c, k) => (c.jpeg ? `<Relationship Id="rIdC${k + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/celda${k + 1}.jpeg"/>` : ""))
+      .join("")}<Relationship Id="rIdFT" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/fontTable" Target="fontTable.xml"/><Relationship Id="rIdST" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/></Relationships>`,
   );
   fondos.forEach((p, i) => zip.file(`word/media/hoja${i + 1}.jpeg`, p.jpeg));
+  originales.forEach((c, k) => c.jpeg && zip.file(`word/media/celda${k + 1}.jpeg`, c.jpeg));
   zip.file(
     "[Content_Types].xml",
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="jpeg" ContentType="image/jpeg"/><Default Extension="odttf" ContentType="application/vnd.openxmlformats-officedocument.obfuscatedFont"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/fontTable.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml"/><Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/></Types>',

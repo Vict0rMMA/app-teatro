@@ -330,13 +330,25 @@ export default function CoordinacionGeneralPage() {
       } else {
         // Word editable: de fondo la hoja original y cada dato en su cuadro de texto, en su celda.
         const [{ paginasComoImagen }, { hojaEditableAWord }] = await Promise.all([import("@/lib/general/navegador"), import("@/lib/general/word")]);
-        const fondos = await paginasComoImagen(hoja.bytes);
+        // Nombre, cédula y teléfono de cada fila van aparte para poder corregirlos (la firma queda en el fondo).
+        const recortes = (paginas ?? []).flatMap((p) =>
+          p.tabla.filas.flatMap((f) =>
+            (["nombre", "cedula", "telefono"] as const).map((col) => {
+              const c = f.celdas[col];
+              const k = p.geo.pxPorPt;
+              const m = 1.6; // deja las líneas de la tabla en el fondo
+              return { pagina: p.n, x: c.x0 / k + m, y: c.y0 / k + m, ancho: (c.x1 - c.x0) / k - 2 * m, alto: (c.y1 - c.y0) / k - 2 * m };
+            }),
+          ),
+        );
+        const { fondos, celdas } = await paginasComoImagen(hoja.bytes, recortes);
+        const originales = recortes.map((r, i) => ({ ...r, jpeg: celdas[i] }));
         const cajas = r.trazos.map((t) => {
           const k = r.geos[t.pagina].pxPorPt;
           return { pagina: t.pagina, x: t.celda.x0 / k, y: t.celda.y0 / k, ancho: (t.celda.x1 - t.celda.x0) / k, alto: (t.celda.y1 - t.celda.y0) / k, texto: t.texto, pluma: t.pluma };
         });
         const letras = FUENTES.map((_, i) => ({ nombre: NOMBRES_FUENTES[i], bytes: fuentes[i] }));
-        saveBlob(await hojaEditableAWord(fondos, cajas, letras, semilla), `${hoja.nombre}-completo.docx`);
+        saveBlob(await hojaEditableAWord(fondos, cajas, letras, semilla, originales), `${hoja.nombre}-completo.docx`);
       }
       toast.success(formato === "pdf" ? "PDF descargado" : "Word descargado", r.total ? undefined : "No había fila libre para el Total; escríbelo a mano.");
     } catch {

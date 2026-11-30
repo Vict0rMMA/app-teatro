@@ -145,24 +145,63 @@ export async function vistaPrevia(bytes: Uint8Array): Promise<string[]> {
 }
 
 
-/** Cada página del PDF como JPEG nítido (≈200 ppp) con su tamaño en puntos, para el Word. */
-export async function paginasComoImagen(bytes: Uint8Array): Promise<Array<{ jpeg: Uint8Array; anchoPt: number; altoPt: number }>> {
+/** Celda que en el Word va aparte (para poder corregirla): en puntos desde la esquina superior izquierda. */
+export interface RecorteCelda {
+  pagina: number;
+  x: number;
+  y: number;
+  ancho: number;
+  alto: number;
+}
+
+const aJpeg = async (c: HTMLCanvasElement) =>
+  new Uint8Array(await (await new Promise<Blob>((ok, mal) => c.toBlob((b) => (b ? ok(b) : mal(new Error("imagen"))), "image/jpeg", 0.9))).arrayBuffer());
+
+/**
+ * Cada página del PDF como JPEG nítido (≈200 ppp) con su tamaño en puntos, para el Word.
+ * Las celdas de `recortes` se cortan aparte (null si están vacías) y quedan en blanco en el fondo:
+ * así en Word cada una se puede borrar y reescribir sin que quede la letra original debajo.
+ */
+export async function paginasComoImagen(
+  bytes: Uint8Array,
+  recortes: RecorteCelda[] = [],
+): Promise<{ fondos: Array<{ jpeg: Uint8Array; anchoPt: number; altoPt: number }>; celdas: Array<Uint8Array | null> }> {
   const lib = await pdfjs();
   const doc = await lib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise;
-  const out: Array<{ jpeg: Uint8Array; anchoPt: number; altoPt: number }> = [];
+  const fondos: Array<{ jpeg: Uint8Array; anchoPt: number; altoPt: number }> = [];
+  const celdas: Array<Uint8Array | null> = recortes.map(() => null);
   for (let n = 1; n <= doc.numPages; n++) {
     const page = await doc.getPage(n);
     const base = page.getViewport({ scale: 1 });
-    const vp = page.getViewport({ scale: escalaSegura(base.width, base.height, 200 / 72) });
+    const k = escalaSegura(base.width, base.height, 200 / 72);
+    const vp = page.getViewport({ scale: k });
     const canvas = Object.assign(document.createElement("canvas"), { width: Math.round(vp.width), height: Math.round(vp.height) });
-    const ctx = canvas.getContext("2d")!;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
     ctx.fillStyle = "#fff";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     await page.render({ canvasContext: ctx, viewport: vp }).promise;
-    const blob = await new Promise<Blob>((ok, mal) => canvas.toBlob((b) => (b ? ok(b) : mal(new Error("imagen"))), "image/jpeg", 0.9));
+    for (let i = 0; i < recortes.length; i++) {
+      const r = recortes[i];
+      if (r.pagina !== n - 1) continue;
+      const x = Math.round(r.x * k);
+      const y = Math.round(r.y * k);
+      const w = Math.max(1, Math.round(r.ancho * k));
+      const h = Math.max(1, Math.round(r.alto * k));
+      const datos = ctx.getImageData(x, y, w, h).data;
+      let oscuros = 0;
+      for (let p = 0; p < datos.length; p += 4) if (datos[p] * 0.3 + datos[p + 1] * 0.59 + datos[p + 2] * 0.11 < 150) oscuros++;
+      if (oscuros / (w * h) > 0.004) {
+        const corte = Object.assign(document.createElement("canvas"), { width: w, height: h });
+        corte.getContext("2d")!.drawImage(canvas, x, y, w, h, 0, 0, w, h);
+        celdas[i] = await aJpeg(corte);
+        liberar(corte);
+      }
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(x, y, w, h);
+    }
+    fondos.push({ jpeg: await aJpeg(canvas), anchoPt: base.width, altoPt: base.height });
     liberar(canvas);
-    out.push({ jpeg: new Uint8Array(await blob.arrayBuffer()), anchoPt: base.width, altoPt: base.height });
   }
   await doc.destroy();
-  return out;
+  return { fondos, celdas };
 }
