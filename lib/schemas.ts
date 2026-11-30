@@ -95,16 +95,28 @@ export const DEFAULTS: Defaults = {
   grupoWhatsapp: "",
   coordinadores: {
     OPC: ["Valeria Areiza", "Valentina Maya", "Laura Petro", "Sara Ríos"],
-    TEATRO: ["Sara Ríos", "Ana"],
+    TEATRO: ["Sara Ríos", "Laura Petro"],
   },
 };
+
+/** Cambios de personal en las listas ya guardadas por cada cuenta: [grupo, sale, entra]. */
+const REEMPLAZOS: Array<[string, string, string]> = [["TEATRO", "Ana", "Laura Petro"]];
+
+function actualizarCoordinadores(c: Record<string, string[]>): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const [grupo, nombres] of Object.entries(c)) {
+    const cambiados = nombres.map((n) => REEMPLAZOS.find(([g, sale]) => g === grupo && n.trim() === sale)?.[2] ?? n);
+    out[grupo] = cambiados.filter((n, i) => cambiados.indexOf(n) === i);
+  }
+  return out;
+}
 
 export function withDefaults(d?: Partial<Defaults> | null): Defaults {
   return {
     ...DEFAULTS,
     ...(d ?? {}),
     ubicaciones: { ...DEFAULTS.ubicaciones, ...(d?.ubicaciones ?? {}) },
-    coordinadores: d?.coordinadores ?? DEFAULTS.coordinadores,
+    coordinadores: actualizarCoordinadores(d?.coordinadores ?? DEFAULTS.coordinadores),
   };
 }
 
