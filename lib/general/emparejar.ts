@@ -44,7 +44,7 @@ export function similitud(escrito: string, registro: string): number {
   const mejores = r.map((w) => Math.max(...e.map((x) => parecido(w, x))));
   const pesos = r.map((_, i) => (i === 0 ? 1.6 : 1));
   const total = mejores.reduce((a, v, i) => a + v * pesos[i], 0) / pesos.reduce((a, b) => a + b, 0);
-  // El primer nombre escrito debe parecerse al primer nombre del registro: así "Sara Ruiz Valencia"
+  // El primer nombre escrito debe parecerse al primer nombre del registro: así "Lucía Ruiz Valencia"
   // no se confunde con "Valentina Henao Ruiz" aunque compartan apellidos.
   return parecido(r[0], e[0]) < 0.5 ? total * 0.7 : total;
 }

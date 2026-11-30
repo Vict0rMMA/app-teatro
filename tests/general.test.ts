@@ -145,13 +145,13 @@ describe("Coordinación general: emparejar la hoja firmada con el REGISTRO", () 
   const registro = ["Laura Gómez Restrepo", "Andrés Felipe Ríos", "Camila Zapata Mejía", "Juan Pablo Arango", "Valentina Henao Ruiz", "Dairo Andrés Soto Parra"];
 
   it("cada fila encuentra a su persona aunque el orden y la escritura cambien", () => {
-    const hoja = ["Andres Feliqe Rios 1012345678", "Lavra Gomaz Rastrepo", null, "Juon Pabla Aranqo", "Dairu Ankez Sato Forro", "Camla Zapota Mejia", "Sara Ruiz Valencia"];
+    const hoja = ["Andres Feliqe Rios 1012345678", "Lavra Gomaz Rastrepo", null, "Juon Pabla Aranqo", "Dairu Ankez Sato Forro", "Camla Zapota Mejia", "Lucía Ruiz Valencia"];
     expect(emparejar(hoja, registro)).toEqual([1, 0, -1, 3, 5, 2, -1]);
   });
 
   it("no confunde a alguien que solo comparte apellidos", () => {
-    expect(similitud("Sara Ruiz Valencia", "Valentina Henao Ruiz")).toBeLessThanOrEqual(0.62);
-    expect(emparejar(["Sara Ruiz Valencia"], ["Valentina Henao Ruiz"])).toEqual([-1]);
+    expect(similitud("Lucía Ruiz Valencia", "Valentina Henao Ruiz")).toBeLessThanOrEqual(0.62);
+    expect(emparejar(["Lucía Ruiz Valencia"], ["Valentina Henao Ruiz"])).toEqual([-1]);
   });
 
   it("usa los datos exactos del REGISTRO (cargo, horas y valor)", () => {
