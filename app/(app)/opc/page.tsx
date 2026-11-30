@@ -1344,7 +1344,7 @@ export default function PlanillaOpcPage() {
                   )}
                 </Field>
                 <Field
-                  className="lg:col-span-2"
+                  className="sm:col-span-2"
                   label="Coordinador"
                   hint={
                     yaEscrito("firmaCoordinador") ?? "Se escribe en la firma"
