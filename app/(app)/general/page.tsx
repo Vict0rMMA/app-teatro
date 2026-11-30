@@ -123,6 +123,18 @@ export default function CoordinacionGeneralPage() {
   const [verVacias, setVerVacias] = useState(false);
   const [generando, setGenerando] = useState<"" | "pdf" | "word">("");
   const [previa, setPrevia] = useState<string[] | null>(null);
+  // Último PDF de la vista previa: "Abrir en Goodnotes" lo comparte al instante (Safari exige que sea
+  // justo después del toque; si se armara en ese momento, el iPad no abriría el menú).
+  const ultimoPdf = useRef<{ clave: string; out: Uint8Array } | null>(null);
+  const [puedeCompartir, setPuedeCompartir] = useState(false);
+  useEffect(() => {
+    try {
+      const prueba = new File([new Uint8Array(1)], "a.pdf", { type: "application/pdf" });
+      setPuedeCompartir(!!navigator.canShare?.({ files: [prueba] }));
+    } catch {
+      setPuedeCompartir(false);
+    }
+  }, []);
   const [actualizando, setActualizando] = useState(false);
   const [fuentes, setFuentes] = useState<Uint8Array[] | null>(null);
   // Misma semilla para la vista previa y la descarga: se descarga exactamente lo que se ve.
@@ -303,7 +315,10 @@ export default function CoordinacionGeneralPage() {
     const t = window.setTimeout(async () => {
       try {
         const r = await armar();
-        if (r && vigente) setPrevia(await vistaPrevia(r.out));
+        if (r && vigente) {
+          ultimoPdf.current = { clave, out: r.out };
+          setPrevia(await vistaPrevia(r.out));
+        }
       } catch {
         /* la descarga mostrará el error */
       } finally {
@@ -316,6 +331,20 @@ export default function CoordinacionGeneralPage() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clave]);
+
+  /** Abre el menú Compartir del iPad/tableta con el PDF listo (Goodnotes, Notability, Archivos, WhatsApp…). */
+  async function compartir() {
+    if (!hoja) return;
+    const listoPdf = ultimoPdf.current?.clave === clave ? ultimoPdf.current.out : null;
+    if (!listoPdf) return toast.error("Un momento", "Se está actualizando la hoja; intenta en un segundo.");
+    const archivo = new File([new Uint8Array(listoPdf)], `${hoja.nombre}-completo.pdf`, { type: "application/pdf" });
+    try {
+      await navigator.share({ files: [archivo], title: archivo.name });
+    } catch (e) {
+      if ((e as Error)?.name === "AbortError") return; // cerró el menú
+      saveBlob(archivo, archivo.name);
+    }
+  }
 
   /** PDF o Word (cada página como imagen, para agregarle cosas encima en Word). Igual a la vista previa. */
   async function descargar(formato: "pdf" | "word") {
@@ -589,6 +618,11 @@ export default function CoordinacionGeneralPage() {
                 <Button size="lg" icon={<IconFile width={16} height={16} />} loading={generando === "word"} disabled={!listo || !personas.length || !!generando} onClick={() => descargar("word")}>
                   Descargar Word
                 </Button>
+                {puedeCompartir && (
+                  <Button size="lg" icon={<IconUpload width={16} height={16} />} disabled={!listo || !personas.length || !!generando || actualizando} onClick={compartir}>
+                    Abrir en Goodnotes
+                  </Button>
+                )}
               </div>
             </div>
             {listo && personas.length > 0 && (

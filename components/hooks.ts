@@ -32,7 +32,8 @@ export function saveBlob(blob: Blob, name: string) {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  // En iPad/iPhone Safari abre una vista previa que sigue usando el enlace: se suelta después.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 export function filenameFrom(res: Response, fallback: string) {
