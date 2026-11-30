@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { NextResponse } from "next/server";
-import { handleError, HttpError, requireSeccion, requireUser } from "@/lib/api";
+import { handleError, HttpError, rateLimit, requireSeccion, requireUser } from "@/lib/api";
 import { consecutivoReenvio, generarDocx, leerFormato, revisarFormato, validar, type DatosPersona, type Extraccion } from "@/lib/cuenta-cobro";
 import { convertirDocxAPdf } from "@/lib/gotenberg";
 
@@ -21,7 +21,7 @@ type Body = {
 export async function POST(req: Request) {
   try {
     const user = await requireUser(req);
-    const [, body] = (await Promise.all([requireSeccion(user, "cobro"), req.json().catch(() => null)])) as [void, Body | null];
+    const [, , body] = (await Promise.all([requireSeccion(user, "cobro"), rateLimit(user.uid, "cobro-generar", 60, 60 * 60 * 1000), req.json().catch(() => null)])) as [void, void, Body | null];
     const pdf = new URL(req.url).searchParams.get("format") === "pdf";
     if (pdf && !process.env.GOTENBERG_URL) throw new HttpError(503, "La conversión a PDF requiere configurar Gotenberg en el servidor.", "PDF_NO_CONFIGURADO");
     const p = body?.persona;

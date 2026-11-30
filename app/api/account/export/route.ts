@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { handleError, requireUser } from "@/lib/api";
+import { handleError, rateLimit, requireUser } from "@/lib/api";
 import { adminDb } from "@/lib/firebase/admin";
 
 export const runtime = "nodejs";
@@ -20,6 +20,8 @@ function plain(value: unknown): unknown {
 export async function GET(req: Request) {
   try {
     const user = await requireUser(req);
+    // Exportar lee todos los datos de la cuenta: con límite.
+    await rateLimit(user.uid, "exportar", 10, 60 * 60 * 1000);
     const db = adminDb();
     const byUid = (c: string) => db.collection(c).where("uid", "==", user.uid).get();
 
