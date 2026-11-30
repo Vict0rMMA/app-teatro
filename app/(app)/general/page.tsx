@@ -27,13 +27,17 @@ import { moda } from "@/lib/registro/calculo";
 import { withDefaults } from "@/lib/schemas";
 
 const MAX = 10 * 1024 * 1024;
+/** Título pequeño encima de cada control de la fila. */
+/** Los controles no heredan la negrilla ni las mayúsculas del título. */
+const NORMAL = "font-normal normal-case tracking-normal";
+const ETIQUETA = "flex flex-col gap-1 text-[11px] font-bold uppercase tracking-[0.05em] text-muted";
 const FUENTES = ["PatrickHand-Regular.ttf", "GochiHand-Regular.ttf"];
 
 const ROLES: Array<{ id: Rol; label: string }> = [
   { id: "A", label: "A · acomodador" },
   { id: "AC", label: "AC · apoyo" },
   { id: "C", label: "C · coordinador" },
-  { id: "G", label: "Coord. general (A + horas de C)" },
+  { id: "G", label: "Coord. general · se escribe A, con horas de coordinador" },
 ];
 
 interface FilaUI {
@@ -343,44 +347,51 @@ export default function CoordinacionGeneralPage() {
                     />
                     {f.persona ? (
                       <>
-                        {registro && (
-                          <Select
-                            value={String(f.enRegistro)}
-                            onChange={(e) => cambiar(i, { enRegistro: Number(e.target.value) })}
-                            className="w-auto min-w-[180px] max-w-[240px] flex-1"
-                            aria-label="Persona del REGISTRO"
-                          >
-                            <option value="-1">— No está en el REGISTRO —</option>
-                            {registro.personas.map((p, j) => (
-                              <option key={j} value={j}>
-                                {p.nombre}
-                                {usados.has(j) && j !== f.enRegistro ? " (ya elegida)" : ""}
-                              </option>
-                            ))}
-                          </Select>
-                        )}
-                        {!deRegistro && (
-                          <>
-                            <Select value={f.rol} onChange={(e) => cambiar(i, { rol: e.target.value as Rol })} className="w-auto min-w-[150px]" aria-label="Cargo">
-                              {ROLES.map((r) => (
-                                <option key={r.id} value={r.id}>
-                                  {r.label}
-                                </option>
-                              ))}
-                            </Select>
-                            <Input
-                              inputMode="decimal"
-                              value={f.horas}
-                              placeholder={v ? v.horas : "h"}
-                              onChange={(e) => cambiar(i, { horas: e.target.value.replace(/[^\d.,]/g, "") })}
-                              className="w-20"
-                              aria-label="Horas (solo si no son las del cargo)"
-                              title="Solo si esta persona tuvo otras horas"
-                            />
-                          </>
-                        )}
-                        <span className="tabular text-[12px] text-muted">{v ? `${v.cargo} · ${v.llegada} – ${v.salida} · ${v.horas} h · $${v.valor}` : "Falta la salida"}</span>
                         {!f.conFirma && <span className="text-[12px] font-bold text-warn">Sin firma</span>}
+                        {/* Controles con título, en su propio renglón y con anchos fijos (no se estiran). */}
+                        <div className="flex w-full flex-wrap items-end gap-x-3 gap-y-2 pl-[52px]">
+                          {registro && (
+                            <label className={ETIQUETA + " w-[240px] max-w-full"}>
+                              Persona del REGISTRO
+                              <Select className={NORMAL} value={String(f.enRegistro)} onChange={(e) => cambiar(i, { enRegistro: Number(e.target.value) })}>
+                                <option value="-1">— No está en el REGISTRO —</option>
+                                {registro.personas.map((p, j) => (
+                                  <option key={j} value={j}>
+                                    {p.nombre}
+                                    {usados.has(j) && j !== f.enRegistro ? " (ya elegida)" : ""}
+                                  </option>
+                                ))}
+                              </Select>
+                            </label>
+                          )}
+                          {!deRegistro && (
+                            <>
+                              <label className={ETIQUETA + " w-[300px] max-w-full"}>
+                                Cargo
+                                <Select className={NORMAL} value={f.rol} onChange={(e) => cambiar(i, { rol: e.target.value as Rol })}>
+                                  {ROLES.map((r) => (
+                                    <option key={r.id} value={r.id}>
+                                      {r.label}
+                                    </option>
+                                  ))}
+                                </Select>
+                              </label>
+                              <label className={ETIQUETA + " w-[130px]"} title="Solo si esta persona tuvo otras horas distintas a las de su cargo">
+                                Otras horas
+                                <Input className={NORMAL} inputMode="decimal" value={f.horas} placeholder="Opcional" onChange={(e) => cambiar(i, { horas: e.target.value.replace(/[^\d.,]/g, "") })} />
+                              </label>
+                            </>
+                          )}
+                          <p className="tabular pb-2 text-[12px] text-muted">
+                            {v ? (
+                              <>
+                                <span className="font-bold text-fg">Se escribe:</span> {v.cargo} · {v.llegada} – {v.salida} · {v.horas} h · ${v.valor}
+                              </>
+                            ) : (
+                              "Falta la salida"
+                            )}
+                          </p>
+                        </div>
                       </>
                     ) : (
                       <span className="text-[12px] text-muted">{f.yaLlena ? "Ya tiene datos escritos" : "Vacía"}</span>
