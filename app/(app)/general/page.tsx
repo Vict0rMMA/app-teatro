@@ -19,6 +19,7 @@ import {
   type PaginaGeo,
   type PersonaRegistro,
   type Rol,
+  type Trazo,
   type Valores,
 } from "@/lib/general/completar";
 import { formatMiles } from "@/lib/format";
@@ -31,6 +32,8 @@ const MAX = 10 * 1024 * 1024;
 const NORMAL = "font-normal normal-case tracking-normal";
 const ETIQUETA = "flex flex-col gap-1 text-[11px] font-bold uppercase tracking-[0.05em] text-muted";
 const FUENTES = ["PatrickHand-Regular.ttf", "GochiHand-Regular.ttf"];
+/** Nombre de cada letra tal como lo ve Word (van incrustadas en el .docx). */
+const NOMBRES_FUENTES = ["Patrick Hand", "Gochi Hand"];
 
 const ROLES: Array<{ id: Rol; label: string }> = [
   { id: "A", label: "A · acomodador" },
@@ -245,7 +248,7 @@ export default function CoordinacionGeneralPage() {
   }
 
   /** Arma el PDF completo con lo que hay en pantalla (misma semilla = misma letra). */
-  async function armar(): Promise<{ out: Uint8Array; total: boolean } | null> {
+  async function armar(): Promise<{ out: Uint8Array; total: boolean; trazos: Trazo[]; geos: PaginaGeo[] } | null> {
     if (!hoja || !paginas || !listo || !fuentes || !personas.length) return null;
     const elegidas: FilaElegida[] = personas.map((f) => {
       const c = paginas[f.pagina].tabla.filas[f.fila].celdas;
@@ -262,7 +265,7 @@ export default function CoordinacionGeneralPage() {
     const geos: PaginaGeo[] = [];
     paginas.forEach((p) => (geos[p.n] = p.geo));
     const { escribirPdf } = await import("@/lib/general/escribir");
-    return { out: await escribirPdf(hoja.bytes, plan.trazos, geos, fuentes, semilla), total: !!total };
+    return { out: await escribirPdf(hoja.bytes, plan.trazos, geos, fuentes, semilla), total: !!total, trazos: plan.trazos, geos };
   }
 
   // Vista previa en vivo: cualquier cambio (horario, valor, cargo, persona) redibuja la hoja.
@@ -299,8 +302,15 @@ export default function CoordinacionGeneralPage() {
       if (formato === "pdf") {
         saveBlob(new Blob([new Uint8Array(r.out)], { type: "application/pdf" }), `${hoja.nombre}-completo.pdf`);
       } else {
-        const [{ paginasComoImagen }, { paginasAWord }] = await Promise.all([import("@/lib/general/navegador"), import("@/lib/general/word")]);
-        saveBlob(await paginasAWord(await paginasComoImagen(r.out)), `${hoja.nombre}-completo.docx`);
+        // Word editable: de fondo la hoja original y cada dato en su cuadro de texto, en su celda.
+        const [{ paginasComoImagen }, { hojaEditableAWord }] = await Promise.all([import("@/lib/general/navegador"), import("@/lib/general/word")]);
+        const fondos = await paginasComoImagen(hoja.bytes);
+        const cajas = r.trazos.map((t) => {
+          const k = r.geos[t.pagina].pxPorPt;
+          return { pagina: t.pagina, x: t.celda.x0 / k, y: t.celda.y0 / k, ancho: (t.celda.x1 - t.celda.x0) / k, alto: (t.celda.y1 - t.celda.y0) / k, texto: t.texto, pluma: t.pluma };
+        });
+        const letras = FUENTES.map((_, i) => ({ nombre: NOMBRES_FUENTES[i], bytes: fuentes[i] }));
+        saveBlob(await hojaEditableAWord(fondos, cajas, letras, semilla), `${hoja.nombre}-completo.docx`);
       }
       toast.success(formato === "pdf" ? "PDF descargado" : "Word descargado", r.total ? undefined : "No había fila libre para el Total; escríbelo a mano.");
     } catch {
