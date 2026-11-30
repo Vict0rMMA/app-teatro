@@ -47,8 +47,7 @@ export default function PrivacidadPage() {
             </li>
             <li>
               Historial de hojas (Planilla Teatro, OPC y SLYA): al descargar una hoja se guarda el evento, la fecha, la dependencia, el centro de
-              costos y, por persona, nombre, cargo, llegada, salida, horas y valor. Nunca la hoja firmada, cédulas, teléfonos ni firmas. Puedes
-              borrar cada hoja desde el historial.
+              costos y, por persona, nombre, cargo, llegada, salida, horas y valor. La hoja firmada nunca se guarda en el servidor; sus firmas solo se agregan a la base si marcas la autorización individual para reutilizarlas. Cédulas y teléfonos no se conservan con la hoja. Puedes borrar cada hoja desde el historial.
             </li>
             <li>
               Base de firmas (opcional): nombre, firma PNG, fecha y registro del consentimiento. Si lo activas para una persona, también puedes
