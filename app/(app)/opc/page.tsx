@@ -1687,6 +1687,32 @@ export default function PlanillaOpcPage() {
                       <span className="text-muted">Lista para descargar.</span>
                     )}
                   </p>
+                  {conHoja && (
+                    <p
+                      className={cx(
+                        "mt-2 border-l-2 pl-3 text-[12px] leading-relaxed",
+                        sinFirma.length
+                          ? "border-warn"
+                          : "border-border text-muted",
+                      )}
+                    >
+                      {sinFirma.length ? (
+                        <>
+                          <span className="font-bold">
+                            Sin firma:{" "}
+                            {sinFirma.length === 1
+                              ? "1 persona"
+                              : `${sinFirma.length} personas`}
+                            .
+                          </span>{" "}
+                          Descarga el <span className="font-bold">Word</span>{" "}
+                          para agregar la firma a mano.
+                        </>
+                      ) : (
+                        <>¿Hay que corregir algo a mano? Descarga el Word.</>
+                      )}
+                    </p>
+                  )}
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <Button
@@ -1847,6 +1873,32 @@ export default function PlanillaOpcPage() {
               )}
               {faltaOpc && (
                 <p className="mt-2 text-[12px] text-muted">{faltaOpc}</p>
+              )}
+              {conHoja && (
+                <p
+                  className={cx(
+                    "mt-3 border-l-2 pl-3 text-[12px] leading-relaxed",
+                    sinFirma.length
+                      ? "border-warn"
+                      : "border-border text-muted",
+                  )}
+                >
+                  {sinFirma.length ? (
+                    <>
+                      <span className="font-bold">
+                        Sin firma:{" "}
+                        {sinFirma.length === 1
+                          ? "1 persona"
+                          : `${sinFirma.length} personas`}
+                        .
+                      </span>{" "}
+                      Descarga el <span className="font-bold">Word</span> para
+                      agregar la firma a mano.
+                    </>
+                  ) : (
+                    <>¿Hay que corregir algo a mano? Descarga el Word.</>
+                  )}
+                </p>
               )}
               {conHoja && personal.length > 0 && (
                 <BotonOtraLetra
