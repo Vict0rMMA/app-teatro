@@ -17,6 +17,8 @@ import { withDefaults } from "@/lib/schemas";
 /** Persona de la planilla OPC. Llegada/salida vacías = las del evento; horas/valor vacíos = calculados. */
 interface Persona {
   id: number;
+  /** el coordinador del evento también va en la OPC, con su valor por hora */
+  coord: boolean;
   nombre: string;
   cedula: string;
   telefono: string;
@@ -54,7 +56,7 @@ interface Borrador {
 
 const VACIA: Dependencia = { dependencia: "", centroCostos: "", area: "", proyecto: "", cuenta: "" };
 let siguiente = 1;
-const nuevaPersona = (p: Partial<Persona> = {}): Persona => ({ id: siguiente++, nombre: "", cedula: "", telefono: "", llegada: "", salida: "", horas: "", valor: "", ...p });
+const nuevaPersona = (p: Partial<Persona> = {}): Persona => ({ id: siguiente++, coord: false, nombre: "", cedula: "", telefono: "", llegada: "", salida: "", horas: "", valor: "", ...p });
 const nuevoEvento = (p: Partial<EventoSlya> = {}): EventoSlya => ({ id: siguiente++, evento: "", fecha: "", llegada: "", salida: "", horas: "", valor: "", ...p });
 
 const numero = (s: string) => {
@@ -92,7 +94,8 @@ export default function PlanillaOpcPage() {
   const [personal, setPersonal] = useState<Persona[]>([nuevaPersona()]);
   const [slyaCoordinador, setSlyaCoordinador] = useState(profile.nombre ?? "");
   const [cedulaCoordinador, setCedulaCoordinador] = useState("");
-  const [slyaValorHora, setSlyaValorHora] = useState("");
+  // Valor por hora del coordinador: su fila en la OPC y la SLYA (en los formatos llenos: 2 h = 22.000).
+  const [slyaValorHora, setSlyaValorHora] = useState("11.000");
   const [eventos, setEventos] = useState<EventoSlya[]>([nuevoEvento()]);
   const [leyendo, setLeyendo] = useState(false);
   const [registroNombre, setRegistroNombre] = useState("");
@@ -194,7 +197,7 @@ export default function PlanillaOpcPage() {
       if (data.horaCitacion) setHoraCitacion(String(data.horaCitacion));
       if (data.horaEvento) setHoraEvento(String(data.horaEvento));
       if (data.salida) setHoraFin(String(data.salida));
-      const filas = (data.personal as Array<{ nombre: string; cedula: string; telefono: string; llegada: string | null; salida: string | null; horas: number | null }>)
+      const filas = (data.personal as Array<{ nombre: string; cedula: string; telefono: string; cargo: string; llegada: string | null; salida: string | null; horas: number | null }>)
         .filter((p) => p.nombre?.trim())
         .map((p) => {
           // Quien trae horas distintas: su llegada sale de su salida menos sus horas.
@@ -202,6 +205,7 @@ export default function PlanillaOpcPage() {
           const fin = salida || data.salida || "";
           const llegada = p.llegada ?? (p.horas && fin ? fromMin(toMin(fin) - p.horas * 60) : "");
           return nuevaPersona({
+            coord: p.cargo === "C",
             nombre: titleCase(p.nombre),
             cedula: soloDigitos(p.cedula ?? ""),
             telefono: soloDigitos(p.telefono ?? ""),
@@ -210,7 +214,8 @@ export default function PlanillaOpcPage() {
           });
         });
       if (!filas.length) throw new Error("El registro no trae personal.");
-      setPersonal(filas);
+      // El coordinador va primero, como en los formatos llenos.
+      setPersonal([...filas.filter((x) => x.coord), ...filas.filter((x) => !x.coord)]);
       setRegistroNombre(`${f.name} · ${filas.length} personas`);
     } catch (e) {
       setError((e as Error).message);
@@ -221,7 +226,8 @@ export default function PlanillaOpcPage() {
 
   const vh = Number(soloDigitos(valorHora)) || 0;
   const vhSlya = Number(soloDigitos(slyaValorHora)) || 0;
-  const calcPersonal = personal.map((p) => efectivos(p, horaCitacion, horaFin, vh));
+  const calcPersonal = personal.map((p) => efectivos(p, horaCitacion, horaFin, p.coord ? vhSlya : vh));
+  const hayCoordinador = personal.some((p) => p.coord);
   const calcEventos = eventos.map((e) => efectivos(e, "", "", vhSlya));
   const totalOpc = calcPersonal.reduce((a, f) => a + (f.valor ?? 0), 0);
   const totalSlya = calcEventos.reduce((a, f) => a + (f.valor ?? 0), 0);
@@ -379,6 +385,9 @@ export default function PlanillaOpcPage() {
           <Field label="Valor por hora">
             {(id) => <Input id={id} inputMode="numeric" value={valorHora} onChange={(e) => setValorHora(formatMiles(e.target.value))} />}
           </Field>
+          <Field label="Valor hora coordinador" hint="Tu fila en la OPC y la SLYA">
+            {(id) => <Input id={id} inputMode="numeric" value={slyaValorHora} onChange={(e) => setSlyaValorHora(formatMiles(e.target.value))} />}
+          </Field>
         </div>
       </section>
 
@@ -388,10 +397,10 @@ export default function PlanillaOpcPage() {
           <h2 className="text-[17px] font-bold">3. Personal</h2>
           <p className="text-[13px] text-muted">
             {personasValidas.length} {personasValidas.length === 1 ? "persona" : "personas"} · Total <span className="font-bold text-fg">${valorOpc(totalOpc) || "0"}</span>
-            {personasValidas.length > 6 && ` · ${Math.ceil(personasValidas.length / 6)} hojas`}
+            {personasValidas.length > 10 && ` · ${Math.ceil(personasValidas.length / 10)} hojas`}
           </p>
         </div>
-        <p className="mt-1 text-[13px] text-muted">Llegada y salida salen del evento; horas y valor se calculan solos. Cambia cualquiera si alguien tuvo otro horario. La firma queda en blanco.</p>
+        <p className="mt-1 text-[13px] text-muted">Llegada y salida salen del evento; horas y valor se calculan solos. Cambia cualquiera si alguien tuvo otro horario. Marca «Coord.» en tu fila para pagarla con el valor hora coordinador. Hasta 10 personas por hoja; la firma queda en blanco.</p>
         <div className="mt-4 hidden grid-cols-[1.7fr_1.1fr_1.1fr_0.95fr_0.95fr_0.6fr_0.9fr_36px] gap-2 px-0.5 text-[11px] font-bold uppercase tracking-[0.05em] text-muted lg:grid">
           <span>Nombre</span>
           <span>Cédula</span>
@@ -408,7 +417,13 @@ export default function PlanillaOpcPage() {
             return (
               <li key={p.id} className="grid grid-cols-2 gap-2 py-3 sm:grid-cols-4 lg:grid-cols-[1.7fr_1.1fr_1.1fr_0.95fr_0.95fr_0.6fr_0.9fr_36px] lg:py-1">
                 <Celda etiqueta="Nombre" className="col-span-2 sm:col-span-4 lg:col-span-1">
-                  <Input aria-label="Nombre" value={p.nombre} onChange={(e) => cambiarP(p.id, { nombre: e.target.value })} placeholder={`Persona ${i + 1}`} />
+                  <div className="flex items-center gap-2">
+                    <Input aria-label="Nombre" value={p.nombre} onChange={(e) => cambiarP(p.id, { nombre: e.target.value })} placeholder={`Persona ${i + 1}`} />
+                    <label className="flex shrink-0 items-center gap-1.5 text-[12px] font-bold text-muted" title="Coordinador: se paga con el valor hora coordinador">
+                      <input type="checkbox" checked={p.coord} onChange={(e) => cambiarP(p.id, { coord: e.target.checked })} className="h-4 w-4 accent-[rgb(var(--brand))]" />
+                      Coord.
+                    </label>
+                  </div>
                 </Celda>
                 <Celda etiqueta="Cédula">
                   <Input aria-label="Cédula" inputMode="numeric" value={p.cedula} onChange={(e) => cambiarP(p.id, { cedula: soloDigitos(e.target.value).slice(0, 12) })} />
@@ -442,22 +457,30 @@ export default function PlanillaOpcPage() {
             );
           })}
         </ul>
-        <Button className="mt-3" icon={<IconPlus width={16} height={16} />} onClick={() => setPersonal((l) => [...l, nuevaPersona()])}>
-          Agregar persona
-        </Button>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button icon={<IconPlus width={16} height={16} />} onClick={() => setPersonal((l) => [...l, nuevaPersona()])}>
+            Agregar persona
+          </Button>
+          {!hayCoordinador && (
+            <Button
+              variant="ghost"
+              icon={<IconPlus width={16} height={16} />}
+              onClick={() => setPersonal((l) => [nuevaPersona({ coord: true, nombre: coordinador || slyaCoordinador }), ...l.filter((x) => x.nombre.trim())])}
+            >
+              Agregarme como coordinador
+            </Button>
+          )}
+        </div>
       </section>
 
       {/* 4 · SLYA */}
       <section className="border-t border-border pb-8 pt-6">
         <h2 className="text-[17px] font-bold">4. Coordinador · planilla SLYA</h2>
-        <p className="mt-1 text-[13px] text-muted">Una fila por evento que hiciste en esta dependencia (hasta 12 por hoja). Usa la dependencia, el centro de costos y la cuenta del paso 1.</p>
-        <div className="mt-4 grid gap-4 sm:grid-cols-3">
+        <p className="mt-1 text-[13px] text-muted">Una fila por evento que hiciste en esta dependencia (hasta 12 por hoja). Usa la dependencia, el centro de costos y la cuenta del paso 1, y el valor hora coordinador del paso 2.</p>
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <Field label="Nombre del coordinador">{(id) => <Input id={id} value={slyaCoordinador} onChange={(e) => setSlyaCoordinador(e.target.value)} />}</Field>
           <Field label="Cédula del coordinador" hint="No se guarda">
             {(id) => <Input id={id} inputMode="numeric" value={cedulaCoordinador} onChange={(e) => setCedulaCoordinador(soloDigitos(e.target.value).slice(0, 12))} />}
-          </Field>
-          <Field label="Valor por hora del coordinador" hint="Si lo dejas vacío, escribe el valor de cada evento">
-            {(id) => <Input id={id} inputMode="numeric" value={slyaValorHora} onChange={(e) => setSlyaValorHora(formatMiles(e.target.value))} />}
           </Field>
         </div>
         <div className="mt-5 hidden grid-cols-[2.2fr_1.1fr_0.95fr_0.95fr_0.6fr_0.9fr_36px] gap-2 px-0.5 text-[11px] font-bold uppercase tracking-[0.05em] text-muted lg:grid">

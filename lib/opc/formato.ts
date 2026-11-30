@@ -1,13 +1,12 @@
 /** Formatos tal como se escriben a mano en las planillas OPC y SLYA (sin dependencias pesadas). */
 
-/** "09:00" → "9:00 am", "12:00" → "12:00 m", "17:30" → "5:30 pm". */
+/** "09:00" → "8:00 AM", "12:00" → "12:00 PM", "17:30" → "5:30 PM" (como se escribe en las planillas). */
 export function horaOpc(hhmm: string | null | undefined): string {
   const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm ?? "");
   if (!m) return "";
   const h = Number(m[1]);
   const min = m[2];
-  if (h === 12 && min === "00") return "12:00 m";
-  return `${h % 12 === 0 ? 12 : h % 12}:${min} ${h >= 12 ? "pm" : "am"}`;
+  return `${h % 12 === 0 ? 12 : h % 12}:${min} ${h >= 12 ? "PM" : "AM"}`;
 }
 
 /** "2026-10-17" → "17/10/2026". */

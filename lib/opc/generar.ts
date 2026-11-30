@@ -4,7 +4,7 @@
  *  - SLYA (personal coordinador): los eventos del coordinador en una dependencia, 12 por página.
  * Se carga la plantilla y se dibuja encima; no se cambia nada más del PDF. Nada se guarda.
  */
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument, rgb, StandardFonts, type PDFPage, type PDFFont } from "pdf-lib";
 import type { PaginaGeo, Trazo } from "@/lib/general/completar";
 import { escribirPdf } from "@/lib/general/escribir";
 import { fechaOpc, horaOpc, horasOpc, totalValor, valorOpc } from "./formato";
@@ -83,13 +83,42 @@ const enCelda = (pagina: number, c: Columna, f: { y0: number; y1: number }, text
   escala: 0.72,
 });
 
-/** Documento con `n` copias de la página de la plantilla (sin tocar su contenido). */
-async function copias(plantilla: Uint8Array, n: number): Promise<Uint8Array> {
+/**
+ * Amplía la tabla de la OPC de 6 a 10 filas, como la llena la coordinación: tapa la fila Total original,
+ * dibuja las filas 7 a 10 con el mismo trazo (rectángulos de 0,48 pt) y numeración (Arial 8 pt), y pone
+ * la fila Total debajo. El resto de la plantilla no se toca.
+ */
+function ampliarOpc(page: PDFPage, arial: PDFFont) {
+  const negro = rgb(0, 0, 0);
+  const g = 0.48;
+  const rect = (x0: number, y0: number, x1: number, y1: number, color = negro) =>
+    page.drawRectangle({ x: x0, y: ALTO_PAGINA - y1, width: x1 - x0, height: y1 - y0, color });
+  const t = OPC.totalOriginal;
+  rect(t.x0, t.y0, t.x1, t.y1, rgb(1, 1, 1));
+  const xs = OPC.bordesX;
+  const nuevas = OPC.filas.slice(OPC.filasPlantilla);
+  nuevas.forEach((f, i) => {
+    for (const x of xs) rect(x, f.y0, x + g, f.y1);
+    rect(xs[0], f.y1, xs[xs.length - 1] + g, f.y1 + g);
+    const n = String(OPC.filasPlantilla + i + 1);
+    page.drawText(n, { x: n.length > 1 ? 47.8 : 50.04, y: ALTO_PAGINA - (f.y0 + 12.4), size: 8.04, font: arial, color: negro });
+  });
+  // Fila Total: solo las dos celdas de horas y valor, como en la plantilla.
+  const tot = OPC.total;
+  for (const x of [xs[6], xs[7], xs[8]]) rect(x, tot.y0, x + g, tot.y1);
+  rect(xs[6], tot.y1, xs[8] + g, tot.y1 + g);
+  page.drawText("Total", { x: 458.11, y: ALTO_PAGINA - (tot.y0 + 12.1), size: 8.04, font: arial, color: negro });
+}
+
+/** Documento con `n` copias de la página de la plantilla (en la OPC, con la tabla ampliada). */
+async function copias(plantilla: Uint8Array, n: number, ampliar = false): Promise<Uint8Array> {
   const origen = await PDFDocument.load(plantilla);
   const doc = await PDFDocument.create();
+  const arial = ampliar ? await doc.embedFont(StandardFonts.Helvetica) : null;
   for (let i = 0; i < n; i++) {
     const [p] = await doc.copyPages(origen, [0]);
     doc.addPage(p);
+    if (arial) ampliarOpc(p, arial);
   }
   return doc.save();
 }
@@ -139,7 +168,7 @@ export function trazosOpc(d: DatosOpc): { paginas: number; trazos: Trazo[] } {
 
 export async function generarOpc(d: DatosOpc, plantilla: Uint8Array, fuentes: Uint8Array[], semilla: number): Promise<Uint8Array> {
   const { paginas, trazos } = trazosOpc(d);
-  return escribirPdf(await copias(plantilla, paginas), trazos, Array.from({ length: paginas }, () => GEO), fuentes, semilla);
+  return escribirPdf(await copias(plantilla, paginas, true), trazos, Array.from({ length: paginas }, () => GEO), fuentes, semilla);
 }
 
 /** Qué se escribe y dónde en la SLYA (sin dibujar): páginas y trazos. */

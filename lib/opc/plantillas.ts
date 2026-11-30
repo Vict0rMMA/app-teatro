@@ -35,7 +35,9 @@ export const OPC = {
     horaFin: { x0: 601.6, x1: 736.2, linea: 247.2 },
     firmaCoordinador: { x0: 213.2, x1: 513.2, linea: 285.1 },
   } satisfies Record<string, Linea>,
-  filas: filas([363.8, 382.6, 401.5, 420.3, 439.1, 458.0, 477.0]),
+  // La plantilla trae 6 filas; se amplía a 10 como la usa la coordinación (ver ampliarOpc), con el mismo
+  // paso de 18,84 pt, y la fila Total baja debajo de la 10.
+  filas: filas([363.8, 382.6, 401.5, 420.3, 439.1, 458.0, 477.0, 495.84, 514.68, 533.52, 552.36]),
   columnas: {
     nombre: { x0: 62.8, x1: 229.9 },
     cedula: { x0: 229.9, x1: 286.7 },
@@ -46,8 +48,12 @@ export const OPC = {
     valor: { x0: 488.0, x1: 539.0 },
     // FIRMA (539.0–760.1) siempre queda en blanco: la firma cada persona.
   } satisfies Record<string, Columna>,
-  /** Celda del valor total (la de las horas tiene impreso "Total"). */
-  total: { x0: 488.0, x1: 539.0, y0: 477.0, y1: 495.0 },
+  /** Celda del valor total, ya ampliada (la de las horas lleva "Total"). */
+  total: { x0: 488.0, x1: 539.0, y0: 552.36, y1: 570.36 },
+  /** Para ampliar la tabla: bordes de columna (con FIRMA) y la fila Total original que se tapa. */
+  bordesX: [41.4, 62.76, 229.94, 286.73, 343.37, 394.37, 445.39, 487.99, 538.99, 760.08],
+  totalOriginal: { x0: 444.9, x1: 540.0, y0: 477.6, y1: 496.0 },
+  filasPlantilla: 6,
 } as const;
 
 export const SLYA = {
