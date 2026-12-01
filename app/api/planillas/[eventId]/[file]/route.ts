@@ -25,7 +25,8 @@ function send(buf: Buffer, type: string, name: string) {
  * Regenera y descarga una planilla guardada: llaves | colillas | evaluacion | registro | zip.
  * Los .docx no se almacenan; se arman con los datos del evento.
  */
-export async function GET(req: Request, { params }: { params: { eventId: string; file: string } }) {
+export async function GET(req: Request, { params: p }: { params: Promise<{ eventId: string; file: string }> }) {
+  const params = await p;
   try {
     const user = await requireUser(req);
     await requireSeccion(user, "planillas");

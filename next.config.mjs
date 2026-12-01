@@ -16,15 +16,13 @@ const nextConfig = {
       { source: "/__/firebase/:path*", destination: `https://${proyecto}.firebaseapp.com/__/firebase/:path*` },
     ];
   },
-  experimental: {
-    serverComponentsExternalPackages: ["pdf-parse", "firebase-admin"],
-    // Las rutas que generan .docx leen /templates en tiempo de ejecución.
-    outputFileTracingIncludes: {
+  serverExternalPackages: ["pdf-parse", "firebase-admin"],
+  // Las rutas que generan .docx leen /templates en tiempo de ejecución.
+  outputFileTracingIncludes: {
       "/api/generate": ["./templates/**/*"],
       "/api/planillas/[eventId]/[file]": ["./templates/**/*"],
       "/api/cuenta-cobro/generar": ["./plantilla/**/*"],
       "/api/opc/generar": ["./templates/opc/**/*", "./public/fonts/manuscrita/*.ttf"],
-    },
   },
 };
 

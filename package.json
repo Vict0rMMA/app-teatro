@@ -23,7 +23,7 @@
     "firebase": "^13.4.0",
     "firebase-admin": "^13.10.0",
     "jszip": "^3.10.2",
-    "next": "^14.2.35",
+    "next": "15.5.29",
     "pdf-lib": "^1.17.1",
     "pdf-parse": "^1.1.1",
     "pdfjs-dist": "^4.10.38",
@@ -41,10 +41,16 @@
     "@types/react-dom": "^18.3.7",
     "autoprefixer": "^10.7.0",
     "eslint": "^8.57.1",
-    "eslint-config-next": "^14.2.35",
+    "eslint-config-next": "15.5.29",
     "postcss": "^8.5.33",
     "tailwindcss": "^3.4.19",
     "typescript": "^5.9.3",
     "vitest": "^5.1.1"
+  },
+  "overrides": {
+    "xmldom": "npm:@xmldom/xmldom@0.8.15",
+    "@grpc/grpc-js": "^1.13.6",
+    "uuid": "^11.1.1",
+    "postcss": "^8.5.33"
   }
 }

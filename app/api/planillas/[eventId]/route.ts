@@ -7,7 +7,8 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /** Elimina la planilla con todo lo conectado: su personal y las horas que generó en Mis horas. */
-export async function DELETE(req: Request, { params }: { params: { eventId: string } }) {
+export async function DELETE(req: Request, { params: p }: { params: Promise<{ eventId: string }> }) {
+  const params = await p;
   try {
     const user = await requireUser(req);
     await requireSeccion(user, "planillas");

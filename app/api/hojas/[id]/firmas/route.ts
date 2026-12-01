@@ -6,7 +6,8 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /** Firmas hechas en el equipo para UNA hoja de esta cuenta (para verlas en el Historial). */
-export async function GET(req: Request, { params }: { params: { id: string } }) {
+export async function GET(req: Request, { params: p }: { params: Promise<{ id: string }> }) {
+  const params = await p;
   try {
     const user = await requireUser(req);
     await requireAlgunaSeccion(user, ["general", "opc"]);
