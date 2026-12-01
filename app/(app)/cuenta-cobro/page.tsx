@@ -15,9 +15,13 @@ export default function CuentaCobroPage() {
   useEffect(() => watchWorkLogs(user.uid, setLogs), [user.uid]);
   const registros = useMemo(() => (logs ? workLogsARegistros(logs) : null), [logs]);
 
-  const dia = new Date().getDate();
+  // El día se toma en el equipo al abrir la página (la página se prepara de antemano en el servidor).
+  const [dia, setDia] = useState<number | null>(null);
+  useEffect(() => setDia(new Date().getDate()), []);
   const contexto =
-    dia === 25
+    dia === null
+      ? "Se reciben hasta el día 25 de cada mes."
+      : dia === 25
       ? "Hoy es el último día para enviarla (se reciben hasta el 25)."
       : dia < 25
         ? `Se reciben hasta el día 25: te ${25 - dia === 1 ? "queda 1 día" : `quedan ${25 - dia} días`} este mes.`
