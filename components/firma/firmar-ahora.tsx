@@ -6,8 +6,7 @@ import { SignatureCanvas, type SignatureCanvasHandle } from "./signature-canvas"
 
 /**
  * La persona firma SU fila en el equipo (dedo, lápiz o mouse) en ese momento. La firma va solo en su
- * casilla de esta planilla; al descargar se guarda junto a esa planilla (Historial de hojas) y nunca se
- * usa en otra. Se usa en la Planilla Teatro y en la OPC.
+ * casilla de esta planilla y no se guarda en ningún lado. Se usa en la Planilla Teatro y en la OPC.
  */
 export function FirmarAhora({ nombre, onListo, onCancelar }: { nombre: string; onListo: (png: Uint8Array | null) => void; onCancelar: () => void }) {
   const lienzo = useRef<SignatureCanvasHandle>(null);

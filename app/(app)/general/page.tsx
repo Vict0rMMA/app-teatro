@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSession } from "@/components/auth-provider";
 import { saveBlob } from "@/components/hooks";
-import { aBase64, guardarEnHistorial } from "@/lib/hojas-cliente";
 import { FirmarAhora } from "@/components/firma/firmar-ahora";
 import { borrarBorrador, guardarBorrador, leerBorrador } from "@/lib/borrador";
 import { IconAlert, IconCheck, IconDownload, IconFile, IconUpload } from "@/components/icons";
@@ -62,7 +61,7 @@ interface FilaUI {
   texto: string;
   /** corrección hecha en la app: se tapa lo escrito en esa celda y se escribe esto (cédula y teléfono no se guardan) */
   corr?: { nombre?: string; cedula?: string; telefono?: string };
-  /** firma que la persona hizo en el equipo (su fila, en ese momento); se guarda con esta planilla al descargar */
+  /** firma que la persona hizo en el equipo (su fila, en ese momento); va solo en esta planilla */
   firmaDibujada?: Uint8Array;
 }
 
@@ -461,31 +460,6 @@ export default function CoordinacionGeneralPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clave]);
 
-  /** Guarda esta hoja en el Historial de hojas (sin cédulas ni teléfonos). */
-  function registrarHoja() {
-    if (!hoja) return;
-    guardarEnHistorial({
-      tipo: "teatro",
-      clave: hoja.nombre,
-      evento,
-      fecha,
-      personas: personas.map((f) => {
-        const v = valores(f);
-        const nombre = registro && f.enRegistro >= 0 ? registro.personas[f.enRegistro].nombre : f.corr?.nombre?.trim() || f.texto || `Fila ${f.fila + 1}`;
-        return { nombre: nombre.slice(0, 80), cargo: v?.cargo ?? "", llegada: v?.llegada ?? "", salida: v?.salida ?? "", horas: v?.horasNum ?? null, valor: v?.valorNum ?? null };
-      }),
-      totalHoras: resumen?.horas ?? 0,
-      totalValor: resumen?.valor ?? 0,
-      firmas: filas
-        .filter((f) => f.persona && f.firmaDibujada)
-        .map((f) => ({
-          fila: f.fila + 1 + f.pagina * 1000,
-          nombre: (registro && f.enRegistro >= 0 ? registro.personas[f.enRegistro].nombre : f.corr?.nombre?.trim() || f.texto || `Fila ${f.fila + 1}`).slice(0, 80),
-          png: aBase64(f.firmaDibujada!),
-        })),
-    });
-  }
-
   /** Abre el menú Compartir del iPad/tableta con el PDF listo (Goodnotes, Notability, Archivos, WhatsApp…). */
   async function compartir() {
     if (!hoja) return;
@@ -494,7 +468,6 @@ export default function CoordinacionGeneralPage() {
     const archivo = new File([new Uint8Array(listoPdf)], `${hoja.nombre}-completo.pdf`, { type: "application/pdf" });
     try {
       await navigator.share({ files: [archivo], title: archivo.name });
-      registrarHoja();
     } catch (e) {
       if ((e as Error)?.name === "AbortError") return; // cerró el menú
       saveBlob(archivo, archivo.name);
@@ -539,7 +512,6 @@ export default function CoordinacionGeneralPage() {
         const letras = FUENTES.map((_, i) => ({ nombre: NOMBRES_FUENTES[i], bytes: fuentes[i] }));
         saveBlob(await hojaEditableAWord(fondos, cajas, letras, semilla, originales), `${hoja.nombre}-completo.docx`);
       }
-      registrarHoja();
       toast.success(formato === "pdf" ? "PDF descargado" : "Word descargado", r.total ? undefined : "No había fila libre para el Total; escríbelo a mano.");
     } catch {
       toast.error("No se pudo completar", "Intenta de nuevo o sube el PDF original.");
