@@ -105,11 +105,6 @@ export default function HistorialHojasPage() {
         description="Cada Planilla Teatro, OPC y SLYA que descargas queda aquí: evento, personas, horas y valores. Sin cédulas ni teléfonos."
       />
 
-      <nav aria-label="Historial de hojas" className="mb-5 inline-flex rounded-ctl border border-border bg-surface p-1 text-[13px]">
-        <Link href="/hojas" aria-current="page" className="rounded-[5px] bg-brand px-3 py-2 font-medium text-brand-fg">Historial</Link>
-        <Link href="/personal" className="rounded-[5px] px-3 py-2 font-medium text-muted hover:text-fg">Firmas autorizadas</Link>
-      </nav>
-
       <div className="flex flex-wrap items-center gap-2 border-t border-border pt-5">
         <div
           role="tablist"

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { handleError, HttpError, rateLimit, requireAlgunaSeccion, requireSeccion, requireUser } from "@/lib/api";
+import { handleError, HttpError, rateLimit, requireAlgunaSeccion, requireUser } from "@/lib/api";
 import { adminDb } from "@/lib/firebase/admin";
 import { hojaSchema, idHoja, type HojaGuardada } from "@/lib/hojas";
 
@@ -13,7 +13,7 @@ const SECCIONES = ["general", "opc"] as const;
 export async function GET(req: Request) {
   try {
     const user = await requireUser(req);
-    await requireSeccion(user, "hojas");
+    await requireAlgunaSeccion(user, [...SECCIONES]);
     const snap = await adminDb().collection("hojas").where("uid", "==", user.uid).limit(500).get();
     const hojas = snap.docs
       .map((d) => {
@@ -58,7 +58,7 @@ export async function POST(req: Request) {
 export async function DELETE(req: Request) {
   try {
     const user = await requireUser(req);
-    await requireSeccion(user, "hojas");
+    await requireAlgunaSeccion(user, [...SECCIONES]);
     const id = new URL(req.url).searchParams.get("id") ?? "";
     if (!/^[\w-]{10,200}$/.test(id)) throw new HttpError(400, "Hoja inválida.");
     const ref = adminDb().collection("hojas").doc(id);

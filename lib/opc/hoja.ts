@@ -24,8 +24,6 @@ export interface FilaHoja {
   y0: number;
   y1: number;
   conNombre: boolean;
-  conCedula: boolean;
-  conTelefono: boolean;
   conFirma: boolean;
   /** ya trae algo en LLEGADA…VALOR: no se toca */
   yaLlena: boolean;
@@ -100,8 +98,6 @@ export function detectarHojaOpc(r: RasterPt): HojaDetectada | null {
     y0: f.y0,
     y1: f.y1,
     conNombre: tintaPt(r, celda(c.nombre, f), 0.04) > 0.008,
-    conCedula: tintaPt(r, celda(c.cedula, f), 0.04) > 0.008,
-    conTelefono: tintaPt(r, celda(c.telefono, f), 0.04) > 0.008,
     conFirma: tintaPt(r, celda(firma, f), 0.04) > 0.004,
     yaLlena: (["llegada", "salida", "horas", "valor"] as const).some((k) => tintaPt(r, celda(c[k], f)) > 0.02),
   }));

@@ -31,22 +31,6 @@
         { "fieldPath": "uid", "order": "ASCENDING" },
         { "fieldPath": "fecha", "order": "DESCENDING" }
       ]
-    },
-    {
-      "collectionGroup": "personal",
-      "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "uid", "order": "ASCENDING" },
-        { "fieldPath": "nombreNorm", "order": "ASCENDING" }
-      ]
-    },
-    {
-      "collectionGroup": "auditoria",
-      "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "uid", "order": "ASCENDING" },
-        { "fieldPath": "accion", "order": "ASCENDING" }
-      ]
     }
   ],
   "fieldOverrides": [

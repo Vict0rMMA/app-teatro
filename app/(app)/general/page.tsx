@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSession } from "@/components/auth-provider";
-import { usePermisos } from "@/components/permisos";
 import { saveBlob } from "@/components/hooks";
 import { guardarEnHistorial } from "@/lib/hojas-cliente";
 import { borrarBorrador, guardarBorrador, leerBorrador } from "@/lib/borrador";
@@ -27,12 +26,10 @@ import {
   type Trazo,
   type Valores,
 } from "@/lib/general/completar";
-import { formatMiles, normalize, titleCase } from "@/lib/format";
+import { formatMiles, titleCase } from "@/lib/format";
 import { CAMPOS_ENCABEZADO, type CampoEncabezado } from "@/lib/general/cuadricula";
 import { moda } from "@/lib/registro/calculo";
 import { withDefaults } from "@/lib/schemas";
-import { coincidirNombre, type PersonaCoincidencia } from "@/lib/personal/matching";
-import { bytesABase64, rectEnPdf } from "@/lib/personal/client";
 
 const MAX = 10 * 1024 * 1024;
 /** Título pequeño encima de cada control de la fila. */
@@ -128,7 +125,6 @@ function conEmparejamiento(filas: FilaUI[], registro: RegistroCoord | null): Fil
 
 export default function CoordinacionGeneralPage() {
   const { profile, user } = useSession();
-  const { puede } = usePermisos();
   const toast = useToast();
   const defaults = withDefaults(profile.defaults);
 
@@ -147,12 +143,6 @@ export default function CoordinacionGeneralPage() {
   const [salida, setSalida] = useState("");
   const [valorHora, setValorHora] = useState(formatMiles(defaults.valorHora));
   const [verVacias, setVerVacias] = useState(false);
-  const [completarFirmas, setCompletarFirmas] = useState(false);
-  const [completarCedula, setCompletarCedula] = useState(false);
-  const [completarTelefono, setCompletarTelefono] = useState(false);
-  const [basePersonal, setBasePersonal] = useState<Array<PersonaCoincidencia & { firma: string; updatedAt: number; cedula?: string; telefono?: string }>>([]);
-  const [baseCargada, setBaseCargada] = useState(false);
-  const [firmaPorFila, setFirmaPorFila] = useState<Record<number, string>>({});
   const [generando, setGenerando] = useState<"" | "pdf" | "word">("");
   const [previa, setPrevia] = useState<string[] | null>(null);
   // Último PDF de la vista previa: "Abrir en Goodnotes" lo comparte al instante (Safari exige que sea
@@ -171,21 +161,6 @@ export default function CoordinacionGeneralPage() {
   const [fuentes, setFuentes] = useState<Uint8Array[] | null>(null);
   // Misma semilla para la vista previa y la descarga: se descarga exactamente lo que se ve.
   const [semilla, setSemilla] = useState(() => Math.floor(Math.random() * 2 ** 31));
-
-  async function cargarBasePersonal() {
-    const res = await apiFetch("/api/personal");
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error ?? "No se pudo cargar la base de firmas.");
-    setBasePersonal(data.personas ?? []);
-    setBaseCargada(true);
-  }
-
-  const nombreParaFirma = (f: FilaUI) => f.corr?.nombre?.trim() || f.texto || (f.enRegistro >= 0 ? registro?.personas[f.enRegistro]?.nombre ?? "" : "");
-  const coincidenciaFirma = (f: FilaUI, base = basePersonal) => coincidirNombre(nombreParaFirma(f), base);
-  const idFirmaFila = (i: number, f: FilaUI, base = basePersonal) => {
-    const match = coincidenciaFirma(f, base);
-    return Object.prototype.hasOwnProperty.call(firmaPorFila, i) ? firmaPorFila[i] : match.estado === "unica" ? match.persona.id : "";
-  };
 
   // ---- Borrador: lo que se lleva sobrevive a recargar, cerrar la pestaña o que la app se actualice ----
   // Solo en este equipo (12 h). Del REGISTRO se guarda nombre, cargo y horas: nunca cédulas ni celulares.
@@ -423,7 +398,7 @@ export default function CoordinacionGeneralPage() {
   const [corrigiendo, setCorrigiendo] = useState<number | null>(null);
 
   /** Arma el PDF completo con lo que hay en pantalla (misma semilla = misma letra). */
-  async function armar(firmasParaArmar = basePersonal, incluirFirmas = true): Promise<{ out: Uint8Array; total: boolean; trazos: Trazo[]; geos: PaginaGeo[] } | null> {
+  async function armar(): Promise<{ out: Uint8Array; total: boolean; trazos: Trazo[]; geos: PaginaGeo[] } | null> {
     if (!hoja || !paginas || !listo || !fuentes || !personas.length) return null;
     const elegidas: FilaElegida[] = personas.map((f) => {
       const c = paginas[f.pagina].tabla.filas[f.fila].celdas;
@@ -437,20 +412,7 @@ export default function CoordinacionGeneralPage() {
     });
     const total = celdaTotal();
     const plan = planificar(elegidas, total, opciones);
-    const firmas = personas.flatMap((f, i) => {
-      if (!incluirFirmas || !completarFirmas || !f.persona || !idFirmaFila(i, f, firmasParaArmar)) return [];
-      const original = paginas[f.pagina].tabla.filas[f.fila];
-      if (original.conFirma) return [];
-      const base = firmasParaArmar.find((p) => p.id === idFirmaFila(i, f, firmasParaArmar));
-      if (!base || base.nombreNorm !== normalize(nombreParaFirma(f))) return [];
-      const firma = Uint8Array.from(atob(base.firma), (c) => c.charCodeAt(0));
-      const celda = original.celdas.firma;
-      const tr: Trazo[] = [{ pagina: f.pagina, celda, texto: "", pluma: 30_000 + i, imagen: firma, firmaPersonal: true }];
-      if (completarCedula && !original.conCedula && base.cedula) tr.push({ pagina: f.pagina, celda: original.celdas.cedula, texto: base.cedula, pluma: 30_000 + i });
-      if (completarTelefono && !original.conTelefono && base.telefono) tr.push({ pagina: f.pagina, celda: original.celdas.telefono, texto: base.telefono, pluma: 30_000 + i });
-      return tr;
-    });
-    const trazos = [...plan.trazos, ...firmas, ...trazosEncabezado(), ...trazosCorrecciones()];
+    const trazos = [...plan.trazos, ...trazosEncabezado(), ...trazosCorrecciones()];
     const geos: PaginaGeo[] = [];
     paginas.forEach((p) => (geos[p.n] = p.geo));
     const { escribirPdf } = await import("@/lib/general/escribir");
@@ -458,7 +420,7 @@ export default function CoordinacionGeneralPage() {
   }
 
   // Vista previa en vivo: cualquier cambio (horario, valor, cargo, persona) redibuja la hoja.
-  const clave = JSON.stringify([filas, opciones, registro?.nombre, semilla, !!fuentes, hoja?.nombre, valoresEncabezado, llenarEncabezado, completarFirmas, completarCedula, completarTelefono, firmaPorFila, basePersonal.map((p) => [p.id, p.updatedAt])]);
+  const clave = JSON.stringify([filas, opciones, registro?.nombre, semilla, !!fuentes, hoja?.nombre, valoresEncabezado, llenarEncabezado]);
   useEffect(() => {
     if (!listo || !fuentes || !paginas || !personas.length) return;
     let vigente = true;
@@ -522,51 +484,11 @@ export default function CoordinacionGeneralPage() {
     if (!fuentes) return toast.error("Un momento", "Se están cargando las letras; intenta de nuevo.");
     setGenerando(formato);
     try {
-      let firmasParaArmar = basePersonal;
-      const elegidas = personas.flatMap((f, i) => {
-          const fila = paginas?.[f.pagina]?.tabla.filas[f.fila];
-          const id = idFirmaFila(i, f);
-          const nombre = nombreParaFirma(f);
-        const necesitaDatos = (completarCedula && !fila?.conCedula) || (completarTelefono && !fila?.conTelefono);
-          return f.persona && fila && necesitaDatos && id && nombre ? [{ id, nombre, eventoNombre: evento }] : [];
-      });
-      if (elegidas.length) {
-          const uso = await apiFetch("/api/personal/uso", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ firmas: false, personas: elegidas }) });
-          const datos = await uso.json();
-          if (!uso.ok) throw new Error(datos.error ?? "No se pudieron consultar los datos autorizados.");
-          firmasParaArmar = basePersonal.map((p) => ({ ...p, ...datos.personas.find((x: { id: string }) => x.id === p.id) }));
-      }
-      const r = await armar(firmasParaArmar, formato === "word");
+      const r = await armar();
       if (!r) return;
       if (formato === "pdf") {
-        let pdfOut = r.out;
-        if (completarFirmas) {
-          const firmas = personas.flatMap((f, i) => {
-            const original = paginas?.[f.pagina]?.tabla.filas[f.fila];
-            const id = idFirmaFila(i, f), nombre = nombreParaFirma(f);
-            if (!f.persona || !original || original.conFirma || !id || !nombre) return [];
-            return [{ id, nombre, pagina: f.pagina, ...rectEnPdf(paginas![f.pagina].geo, original.celdas.firma) }];
-          });
-          if (firmas.length) {
-            const insertado = await apiFetch("/api/personal/insertar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ origen: "general", eventoNombre: evento, pdf: bytesABase64(r.out), firmas }) });
-            if (!insertado.ok) { const d = await insertado.json().catch(() => ({})); throw new Error(d.error ?? "No se pudieron insertar las firmas autorizadas."); }
-            pdfOut = new Uint8Array(await insertado.arrayBuffer());
-          }
-        }
-        saveBlob(new Blob([new Uint8Array(pdfOut).buffer], { type: "application/pdf" }), `${hoja.nombre}-completo.pdf`);
+        saveBlob(new Blob([new Uint8Array(r.out)], { type: "application/pdf" }), `${hoja.nombre}-completo.pdf`);
       } else {
-        if (completarFirmas) {
-          const personasConFirma = personas.flatMap((f, i) => {
-            const original = paginas?.[f.pagina]?.tabla.filas[f.fila];
-            const id = idFirmaFila(i, f), nombre = nombreParaFirma(f);
-            return f.persona && original && !original.conFirma && id && nombre ? [{ id, nombre, eventoNombre: evento }] : [];
-          });
-          if (personasConFirma.length) {
-            const uso = await apiFetch("/api/personal/uso", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ firmas: true, personas: personasConFirma }) });
-            const datos = await uso.json();
-            if (!uso.ok) throw new Error(datos.error ?? "No se pudieron verificar las firmas autorizadas.");
-          }
-        }
         // Word editable: de fondo la hoja original y cada dato en su cuadro de texto, en su celda.
         const [{ paginasComoImagen }, { hojaEditableAWord }] = await Promise.all([import("@/lib/general/navegador"), import("@/lib/general/word")]);
         // Nombre, cédula y teléfono de cada fila van aparte para poder corregirlos (la firma queda en el fondo).
@@ -587,22 +509,12 @@ export default function CoordinacionGeneralPage() {
         );
         const claves = (paginas ?? []).flatMap((p) => p.tabla.filas.flatMap((_, j) => COLS_CORREGIBLES.map((col) => `${p.n}|${j}|${col}`)));
         const originales = recortes.map((r, i) => ({ ...r, jpeg: corregidas.has(claves[i]) ? null : celdas[i] }));
-        const firmaWord = r.trazos.filter((t) => t.firmaPersonal && t.imagen).map((t) => {
-          const bytes = t.imagen!;
-          const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-          const iw = v.getUint32(16), ih = v.getUint32(20);
-          const k = r.geos[t.pagina].pxPorPt;
-          const W = (t.celda.x1 - t.celda.x0) / k, H = (t.celda.y1 - t.celda.y0) / k;
-          const scale = Math.min(W * 0.85 / iw, H * 0.85 / ih);
-          const ancho = iw * scale, alto = ih * scale;
-          return { pagina: t.pagina, x: t.celda.x0 / k + (W - ancho) / 2, y: t.celda.y0 / k + (H - alto) / 2, ancho, alto, jpeg: bytes, png: true };
-        });
         const cajas = r.trazos.map((t) => {
           const k = r.geos[t.pagina].pxPorPt;
           return { pagina: t.pagina, x: t.celda.x0 / k, y: t.celda.y0 / k, ancho: (t.celda.x1 - t.celda.x0) / k, alto: (t.celda.y1 - t.celda.y0) / k, texto: t.texto, pluma: t.pluma };
         });
         const letras = FUENTES.map((_, i) => ({ nombre: NOMBRES_FUENTES[i], bytes: fuentes[i] }));
-        saveBlob(await hojaEditableAWord(fondos, cajas, letras, semilla, [...originales, ...firmaWord]), `${hoja.nombre}-completo.docx`);
+        saveBlob(await hojaEditableAWord(fondos, cajas, letras, semilla, originales), `${hoja.nombre}-completo.docx`);
       }
       registrarHoja();
       toast.success(formato === "pdf" ? "PDF descargado" : "Word descargado", r.total ? undefined : "No había fila libre para el Total; escríbelo a mano.");
@@ -772,27 +684,11 @@ export default function CoordinacionGeneralPage() {
               </p>
             )}
 
-            {puede("hojas") && <div className="mt-4 space-y-2 border-l-2 border-brand pl-3">
-              <label className="flex items-center gap-2 text-[13px] font-bold"><input type="checkbox" checked={completarFirmas} onChange={async (e) => {
-                const on = e.target.checked;
-                if (on && !baseCargada) { try { await cargarBasePersonal(); } catch (err) { toast.error("No se pudo cargar la base", (err as Error).message); return; } }
-                setCompletarFirmas(on);
-              }} className="accent-[rgb(var(--brand))]" />Completar firmas desde la base</label>
-              {completarFirmas && <div className="flex flex-wrap gap-x-5 gap-y-2 pl-6 text-[12px] text-muted">
-                <label className="flex items-center gap-2"><input type="checkbox" checked={completarCedula} onChange={(e) => setCompletarCedula(e.target.checked)} className="accent-[rgb(var(--brand))]" />Ofrecer cédulas guardadas</label>
-                <label className="flex items-center gap-2"><input type="checkbox" checked={completarTelefono} onChange={(e) => setCompletarTelefono(e.target.checked)} className="accent-[rgb(var(--brand))]" />Ofrecer teléfonos guardados</label>
-              </div>}
-              <p className="pl-6 text-[12px] text-muted">Solo coincidencias exactas. Las firmas existentes y los nombres sin confirmar se dejan en blanco.</p>
-            </div>}
-
             <ul className="mt-4 divide-y divide-border border-y border-border">
               {filas.map((f, i) => {
                 if (!f.persona && !verVacias && !f.yaLlena) return null;
                 const v = valores(f);
                 const deRegistro = !!registro && f.enRegistro >= 0;
-                const matchFirma = completarFirmas && f.persona ? coincidenciaFirma(f) : null;
-                const seleccionFirma = firmaPorFila[i] ?? (matchFirma?.estado === "unica" ? matchFirma.persona.id : "");
-                const firmaEnCelda = paginas[f.pagina].tabla.filas[f.fila].conFirma;
                 return (
                   <li key={i} className={cx("flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5", !f.persona && "opacity-60")}>
                     <label className="flex items-center gap-2 text-[12px] text-muted">
@@ -900,15 +796,6 @@ export default function CoordinacionGeneralPage() {
                             </div>
                           </div>
                         )}
-                        {completarFirmas && !firmaEnCelda && <div className="w-full pl-[52px] text-[12px]">
-                          {matchFirma?.estado === "unica" && !firmaPorFila[i] ? <p className="text-ok">Coincidencia exacta: {matchFirma.persona.nombre}</p> : matchFirma?.estado === "ambigua" ? <p className="text-warn">Hay varias personas con este nombre; elige una.</p> : !seleccionFirma ? <p className="text-muted">Sin coincidencia exacta. Puedes elegir manualmente o dejar la firma vacía.</p> : null}
-                          <label className="mt-1 block max-w-sm text-[11px] font-bold uppercase tracking-[0.05em] text-muted">Firma autorizada
-                            <Select className="mt-1 normal-case tracking-normal" value={seleccionFirma} onChange={(e) => setFirmaPorFila((s) => ({ ...s, [i]: e.target.value }))}>
-                              <option value="">Sin firma</option>
-                              {(matchFirma?.estado === "ambigua" ? matchFirma.personas : matchFirma?.estado === "unica" ? [matchFirma.persona] : []).map((p) => <option key={p.id} value={p.id}>{p.nombre}{matchFirma?.estado === "ambigua" ? " · mismo nombre" : ""}</option>)}
-                            </Select>
-                          </label>
-                        </div>}
                       </>
                     ) : (
                       <span className="text-[12px] text-muted">{f.yaLlena ? "Ya tiene datos escritos" : "Vacía"}</span>

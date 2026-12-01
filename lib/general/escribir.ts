@@ -60,13 +60,11 @@ export async function escribirPdf(original: Uint8Array, trazos: Trazo[], geos: P
       const W = t.celda.x1 - t.celda.x0;
       const H = t.celda.y1 - t.celda.y0;
       const prop = png.width / Math.max(png.height, 1);
-      const alto = Math.min(H * (t.firmaPersonal ? 0.85 : 1), W / prop);
+      const alto = Math.min(H, W / prop);
       const ancho = alto * prop;
-      const x = t.firmaPersonal ? t.celda.x0 + (W - ancho) / 2 : t.celda.x0;
-      const y = t.firmaPersonal ? t.celda.y0 + (H - alto) / 2 : t.celda.y1 - alto;
-      const [ax, ay] = geo.aPdf(x, y + alto);
-      const [bx, by] = geo.aPdf(x + ancho, y);
-      page.drawImage(png, { x: Math.min(ax, bx), y: Math.min(ay, by), width: Math.abs(bx - ax), height: Math.abs(by - ay), ...(t.firmaPersonal ? { rotate: degrees(u(-1.5, 1.5)), x: Math.min(ax, bx) + u(-0.4, 0.4), y: Math.min(ay, by) + u(-0.4, 0.4) } : {}) });
+      const [ax, ay] = geo.aPdf(t.celda.x0, t.celda.y1);
+      const [bx, by] = geo.aPdf(t.celda.x0 + ancho, t.celda.y1 - alto);
+      page.drawImage(png, { x: Math.min(ax, bx), y: Math.min(ay, by), width: Math.abs(bx - ax), height: Math.abs(by - ay) });
       continue;
     }
     const { font, tinta } = pluma(t.pluma);

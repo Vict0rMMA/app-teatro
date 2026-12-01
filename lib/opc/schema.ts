@@ -22,7 +22,6 @@ export const filaOpcSchema = z.object({
   salida: hora,
   horas: numero,
   valor: numero,
-  firmaPersonaId: z.string().regex(/^[A-Za-z0-9]{10,40}$/).optional(),
 });
 
 export const filaSlyaSchema = z.object({
@@ -47,8 +46,6 @@ export const generarOpcSchema = z
         horaFin: hora,
         coordinador: texto(80),
         personal: z.array(filaOpcSchema).max(120),
-        completarFirmas: z.boolean().optional(),
-        completarDatosBase: z.boolean().optional(),
       })
       .optional(),
     slya: z

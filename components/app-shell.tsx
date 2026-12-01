@@ -20,7 +20,7 @@ const NAV: Array<{ href: string; label: string; icon: typeof IconClock; seccion?
   { href: "/cuenta-cobro", label: "Cuenta de cobro", icon: IconReceipt, seccion: "cobro" },
   { href: "/general", label: "Planilla Teatro", icon: IconFile, seccion: "general" },
   { href: "/opc", label: "Planilla OPC", icon: IconFile, seccion: "opc" },
-  { href: "/hojas", label: "Historial de hojas", icon: IconHistory, seccion: "hojas" },
+  { href: "/hojas", label: "Historial de hojas", icon: IconHistory, algunas: ["general", "opc"] },
   { href: "/ajustes", label: "Ajustes", icon: IconSettings, seccion: "ajustes" },
   { href: "/admin", label: "Administración", icon: IconUsers, admin: true },
 ];

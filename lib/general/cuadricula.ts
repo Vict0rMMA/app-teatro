@@ -26,8 +26,6 @@ export interface FilaDetectada {
   celdas: Record<Columna, Rect>;
   /** la celda NOMBRE tiene tinta */
   conNombre: boolean;
-  conCedula: boolean;
-  conTelefono: boolean;
   /** la celda FIRMA tiene tinta */
   conFirma: boolean;
   /** ya hay algo escrito en CARGO…VALOR (no se escribe encima) */
@@ -192,8 +190,6 @@ export function detectarTabla(r: Raster): Tabla | null {
       return {
         celdas,
         conNombre: tinta(r, celdas.nombre, 0.04) > HAY_TINTA,
-        conCedula: tinta(r, celdas.cedula, 0.04) > HAY_TINTA,
-        conTelefono: tinta(r, celdas.telefono, 0.04) > HAY_TINTA,
         conFirma: tinta(r, celdas.firma, 0.04) > HAY_TINTA,
         yaLlena: llenas >= 3,
       };
