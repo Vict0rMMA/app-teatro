@@ -69,7 +69,7 @@ export async function POST(req: Request) {
       ...(d.guardarCedula && d.cedula ? { cedula: d.cedula } : {}),
       ...(d.guardarTelefono && d.telefono ? { telefono: d.telefono } : {}), createdAt: now, updatedAt: now,
     });
-    await db.collection("auditoria").add({ uid: user.uid, accion: "firma_creada", personaId: ref.id, eventoNombre: d.eventoNombre ?? "", fecha: now });
+    await db.collection("auditoria").add({ uid: user.uid, accion: "firma_creada", personaId: ref.id, eventoNombre: "", fecha: now });
     return NextResponse.json({ id: ref.id }, { status: 201, headers });
   } catch (e) { return handleError(e, new URL(req.url).pathname); }
 }

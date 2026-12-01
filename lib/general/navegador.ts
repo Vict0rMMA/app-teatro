@@ -1,10 +1,9 @@
 /**
  * Coordinación general en el navegador: pdf.js dibuja cada página, se detecta la tabla y se recortan
- * los nombres para reconocer las filas. Solo las celdas de firma que el usuario autoriza se envían a la base.
+ * los nombres para reconocer las filas. Nada sale del equipo (el registro tiene cédulas y teléfonos).
  */
-import { aGris, detectarEncabezado, detectarTabla, type CampoEncabezado, type LineaEncabezado, type Rect, type Tabla } from "./cuadricula";
+import { aGris, detectarEncabezado, detectarTabla, type CampoEncabezado, type LineaEncabezado, type Tabla } from "./cuadricula";
 import type { PaginaGeo } from "./completar";
-import { removeBackground, trimAndScale } from "@/components/firma/image-tools";
 
 /** Ancho al que se dibuja cada página para detectar la tabla (suficiente para ver la tinta). */
 const ANCHO_PX = 1800;
@@ -124,53 +123,6 @@ export async function analizar(bytes: Uint8Array): Promise<Pagina[]> {
   }
   await doc.destroy();
   return out;
-}
-
-/** Extrae solo las celdas FIRMA elegidas, limpias como PNG transparente para guardarlas con consentimiento. */
-export async function extraerFirmas(
-  bytes: Uint8Array,
-  recortes: Array<{ pagina: number; celda: Rect; pxPorPt: number }>,
-): Promise<Array<Uint8Array | null>> {
-  const salida: Array<Uint8Array | null> = recortes.map(() => null);
-  if (!recortes.length) return salida;
-  const lib = await pdfjs();
-  const doc = await lib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise;
-  try {
-    for (let n = 1; n <= doc.numPages; n++) {
-      const indices = recortes.map((r, i) => (r.pagina === n - 1 ? i : -1)).filter((i) => i >= 0);
-      if (!indices.length) continue;
-      const page = await doc.getPage(n);
-      const base = page.getViewport({ scale: 1 });
-      const k = escalaSegura(base.width, base.height, 240 / 72);
-      const vp = page.getViewport({ scale: k });
-      const canvas = Object.assign(document.createElement("canvas"), { width: Math.round(vp.width), height: Math.round(vp.height) });
-      const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
-      ctx.fillStyle = "#fff";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      await page.render({ canvasContext: ctx, viewport: vp }).promise;
-      for (const i of indices) {
-        const { celda, pxPorPt } = recortes[i];
-        const factor = k / pxPorPt;
-        const margenX = (celda.x1 - celda.x0) * 0.045;
-        const margenY = (celda.y1 - celda.y0) * 0.12;
-        const x = Math.max(0, Math.round((celda.x0 + margenX) / pxPorPt * k));
-        const y = Math.max(0, Math.round((celda.y0 + margenY) / pxPorPt * k));
-        const x1 = Math.min(canvas.width, Math.round((celda.x1 - margenX) / pxPorPt * k));
-        const y1 = Math.min(canvas.height, Math.round((celda.y1 - margenY) / pxPorPt * k));
-        const crop = Object.assign(document.createElement("canvas"), { width: Math.max(1, x1 - x), height: Math.max(1, y1 - y) });
-        crop.getContext("2d")!.drawImage(canvas, x, y, crop.width, crop.height, 0, 0, crop.width, crop.height);
-        const tinta = removeBackground(crop, 238);
-        const png = await trimAndScale(tinta, Math.min(800, Math.round((celda.x1 - celda.x0) * factor)));
-        if (png) salida[i] = new Uint8Array(await png.arrayBuffer());
-        liberar(crop);
-        liberar(tinta);
-      }
-      liberar(canvas);
-    }
-  } finally {
-    await doc.destroy();
-  }
-  return salida;
 }
 
 /** Páginas del resultado como imágenes (hasta 6), para revisarlas antes de entregar. */

@@ -11,9 +11,8 @@ import { useToast } from "@/components/toast";
 import { BotonOtraLetra, Paso, PasosSiguientes, SubidaArchivo } from "@/components/pasos";
 import { Button, Field, Input, Notice, PageHeader, Select, cx } from "@/components/ui";
 import { apiFetch } from "@/lib/firebase/client";
-import { FIRMA_MAX_BYTES } from "@/components/firma/image-tools";
 import { emparejar } from "@/lib/general/emparejar";
-import { analizar, extraerFirmas, vistaPrevia, type Pagina } from "@/lib/general/navegador";
+import { analizar, vistaPrevia, type Pagina } from "@/lib/general/navegador";
 import {
   horaPlanilla,
   horasBase,
@@ -154,7 +153,6 @@ export default function CoordinacionGeneralPage() {
   const [basePersonal, setBasePersonal] = useState<Array<PersonaCoincidencia & { firma: string; updatedAt: number; cedula?: string; telefono?: string }>>([]);
   const [baseCargada, setBaseCargada] = useState(false);
   const [firmaPorFila, setFirmaPorFila] = useState<Record<number, string>>({});
-  const [guardarFirmaFila, setGuardarFirmaFila] = useState<Record<number, boolean>>({});
   const [generando, setGenerando] = useState<"" | "pdf" | "word">("");
   const [previa, setPrevia] = useState<string[] | null>(null);
   // Último PDF de la vista previa: "Abrir en Goodnotes" lo comparte al instante (Safari exige que sea
@@ -174,14 +172,12 @@ export default function CoordinacionGeneralPage() {
   // Misma semilla para la vista previa y la descarga: se descarga exactamente lo que se ve.
   const [semilla, setSemilla] = useState(() => Math.floor(Math.random() * 2 ** 31));
 
-  async function cargarBasePersonal(): Promise<Array<PersonaCoincidencia & { firma: string; updatedAt: number; cedula?: string; telefono?: string }>> {
+  async function cargarBasePersonal() {
     const res = await apiFetch("/api/personal");
     const data = await res.json();
     if (!res.ok) throw new Error(data.error ?? "No se pudo cargar la base de firmas.");
-    const personas = data.personas ?? [];
-    setBasePersonal(personas);
+    setBasePersonal(data.personas ?? []);
     setBaseCargada(true);
-    return personas;
   }
 
   const nombreParaFirma = (f: FilaUI) => f.corr?.nombre?.trim() || f.texto || (f.enRegistro >= 0 ? registro?.personas[f.enRegistro]?.nombre ?? "" : "");
@@ -270,7 +266,6 @@ export default function CoordinacionGeneralPage() {
   async function elegirHoja(f: File | null | undefined) {
     if (!f) return;
     setError("");
-    setGuardarFirmaFila({});
     setRecuperado(false);
     setPrevia(null);
     setSemilla(Math.floor(Math.random() * 2 ** 31));
@@ -311,7 +306,6 @@ export default function CoordinacionGeneralPage() {
   async function elegirRegistro(f: File | null | undefined) {
     if (!f) return;
     setError("");
-    setGuardarFirmaFila({});
     if (!/\.(docx|pdf)$/i.test(f.name)) return setError("El REGISTRO del coordinador debe ser Word (.docx) o PDF.");
     if (f.size > MAX) return setError("El archivo supera 10 MB.");
     setLeyendo("registro");
@@ -339,13 +333,7 @@ export default function CoordinacionGeneralPage() {
     }
   }
 
-  const cambiar = (i: number, patch: Partial<FilaUI>) => {
-    setFilas((l) => l.map((f, j) => (j === i ? { ...f, ...patch } : f)));
-    if ("enRegistro" in patch || (patch.corr && "nombre" in patch.corr)) {
-      setGuardarFirmaFila((s) => ({ ...s, [i]: false }));
-    }
-    if (patch.persona === false) setGuardarFirmaFila((s) => ({ ...s, [i]: false }));
-  };
+  const cambiar = (i: number, patch: Partial<FilaUI>) => setFilas((l) => l.map((f, j) => (j === i ? { ...f, ...patch } : f)));
 
   const opciones: Opciones = useMemo(
     () => ({
@@ -495,73 +483,9 @@ export default function CoordinacionGeneralPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clave]);
 
-  /** Guarda firmas manuscritas seleccionadas solo después de marcar la autorización de cada persona. */
-  async function guardarFirmasSeleccionadas() {
-    const candidatas = filas.flatMap((f, i) => {
-      const pagina = paginas?.[f.pagina];
-      const original = pagina?.tabla.filas[f.fila];
-      const nombre = nombreParaFirma(f).trim();
-      return guardarFirmaFila[i] && f.conFirma && pagina && original && nombre
-        ? [{ i, nombre, pagina: pagina.n, celda: original.celdas.firma, pxPorPt: pagina.geo.pxPorPt }]
-        : [];
-    });
-    if (!candidatas.length || !hoja) return { guardadas: 0, yaExistian: 0, errores: [] as string[] };
-    try {
-      const base = baseCargada ? basePersonal : await cargarBasePersonal();
-      const pendientes: typeof candidatas = [];
-      const nombresVistos = new Set<string>();
-      let yaExistian = 0;
-      for (const p of candidatas) {
-        const clave = normalize(p.nombre);
-        if (!clave || nombresVistos.has(clave)) continue;
-        nombresVistos.add(clave);
-        if (coincidirNombre(p.nombre, base).estado !== "sin-firma") {
-          yaExistian++;
-          continue;
-        }
-        pendientes.push(p);
-      }
-      const imagenes = await extraerFirmas(hoja.bytes, pendientes.map(({ pagina, celda, pxPorPt }) => ({ pagina, celda, pxPorPt })));
-      let guardadas = 0;
-      const errores: string[] = [];
-      for (let i = 0; i < pendientes.length; i++) {
-        const p = pendientes[i];
-        const png = imagenes[i];
-        if (!png?.length) { errores.push(`${p.nombre}: no se pudo recortar la firma.`); continue; }
-        if (png.byteLength > FIRMA_MAX_BYTES) { errores.push(`${p.nombre}: la firma supera 150 KB.`); continue; }
-        const firma = bytesABase64(png);
-        const res = await apiFetch("/api/personal", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            nombre: p.nombre,
-            firma,
-            consentimiento: { otorgado: true, nota: "Autorización para reutilizar la firma confirmada al guardar la hoja." },
-            guardarCedula: false,
-            guardarTelefono: false,
-            eventoNombre: evento,
-          }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) { errores.push(`${p.nombre}: ${data.error ?? "no se pudo guardar."}`); continue; }
-        guardadas++;
-        setBasePersonal((actual) => [...actual, { id: data.id, nombre: p.nombre, nombreNorm: normalize(p.nombre), firma, updatedAt: Date.now() }]);
-      }
-      return { guardadas, yaExistian, errores };
-    } catch (e) {
-      return { guardadas: 0, yaExistian: 0, errores: [(e as Error).message] };
-    }
-  }
-
-  function avisarFirmasGuardadas(resultado: Awaited<ReturnType<typeof guardarFirmasSeleccionadas>>) {
-    if (resultado.guardadas) toast.success("Firmas autorizadas guardadas", resultado.guardadas === 1 ? "1 firma se agregó a Firmas autorizadas." : `${resultado.guardadas} firmas se agregaron a Firmas autorizadas.`);
-    if (resultado.yaExistian) toast.info("Firmas ya registradas", resultado.yaExistian === 1 ? "1 firma no se reemplazó porque ya estaba en la base." : `${resultado.yaExistian} firmas no se reemplazaron porque ya estaban en la base.`);
-    if (resultado.errores.length) toast.error("Algunas firmas no se guardaron", resultado.errores[0]);
-  }
-
   /** Guarda esta hoja en el Historial de hojas (sin cédulas ni teléfonos). */
-  async function registrarHoja() {
-    if (!hoja) return { guardadas: 0, yaExistian: 0, errores: [] as string[] };
+  function registrarHoja() {
+    if (!hoja) return;
     guardarEnHistorial({
       tipo: "teatro",
       clave: hoja.nombre,
@@ -575,7 +499,6 @@ export default function CoordinacionGeneralPage() {
       totalHoras: resumen?.horas ?? 0,
       totalValor: resumen?.valor ?? 0,
     });
-    return guardarFirmasSeleccionadas();
   }
 
   /** Abre el menú Compartir del iPad/tableta con el PDF listo (Goodnotes, Notability, Archivos, WhatsApp…). */
@@ -586,7 +509,7 @@ export default function CoordinacionGeneralPage() {
     const archivo = new File([new Uint8Array(listoPdf)], `${hoja.nombre}-completo.pdf`, { type: "application/pdf" });
     try {
       await navigator.share({ files: [archivo], title: archivo.name });
-      avisarFirmasGuardadas(await registrarHoja());
+      registrarHoja();
     } catch (e) {
       if ((e as Error)?.name === "AbortError") return; // cerró el menú
       saveBlob(archivo, archivo.name);
@@ -681,9 +604,8 @@ export default function CoordinacionGeneralPage() {
         const letras = FUENTES.map((_, i) => ({ nombre: NOMBRES_FUENTES[i], bytes: fuentes[i] }));
         saveBlob(await hojaEditableAWord(fondos, cajas, letras, semilla, [...originales, ...firmaWord]), `${hoja.nombre}-completo.docx`);
       }
-      const resultadoFirmas = await registrarHoja();
+      registrarHoja();
       toast.success(formato === "pdf" ? "PDF descargado" : "Word descargado", r.total ? undefined : "No había fila libre para el Total; escríbelo a mano.");
-      avisarFirmasGuardadas(resultadoFirmas);
     } catch {
       toast.error("No se pudo completar", "Intenta de nuevo o sube el PDF original.");
     } finally {
@@ -871,8 +793,6 @@ export default function CoordinacionGeneralPage() {
                 const matchFirma = completarFirmas && f.persona ? coincidenciaFirma(f) : null;
                 const seleccionFirma = firmaPorFila[i] ?? (matchFirma?.estado === "unica" ? matchFirma.persona.id : "");
                 const firmaEnCelda = paginas[f.pagina].tabla.filas[f.fila].conFirma;
-                const nombreFirmaHoja = nombreParaFirma(f).trim();
-                const yaGuardada = baseCargada && nombreFirmaHoja ? coincidirNombre(nombreFirmaHoja, basePersonal).estado !== "sin-firma" : false;
                 return (
                   <li key={i} className={cx("flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5", !f.persona && "opacity-60")}>
                     <label className="flex items-center gap-2 text-[12px] text-muted">
@@ -993,26 +913,6 @@ export default function CoordinacionGeneralPage() {
                     ) : (
                       <span className="text-[12px] text-muted">{f.yaLlena ? "Ya tiene datos escritos" : "Vacía"}</span>
                     )}
-                    {puede("hojas") && f.conFirma && nombreFirmaHoja && <div className="w-full pl-[52px] text-[12px]">
-                      {yaGuardada ? <p className="text-ok">La firma de {nombreFirmaHoja} ya está en Firmas autorizadas; se conservará sin cambios.</p> : <label className="flex items-start gap-2 text-muted">
-                        <input type="checkbox" checked={!!guardarFirmaFila[i]} onChange={async (e) => {
-                          const activar = e.target.checked;
-                          setGuardarFirmaFila((actual) => ({ ...actual, [i]: activar }));
-                          if (!activar) return;
-                          if (activar && !baseCargada) {
-                            try {
-                              const base = await cargarBasePersonal();
-                              if (coincidirNombre(nombreFirmaHoja, base).estado !== "sin-firma") {
-                                setGuardarFirmaFila((actual) => ({ ...actual, [i]: false }));
-                                toast.info("La firma ya existe", "No se reemplazará la firma que ya está guardada para este nombre.");
-                                return;
-                              }
-                            } catch (err) { toast.error("No se pudo consultar Firmas autorizadas", (err as Error).message); return; }
-                          }
-                        }} className="mt-0.5 accent-[rgb(var(--brand))]" />
-                        <span>Guardar esta firma en Firmas autorizadas. Confirmo que la persona autorizó reutilizarla en otras planillas.<span className="mt-1 block text-[11px]">Se guardará al descargar o compartir la hoja completada.</span></span>
-                      </label>}
-                    </div>}
                   </li>
                 );
               })}

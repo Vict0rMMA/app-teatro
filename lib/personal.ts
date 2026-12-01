@@ -12,7 +12,6 @@ export const guardarPersonaSchema = z.object({
     otorgado: z.literal(true, { message: "Confirma que la persona autorizó el uso de su firma." }),
     nota: texto(240).optional(),
   }),
-  eventoNombre: texto(120).optional(),
   guardarCedula: z.boolean().default(false),
   cedula: z.string().trim().regex(/^\d{5,15}$/, "La cédula debe tener entre 5 y 15 dígitos.").optional(),
   guardarTelefono: z.boolean().default(false),
