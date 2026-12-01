@@ -20,7 +20,6 @@ const NAV: Array<{ href: string; label: string; icon: typeof IconClock; seccion?
   { href: "/cuenta-cobro", label: "Cuenta de cobro", icon: IconReceipt, seccion: "cobro" },
   { href: "/general", label: "Planilla Teatro", icon: IconFile, seccion: "general" },
   { href: "/opc", label: "Planilla OPC", icon: IconFile, seccion: "opc" },
-  { href: "/hojas", label: "Historial de hojas", icon: IconHistory, algunas: ["general", "opc"] },
   { href: "/ajustes", label: "Ajustes", icon: IconSettings, seccion: "ajustes" },
   { href: "/admin", label: "Administración", icon: IconUsers, admin: true },
 ];
@@ -108,7 +107,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     "nueva",
     { href: "/cuenta-cobro", label: "Cobro", icon: IconReceipt, seccion: "cobro" },
     { href: "/general", label: "Teatro", icon: IconFile, seccion: "general" },
-    { href: "/opc", label: "OPC", icon: IconFile, seccion: "opc" },
+    { href: "/opc", label: "OPC", icon: IconUsers, seccion: "opc" },
   ];
   const pestanas = todas.filter((t) => puede(t === "nueva" ? "planillas" : t.seccion));
 
@@ -218,27 +217,39 @@ export function AppShell({ children }: { children: ReactNode }) {
       {/* Pestañas (móvil): solo las secciones habilitadas; el + central si tiene Planillas. */}
       <nav
         aria-label="Secciones"
-        className="fixed inset-x-0 bottom-0 z-40 grid border-t border-border bg-bg/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
-        style={{ gridTemplateColumns: `repeat(${pestanas.length}, minmax(0, 1fr))` }}
+        className="fixed inset-x-0 bottom-0 z-40 flex border-t border-border bg-bg/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
       >
-        {pestanas.map((t) =>
-          t === "nueva" ? (
-            <div key="nueva" className="grid place-items-center">
-              <Link
-                href="/"
-                aria-label="Nueva planilla"
-                className={cx(
-                  "-mt-5 grid h-12 w-12 place-items-center rounded-full border-4 border-bg text-brand-fg transition-colors duration-100",
-                  pathname === "/" ? "bg-brand-hover" : "bg-brand",
-                )}
-              >
-                <IconPlus width={20} height={20} />
-              </Link>
+        {/* El + va siempre al centro; las demás secciones se reparten mitad a cada lado. */}
+        {(() => {
+          const tabs = pestanas.filter((t): t is Exclude<(typeof pestanas)[number], "nueva"> => t !== "nueva");
+          const conNueva = pestanas.includes("nueva");
+          const tab = (t: (typeof tabs)[number]) => <Tab key={t.href} {...t} active={t.href === "/ajustes" ? ajustesActivo : isActive(pathname, t.href)} />;
+          const grupo = (lista: typeof tabs) => (
+            <div className="grid min-w-0 flex-1" style={{ gridTemplateColumns: `repeat(${Math.max(lista.length, 1)}, minmax(0, 1fr))` }}>
+              {lista.map(tab)}
             </div>
-          ) : (
-            <Tab key={t.href} {...t} active={t.href === "/ajustes" ? ajustesActivo : isActive(pathname, t.href)} />
-          ),
-        )}
+          );
+          if (!conNueva) return grupo(tabs);
+          const mitad = Math.ceil(tabs.length / 2);
+          return (
+            <>
+              {grupo(tabs.slice(0, mitad))}
+              <div className="grid w-[72px] shrink-0 place-items-center">
+                <Link
+                  href="/"
+                  aria-label="Nueva planilla"
+                  className={cx(
+                    "-mt-5 grid h-14 w-14 place-items-center rounded-full border-4 border-bg text-brand-fg shadow-sm transition-colors duration-100",
+                    pathname === "/" ? "bg-brand-hover" : "bg-brand",
+                  )}
+                >
+                  <IconPlus width={22} height={22} />
+                </Link>
+              </div>
+              {grupo(tabs.slice(mitad))}
+            </>
+          );
+        })()}
       </nav>
     </div>
   );
