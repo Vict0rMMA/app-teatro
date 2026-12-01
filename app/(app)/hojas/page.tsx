@@ -213,6 +213,7 @@ export default function HistorialHojasPage() {
                           h.tipo === "slya"
                             ? `${h.eventos.length} eventos`
                             : `${h.personas.length} personas`,
+                          h.firmasEquipo ? `${h.firmasEquipo} firmaron en el equipo` : "",
                         ]
                           .filter(Boolean)
                           .join(" · ")}
@@ -231,6 +232,7 @@ export default function HistorialHojasPage() {
                     </span>
                   </summary>
 
+                  {!!h.firmasEquipo && <FirmasDeHoja id={h.id} />}
                   <div className="mt-3 overflow-x-auto">
                     <table className="w-full min-w-[520px] text-[13px]">
                       <thead>
@@ -328,5 +330,40 @@ export default function HistorialHojasPage() {
         </>
       )}
     </>
+  );
+}
+
+/** Firmas que las personas hicieron en el equipo para ESTA hoja (se cargan al abrir el detalle). */
+function FirmasDeHoja({ id }: { id: string }) {
+  const [firmas, setFirmas] = useState<Array<{ fila: number; nombre: string; png: string; firmadoEn: number | null }> | null>(null);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    let vivo = true;
+    apiFetch(`/api/hojas/${encodeURIComponent(id)}/firmas`)
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((d) => vivo && setFirmas(d.firmas ?? []))
+      .catch(() => vivo && setError(true));
+    return () => {
+      vivo = false;
+    };
+  }, [id]);
+  if (error) return <p className="mt-3 text-[12px] text-muted">No se pudieron cargar las firmas.</p>;
+  if (!firmas) return <p className="mt-3 text-[12px] text-muted">Cargando firmas…</p>;
+  return (
+    <div className="mt-3">
+      <p className="text-[12px] font-bold">Firmaron en el equipo ({firmas.length})</p>
+      <ul className="mt-2 flex flex-wrap gap-2">
+        {firmas.map((f) => (
+          <li key={f.fila} className="w-[150px] rounded-ctl border border-border bg-white p-2 text-center">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={`data:image/png;base64,${f.png}`} alt={`Firma de ${f.nombre}`} className="mx-auto h-12 max-w-full object-contain" />
+            <p className="mt-1 truncate text-[11px] text-stone-700">{f.nombre}</p>
+            {f.firmadoEn && (
+              <p className="text-[10px] text-stone-500">{new Date(f.firmadoEn).toLocaleString("es-CO", { dateStyle: "short", timeStyle: "short" })}</p>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

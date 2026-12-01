@@ -37,6 +37,20 @@ export const eventoSlyaSchema = z.object({
   valor: numero,
 });
 
+/** Firma que la persona hizo en el equipo para ESTA hoja (PNG en base64, ≤ 150 KB). Nunca se usa en otra hoja. */
+export const firmaHojaSchema = z.object({
+  /** fila en la hoja (página × 1000 + N°) */
+  fila: z.number().int().min(1).max(100_000),
+  nombre: texto(80),
+  png: z.string().max(210_000, "La firma es demasiado grande.").regex(/^[A-Za-z0-9+/=]+$/, "Firma inválida."),
+});
+
+/** ¿Es un PNG de verdad? (los 8 bytes de su firma) */
+export function esPng(bytes: Uint8Array): boolean {
+  const cab = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  return bytes.length > 8 && cab.every((b, i) => bytes[i] === b);
+}
+
 export const hojaSchema = z.object({
   tipo: z.enum(TIPOS_HOJA),
   /** identifica la hoja en este equipo: descargar la misma hoja otra vez actualiza la entrada */
@@ -54,6 +68,8 @@ export const hojaSchema = z.object({
   eventos: z.array(eventoSlyaSchema).max(60),
   totalHoras: z.number().finite().min(0).max(100_000),
   totalValor: z.number().finite().min(0).max(1_000_000_000),
+  /** firmas hechas en el equipo para esta hoja: se guardan aparte (hojas/{id}/firmas) */
+  firmas: z.array(firmaHojaSchema).max(60).optional(),
 });
 
 export type Hoja = z.infer<typeof hojaSchema>;
@@ -61,6 +77,8 @@ export type HojaGuardada = Hoja & {
   id: string;
   actualizado: number;
   creado: number;
+  /** cuántas personas firmaron en el equipo esta hoja */
+  firmasEquipo?: number;
 };
 
 /** Id del documento: la misma hoja (misma clave) en la misma cuenta = el mismo registro. */

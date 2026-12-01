@@ -27,3 +27,10 @@ export function guardarEnHistorial(
     body: JSON.stringify(completa),
   }).catch(() => undefined);
 }
+
+/** Bytes → base64 (para enviar una firma PNG). */
+export function aBase64(bytes: Uint8Array): string {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}

@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { handleError, HttpError, rateLimit, requireAlgunaSeccion, requireUser } from "@/lib/api";
 import { adminDb } from "@/lib/firebase/admin";
-import { hojaSchema, idHoja, type HojaGuardada } from "@/lib/hojas";
+import { FieldValue } from "firebase-admin/firestore";
+import { esPng, hojaSchema, idHoja, type HojaGuardada } from "@/lib/hojas";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -33,7 +34,7 @@ export async function POST(req: Request) {
     const user = await requireUser(req);
     await Promise.all([requireAlgunaSeccion(user, [...SECCIONES]), rateLimit(user.uid, "hojas", 300, 60 * 60 * 1000)]);
     const crudo = await req.text();
-    if (crudo.length > 200_000) throw new HttpError(413, "La hoja es demasiado grande para el historial.", "MUY_GRANDE");
+    if (crudo.length > 4_000_000) throw new HttpError(413, "La hoja es demasiado grande para el historial.", "MUY_GRANDE");
     let json: unknown;
     try {
       json = JSON.parse(crudo);
@@ -42,12 +43,24 @@ export async function POST(req: Request) {
     }
     const r = hojaSchema.safeParse(json);
     if (!r.success) throw new HttpError(400, r.error.issues[0]?.message ?? "Datos inválidos.", "VALIDACION");
+    const { firmas = [], ...hoja } = r.data;
+    for (const f of firmas)
+      if (!esPng(new Uint8Array(Buffer.from(f.png, "base64")))) throw new HttpError(400, `La firma de ${f.nombre || "una persona"} no es una imagen válida.`, "VALIDACION");
     const ref = adminDb().collection("hojas").doc(idHoja(user.uid, r.data.tipo, r.data.clave));
     const ahora = Date.now();
     await adminDb().runTransaction(async (tx) => {
       const antes = await tx.get(ref);
-      tx.set(ref, { ...r.data, uid: user.uid, actualizado: ahora, creado: antes.exists ? (antes.data()?.creado ?? ahora) : ahora });
+      tx.set(ref, { ...hoja, uid: user.uid, actualizado: ahora, creado: antes.exists ? (antes.data()?.creado ?? ahora) : ahora }, { merge: true });
     });
+    // Firmas hechas en el equipo: solo dentro de ESTA hoja (una por fila; rehacerla la reemplaza).
+    if (firmas.length) {
+      const batch = adminDb().batch();
+      for (const f of firmas)
+        batch.set(ref.collection("firmas").doc(String(f.fila)), { uid: user.uid, fila: f.fila, nombre: f.nombre, png: f.png, dispositivo: "equipo", firmadoEn: FieldValue.serverTimestamp() });
+      await batch.commit();
+      const n = (await ref.collection("firmas").count().get()).data().count;
+      await ref.update({ firmasEquipo: n });
+    }
     return NextResponse.json({ ok: true, id: ref.id }, { headers: NO_CACHE });
   } catch (err) {
     return handleError(err, new URL(req.url).pathname);
@@ -64,7 +77,7 @@ export async function DELETE(req: Request) {
     const ref = adminDb().collection("hojas").doc(id);
     const snap = await ref.get();
     if (!snap.exists || snap.data()?.uid !== user.uid) throw new HttpError(404, "No se encontró esa hoja.", "NO_ENCONTRADA");
-    await ref.delete();
+    await adminDb().recursiveDelete(ref); // con sus firmas
     return NextResponse.json({ ok: true }, { headers: NO_CACHE });
   } catch (err) {
     return handleError(err, new URL(req.url).pathname);

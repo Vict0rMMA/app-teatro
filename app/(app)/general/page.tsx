@@ -3,12 +3,13 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSession } from "@/components/auth-provider";
 import { saveBlob } from "@/components/hooks";
-import { guardarEnHistorial } from "@/lib/hojas-cliente";
+import { aBase64, guardarEnHistorial } from "@/lib/hojas-cliente";
+import { FirmarAhora } from "@/components/firma/firmar-ahora";
 import { borrarBorrador, guardarBorrador, leerBorrador } from "@/lib/borrador";
 import { IconAlert, IconCheck, IconDownload, IconFile, IconUpload } from "@/components/icons";
 import { useToast } from "@/components/toast";
 import { BotonOtraLetra, Paso, PasosSiguientes, SubidaArchivo } from "@/components/pasos";
-import { Button, Field, Input, Notice, PageHeader, Select, cx } from "@/components/ui";
+import { Button, Field, Input, Modal, Notice, PageHeader, Select, cx } from "@/components/ui";
 import { apiFetch } from "@/lib/firebase/client";
 import { emparejar } from "@/lib/general/emparejar";
 import { analizar, vistaPrevia, type Pagina } from "@/lib/general/navegador";
@@ -61,6 +62,8 @@ interface FilaUI {
   texto: string;
   /** corrección hecha en la app: se tapa lo escrito en esa celda y se escribe esto (cédula y teléfono no se guardan) */
   corr?: { nombre?: string; cedula?: string; telefono?: string };
+  /** firma que la persona hizo en el equipo (su fila, en ese momento); se guarda con esta planilla al descargar */
+  firmaDibujada?: Uint8Array;
 }
 
 const COLS_CORREGIBLES = ["nombre", "cedula", "telefono"] as const;
@@ -208,7 +211,7 @@ export default function CoordinacionGeneralPage() {
       };
       void guardarBorrador<Borrador>(claveBorrador, {
         hoja,
-        filas: filas.map((f) => (f.corr ? { ...f, corr: f.corr.nombre ? { nombre: f.corr.nombre } : undefined } : f)),
+        filas: filas.map(({ firmaDibujada: _f, ...f }) => (f.corr ? { ...f, corr: f.corr.nombre ? { nombre: f.corr.nombre } : undefined } : f)),
         registro: reg, citacion, evento, fecha, horaEvento, llenarEncabezado, salida, valorHora, semilla });
     }, 500);
     return () => window.clearTimeout(t);
@@ -340,7 +343,7 @@ export default function CoordinacionGeneralPage() {
   };
 
   const personas = filas.filter((f) => f.persona);
-  const sinFirma = personas.filter((f) => !f.conFirma);
+  const sinFirma = personas.filter((f) => !f.conFirma && !f.firmaDibujada);
   const yaLlenas = filas.filter((f) => f.yaLlena);
   const usados = new Set(filas.filter((f) => f.persona).map((f) => f.enRegistro));
   const noEstanEnHoja = registro ? registro.personas.filter((_, j) => !usados.has(j)) : [];
@@ -380,6 +383,19 @@ export default function CoordinacionGeneralPage() {
   const NOMBRE_CAMPO: Record<CampoEncabezado, string> = { evento: "evento", fecha: "fecha", citacion: "hora de citación", horaEvento: "hora del evento", finalizacion: "hora de finalización" };
 
   /** Correcciones de nombre, cédula o teléfono: se tapa la celda (sin borrar sus líneas) y se escribe encima. */
+  /** Firmas hechas en el equipo: cada una en la casilla FIRMA de su fila (sin tocar las líneas). */
+  function firmasEnEquipo(): Trazo[] {
+    if (!paginas) return [];
+    return filas.flatMap((f, i) => {
+      if (!f.persona || !f.firmaDibujada) return [];
+      const p = paginas[f.pagina];
+      const k = p.geo.pxPorPt;
+      const c = p.tabla.filas[f.fila].celdas.firma;
+      return [{ pagina: p.n, celda: { x0: c.x0 + 3 * k, x1: c.x1 - 3 * k, y0: c.y0 + 1.5 * k, y1: c.y1 - 1.5 * k }, texto: "", pluma: 40_000 + i, imagen: f.firmaDibujada }];
+    });
+  }
+  const [firmandoFila, setFirmandoFila] = useState<number | null>(null);
+
   function trazosCorrecciones(): Trazo[] {
     if (!paginas) return [];
     return filas.flatMap((f, i) => {
@@ -412,7 +428,7 @@ export default function CoordinacionGeneralPage() {
     });
     const total = celdaTotal();
     const plan = planificar(elegidas, total, opciones);
-    const trazos = [...plan.trazos, ...trazosEncabezado(), ...trazosCorrecciones()];
+    const trazos = [...plan.trazos, ...firmasEnEquipo(), ...trazosEncabezado(), ...trazosCorrecciones()];
     const geos: PaginaGeo[] = [];
     paginas.forEach((p) => (geos[p.n] = p.geo));
     const { escribirPdf } = await import("@/lib/general/escribir");
@@ -460,6 +476,13 @@ export default function CoordinacionGeneralPage() {
       }),
       totalHoras: resumen?.horas ?? 0,
       totalValor: resumen?.valor ?? 0,
+      firmas: filas
+        .filter((f) => f.persona && f.firmaDibujada)
+        .map((f) => ({
+          fila: f.fila + 1 + f.pagina * 1000,
+          nombre: (registro && f.enRegistro >= 0 ? registro.personas[f.enRegistro].nombre : f.corr?.nombre?.trim() || f.texto || `Fila ${f.fila + 1}`).slice(0, 80),
+          png: aBase64(f.firmaDibujada!),
+        })),
     });
   }
 
@@ -543,6 +566,22 @@ export default function CoordinacionGeneralPage() {
           </span>
         </Notice>
       )}
+
+      <Modal open={firmandoFila !== null} onClose={() => setFirmandoFila(null)} title="Firma de la persona">
+        {firmandoFila !== null && (
+          <FirmarAhora
+            nombre={(() => {
+              const f = filas[firmandoFila];
+              return f ? (registro && f.enRegistro >= 0 ? registro.personas[f.enRegistro].nombre : f.corr?.nombre?.trim() || f.texto) : "";
+            })()}
+            onListo={(png) => {
+              cambiar(firmandoFila, { firmaDibujada: png ?? undefined });
+              setFirmandoFila(null);
+            }}
+            onCancelar={() => setFirmandoFila(null)}
+          />
+        )}
+      </Modal>
 
       {/* 1 y 2 · Archivos: siempre se piden los dos */}
       <section className="grid gap-x-4 gap-y-6 border-t border-border pb-8 pt-6 md:grid-cols-2">
@@ -710,7 +749,19 @@ export default function CoordinacionGeneralPage() {
                     />
                     {f.persona ? (
                       <>
-                        {!f.conFirma && <span className="text-[12px] font-bold text-warn">Sin firma</span>}
+                        {!f.conFirma && (
+                          <button
+                            type="button"
+                            onClick={() => setFirmandoFila(i)}
+                            className={cx(
+                              "min-h-[36px] rounded-ctl px-2.5 text-[12px] font-bold transition-colors",
+                              f.firmaDibujada ? "text-ok hover:underline" : "border border-warn/50 bg-warn/10 text-warn hover:bg-warn/20",
+                            )}
+                            title={f.firmaDibujada ? "Ya firmó en el equipo: toca para rehacerla" : "No firmó la hoja: que firme aquí"}
+                          >
+                            {f.firmaDibujada ? "✓ Firmó · rehacer" : "Sin firma · Firmar"}
+                          </button>
+                        )}
                         {/* Controles con título, en su propio renglón y con anchos fijos (no se estiran). */}
                         <div className="flex w-full flex-wrap items-end gap-x-3 gap-y-2 pl-[52px]">
                           {registro && (

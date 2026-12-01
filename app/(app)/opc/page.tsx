@@ -15,6 +15,7 @@ import {
 } from "@/components/icons";
 import { useToast } from "@/components/toast";
 import { FirmaEditor } from "@/components/firma/firma-editor";
+import { FirmarAhora } from "@/components/firma/firmar-ahora";
 import { blobToBase64 } from "@/components/firma/image-tools";
 import {
   SignatureCanvas,
@@ -33,7 +34,7 @@ import {
 import { borrarBorrador, guardarBorrador, leerBorrador } from "@/lib/borrador";
 import { setFirma } from "@/lib/data";
 import { apiFetch } from "@/lib/firebase/client";
-import { guardarEnHistorial } from "@/lib/hojas-cliente";
+import { aBase64, guardarEnHistorial } from "@/lib/hojas-cliente";
 import type { HojaGuardada } from "@/lib/hojas";
 import { diffHoras, formatMiles, normalize, parseHora } from "@/lib/format";
 import type { PaginaGeo, Trazo } from "@/lib/general/completar";
@@ -985,6 +986,14 @@ export default function PlanillaOpcPage() {
         })),
       totalHoras: calcPersonal.reduce((a, c) => a + (c.horas ?? 0), 0),
       totalValor: totalOpc,
+      firmas: personal
+        .filter((p) => p.ref && p.firmaDibujada && paginas)
+        .map((p) => ({
+          fila:
+            paginas![p.ref!.pagina].filas[p.ref!.fila].n + p.ref!.pagina * 1000,
+          nombre: (p.nombre || "Sin nombre").slice(0, 80),
+          png: aBase64(p.firmaDibujada!),
+        })),
     });
   }
 
@@ -2621,78 +2630,6 @@ export default function PlanillaOpcPage() {
         </div>
       )}
     </>
-  );
-}
-
-/**
- * La persona firma en el equipo (dedo o lápiz) porque no firmó la hoja. La firma va solo en su casilla
- * de esta planilla y no se guarda en ningún lado.
- */
-function FirmarAhora({
-  nombre,
-  onListo,
-  onCancelar,
-}: {
-  nombre: string;
-  onListo: (png: Uint8Array | null) => void;
-  onCancelar: () => void;
-}) {
-  const lienzo = useRef<SignatureCanvasHandle>(null);
-  const [vacio, setVacio] = useState(true);
-  return (
-    <div>
-      <p className="text-[13px] text-muted">
-        {nombre ? (
-          <span className="font-bold text-fg">{nombre}</span>
-        ) : (
-          "La persona"
-        )}{" "}
-        firma aquí con el dedo o el lápiz. Solo va en esta planilla; no se
-        guarda.
-      </p>
-      <div className="mt-3 rounded-box border border-border bg-white">
-        <SignatureCanvas
-          ref={lienzo}
-          height={190}
-          onChange={(e) => setVacio(e)}
-        />
-      </div>
-      <div className="mt-3 flex flex-wrap justify-between gap-2">
-        <div className="flex gap-2">
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => lienzo.current?.undo()}
-          >
-            Deshacer
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => lienzo.current?.clear()}
-          >
-            Borrar
-          </Button>
-        </div>
-        <div className="flex gap-2">
-          <Button type="button" size="sm" variant="ghost" onClick={onCancelar}>
-            Cancelar
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="primary"
-            disabled={vacio}
-            onClick={async () => {
-              const blob = await lienzo.current?.toPng();
-              onListo(blob ? new Uint8Array(await blob.arrayBuffer()) : null);
-            }}
-          >
-            Usar esta firma
-          </Button>
-        </div>
-      </div>
-    </div>
   );
 }
 
