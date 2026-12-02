@@ -1,0 +1,361 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import ExcelJS from "exceljs";
+import JSZip from "jszip";
+import { describe, expect, it } from "vitest";
+import { asignarEvento, completarConCatalogo, eventosDe, eventosIncompletos, filasDeRegistro, resumen } from "@/lib/consolidado/armar";
+import { excelGeneral, excelPorDependencia, excelRevisado, nombreHoja, tsv, zipPorDependencia } from "@/lib/consolidado/exportar";
+import { fusionar } from "@/lib/consolidado/fusionar";
+import { filasDeTabla, leerArchivoTabla, leerCsv } from "@/lib/consolidado/leer";
+import { formatoCentro, hora12, huella, leerFecha, leerHora, leerNumero, mapearColumnas } from "@/lib/consolidado/normalizar";
+import { excelPlantilla } from "@/lib/consolidado/plantilla";
+import { COLUMNAS, TARIFAS_POR_DEFECTO, type ConfigConsolidado, type Fila } from "@/lib/consolidado/tipos";
+import { aplicar, seguras, sugerirMeridiano, validar } from "@/lib/consolidado/validar";
+import { parseRegistro } from "@/lib/registro";
+
+const ctx = { tarifas: TARIFAS_POR_DEFECTO, dependencias: [] };
+const NBSP = " ";
+
+/** Fila de prueba (nombres inventados). */
+function fila(p: Partial<Fila> = {}, n = 1): Fila {
+  return {
+    nombre: "Laura Gómez Ríos",
+    cedula: "1027660476",
+    dependencia: "Facultad de Diseño",
+    fecha: "2026-10-17",
+    evento: "Congreso de Prueba",
+    labor: "Logístico",
+    inicio: "14:00",
+    final: "18:00",
+    horas: 4,
+    valorHora: 10_000,
+    total: 40_000,
+    centroCostos: "29150006-202001",
+    cuenta: "72090204",
+    proyecto: "202001",
+    origen: { archivo: "prueba.xlsx", fila: n },
+    ...p,
+  };
+}
+const reglas = (filas: Fila[]) => validar(filas, ctx).map((h) => h.regla);
+
+/** Tabla como la leería el Excel: encabezado en la fila 2 (título del mes en la 1). */
+function tabla(filas: unknown[][], enc: string[] = [...COLUMNAS]) {
+  return [["CONSOLIDADO OCTUBRE 2026"], enc, ...filas];
+}
+
+describe("normalizar", () => {
+  it("lee las horas en todas sus formas", () => {
+    expect(leerHora("8:00AM")?.hhmm).toBe("08:00");
+    expect(leerHora("8:00 a.m.")?.hhmm).toBe("08:00");
+    expect(leerHora("12.30PM")?.hhmm).toBe("12:30");
+    expect(leerHora("11: 00 a. m.")?.hhmm).toBe("11:00");
+    expect(leerHora(`4:30${NBSP}p.${NBSP}m.`)?.hhmm).toBe("16:30");
+    expect(leerHora(new Date(Date.UTC(1899, 11, 30, 19, 15)))?.hhmm).toBe("19:15");
+    expect(leerHora(0.75)?.hhmm).toBe("18:00");
+    const m = leerHora("12:00 a.m.");
+    expect(m?.hhmm).toBe("00:00");
+    expect(m?.medianoche).toBe(true);
+    expect(hora12("18:30")).toBe("6:30 PM");
+  });
+
+  it("lee fechas, dinero y centro de costos", () => {
+    expect(leerFecha("17/10/2026")).toEqual({ iso: "2026-10-17", esTexto: true });
+    expect(leerFecha(new Date(Date.UTC(2026, 9, 17)))).toEqual({ iso: "2026-10-17", esTexto: false });
+    expect(leerNumero("$ 40.000")).toBe(40000);
+    expect(leerNumero("40,000")).toBe(40000);
+    expect(formatoCentro("29150006 - 202001")).toBe("29150006-202001");
+  });
+
+  it("mapea columnas renombradas y en otro orden", () => {
+    expect(mapearColumnas(["Valor", "Facultad", "Nombre completo", "Horas", "Cédula", "Llegada", "Salida"])).toEqual([
+      "total",
+      "dependencia",
+      "nombre",
+      "horas",
+      "cedula",
+      "inicio",
+      "final",
+    ]);
+  });
+});
+
+describe("motor de revisión: horas", () => {
+  const caso = (inicio: string, final: string, horas: number) => {
+    const t = filasDeTabla(tabla([["Ana Prueba", "1027660476", "Facultad de Diseño", "17/10/2026", "Evento", "Logístico", inicio, final, horas, 10000, horas * 10000, "29150006-202001", "72090204", "202001"]]), "x.xlsx");
+    return validar(t.filas, ctx).find((h) => h.regla === "hora-final-antes");
+  };
+
+  it("8:00 AM–1:00 AM con 5 h → 1:00 PM", () => {
+    expect(caso("8:00 AM", "1:00 AM", 5)?.sugerencia).toEqual({ inicio: "08:00", final: "13:00" });
+  });
+  it("2:00 p.m.–6:00 a.m. con 4 h → 6:00 PM", () => {
+    expect(caso("2:00 p.m.", "6:00 a.m.", 4)?.sugerencia).toEqual({ inicio: "14:00", final: "18:00" });
+  });
+  it("8:00 p.m.–12:00 p.m. con 4 h → 8:00 AM", () => {
+    expect(caso("8:00 p.m.", "12:00 p.m.", 4)?.sugerencia).toEqual({ inicio: "08:00", final: "12:00" });
+  });
+  it("11:00 PM–2:00 PM con 3 h → 11:00 AM", () => {
+    expect(caso("11:00 PM", "2:00 PM", 3)?.sugerencia).toEqual({ inicio: "11:00", final: "14:00" });
+  });
+  it("lo ambiguo de AM/PM nunca es una corrección segura", () => {
+    expect(caso("8:00 AM", "1:00 AM", 5)?.segura).toBe(false);
+    expect(sugerirMeridiano("20:00", "02:00", 6)).toEqual({ inicio: "08:00", final: "14:00" });
+  });
+  it("1:00–7:00 p.m. con 3 h y $30.000: las horas no cuadran", () => {
+    const f = fila({ inicio: "01:00", final: "19:00", horas: 3, total: 30_000, sinMeridiano: true });
+    expect(reglas([f])).toContain("horas-no-cuadran");
+    expect(reglas([f])).not.toContain("total");
+  });
+  it("12:00 a.m. solo como medianoche explícita (aviso)", () => {
+    const f = fila({ inicio: "20:00", final: "00:00", horas: 4, medianoche: true });
+    const h = validar([f], ctx);
+    expect(h.find((x) => x.regla === "medianoche")?.gravedad).toBe("aviso");
+    expect(h.some((x) => x.regla === "hora-final-antes")).toBe(false);
+  });
+  it("total ≠ horas × valor hora y valor hora ≠ tarifa", () => {
+    expect(validar([fila({ total: 45_000 })], ctx).find((h) => h.regla === "total")?.sugerencia).toEqual({ total: 40_000 });
+    expect(reglas([fila({ labor: "Coordinador" })])).toContain("tarifa");
+  });
+});
+
+describe("motor de revisión: personas, dependencias y fechas", () => {
+  it("fila duplicada", () => {
+    expect(reglas([fila(), fila({}, 2)])).toContain("duplicado");
+  });
+  it("misma cédula en dos nombres", () => {
+    expect(reglas([fila(), fila({ nombre: "Pedro Pérez Prueba", inicio: "08:00", final: "12:00" }, 2)])).toContain("cedula-varios-nombres");
+  });
+  it("cédula con un dígito distinto", () => {
+    const h = validar([fila(), fila({ cedula: "1027660477", evento: "Otro" }, 2)], ctx).find((x) => x.regla === "cedula-un-digito");
+    expect(h?.sugerencia).toEqual({ cedula: "1027660476" });
+  });
+  it("cédula que no corresponde al nombre (una entre muchas)", () => {
+    const filas = [1, 2, 3, 4].map((n) => fila({ evento: `Evento ${n}` }, n));
+    filas.push(fila({ cedula: "1037322040", evento: "Evento 5" }, 5));
+    expect(validar(filas, ctx).find((h) => h.regla === "cedula-no-corresponde")?.indice).toBe(4);
+  });
+  it("NBSP y puntos en la cédula: corrección segura", () => {
+    const t = filasDeTabla(tabla([["Ana Prueba", `1.027.660${NBSP}476`, "Facultad de Diseño", "17/10/2026", "Evento", "Logístico", "2:00 PM", "6:00 PM", 4, 10000, 40000, "29150006-202001", "72090204", "202001"]]), "x.xlsx");
+    expect(t.filas[0].cedula).toBe("1027660476");
+    const h = validar(t.filas, ctx).find((x) => x.regla === "cedula-formato");
+    expect(h?.segura).toBe(true);
+  });
+  it('"Facultad de diseño" vs "Facultad de Diseño "', () => {
+    const t = filasDeTabla(
+      tabla([
+        ["Ana Prueba", "1027660476", "Facultad de Diseño", "17/10/2026", "Evento", "Logístico", "2:00 PM", "6:00 PM", 4, 10000, 40000, "29150006-202001", "72090204", "202001"],
+        ["Ana Prueba", "1027660476", "Facultad de Diseño", "18/10/2026", "Evento", "Logístico", "2:00 PM", "6:00 PM", 4, 10000, 40000, "29150006-202001", "72090204", "202001"],
+        ["Beto Prueba", "1027660400", "Facultad de diseño", "17/10/2026", "Evento", "Logístico", "2:00 PM", "6:00 PM", 4, 10000, 40000, "29150006-202001", "72090204", "202001"],
+        ["Caro Prueba", "1027660401", "Facultad de Diseño ", "17/10/2026", "Evento", "Logístico", "2:00 PM", "6:00 PM", 4, 10000, 40000, "29150006-202001", "72090204", "202001"],
+      ]),
+      "x.xlsx",
+    );
+    const h = validar(t.filas, ctx).filter((x) => x.regla === "dependencia-texto");
+    expect(h.map((x) => x.indice)).toEqual([2, 3]);
+    expect(h.every((x) => x.segura && x.sugerencia?.dependencia === "Facultad de Diseño")).toBe(true);
+  });
+  it("centro de costos con espacios y cuenta de 11 dígitos", () => {
+    const filas = [
+      fila({ centroCostos: "29150006 - 202001" }),
+      fila({ nombre: "B Prueba", cedula: "1000001", cuenta: "12345678", dependencia: "D2" }, 2),
+      fila({ nombre: "C Prueba", cedula: "1000002", cuenta: "1234567890", dependencia: "D3" }, 3),
+      fila({ nombre: "D Prueba", cedula: "1000003", cuenta: "72090204001", dependencia: "D4" }, 4),
+    ];
+    const h = validar(filas, ctx);
+    expect(h.find((x) => x.regla === "centro-formato")?.sugerencia).toEqual({ centroCostos: "29150006-202001" });
+    expect(h.filter((x) => x.regla === "cuenta-longitud").map((x) => x.indice)).toEqual([3]);
+  });
+  it("una dependencia con dos centros de costos: señala la fila distinta", () => {
+    const filas = [fila(), fila({ nombre: "B", cedula: "1000001" }, 2), fila({ nombre: "C", cedula: "1000002", centroCostos: "29150006-202002" }, 3)];
+    expect(validar(filas, ctx).filter((h) => h.regla === "dependencia-varios").map((h) => h.indice)).toEqual([2]);
+  });
+  it("fecha como texto, fuera del mes y Día 2 con la fecha del Día 1", () => {
+    const t = filasDeTabla(tabla([["Ana Prueba", "1027660476", "Facultad de Diseño", "17/10/2026", "Feria Día 1", "Logístico", "2:00 PM", "6:00 PM", 4, 10000, 40000, "29150006-202001", "72090204", "202001"]]), "x.xlsx");
+    expect(reglas(t.filas)).toContain("fecha-texto");
+    const filas = [fila({ evento: "Feria Día 1" }), fila({ evento: "Feria Día 2", inicio: "08:00", final: "12:00" }, 2), fila({ nombre: "B", cedula: "1000001" }, 3), fila({ nombre: "Z", cedula: "1000009", fecha: "2026-11-02" }, 4)];
+    const r = validar(filas, ctx);
+    expect(r.find((h) => h.regla === "fecha-dias")?.indice).toBe(1);
+    expect(r.find((h) => h.regla === "fecha-mes")?.indice).toBe(3);
+  });
+  it("cruce de horarios de la misma persona: un aviso agrupado", () => {
+    const filas = [fila(), fila({ evento: "Otro evento", inicio: "16:00", final: "20:00" }, 2)];
+    const c = validar(filas, ctx).filter((h) => h.regla === "cruce");
+    expect(c).toHaveLength(1);
+    expect(c[0].gravedad).toBe("aviso");
+  });
+  it("labor fuera de la lista y obligatorios vacíos", () => {
+    expect(reglas([fila({ labor: "Portero" })])).toContain("labor");
+    expect(reglas([fila({ centroCostos: "" })])).toContain("obligatorio");
+  });
+  it("aplicar correcciones seguras no toca AM/PM ni cédulas", () => {
+    const filas = [fila({ centroCostos: "29150006 - 202001", total: 45_000 }), fila({ nombre: "B", cedula: "1000001", inicio: "08:00", final: "01:00", horas: 5, total: 50000 }, 2)];
+    const h = validar(filas, ctx);
+    const out = aplicar(filas, seguras(h));
+    expect(out[0].centroCostos).toBe("29150006-202001");
+    expect(out[0].total).toBe(40_000);
+    expect(out[0].corregida).toBe(true);
+    expect(out[1].final).toBe("01:00");
+  });
+  it("fila suelta al final del archivo", () => {
+    const r = (n: string, c: string) => [n, c, "Facultad de Diseño", "17/10/2026", "Evento", "Logístico", "2:00 PM", "6:00 PM", 4, 10000, 40000, "29150006-202001", "72090204", "202001"];
+    const t = filasDeTabla(tabla([r("A", "1000001"), r("B", "1000002"), r("C", "1000003"), [], [], r("Suelta", "1000004"), ["TOTAL", "", "", "", "", "", "", "", 16, "", 160000]]), "x.xlsx");
+    expect(t.filas).toHaveLength(4);
+    expect(reglas(t.filas)).toContain("fuera-de-lugar");
+  });
+});
+
+const tarifas = TARIFAS_POR_DEFECTO;
+const muestra = (n: string) => readFileSync(join(__dirname, "..", "samples", n));
+
+describe("armar e importar", () => {
+  it("REGISTRO docx y pdf → filas con labor y tarifas", async () => {
+    const docx = await parseRegistro("registro-congreso.docx", muestra("registro-congreso.docx"));
+    const pdf = await parseRegistro("registro-red-de-escuelas.pdf", muestra("registro-red-de-escuelas.pdf"));
+    const a = filasDeRegistro(docx, "registro-congreso.docx", tarifas);
+    const b = filasDeRegistro(pdf, "registro-red-de-escuelas.pdf", tarifas);
+    expect(a.length).toBeGreaterThan(0);
+    expect(b.length).toBeGreaterThan(0);
+    for (const f of [...a, ...b]) {
+      expect(["Coordinador", "Logístico"]).toContain(f.labor);
+      expect(f.valorHora).toBe(tarifas[f.labor as "Coordinador" | "Logístico"]);
+      expect(f.total).toBe(Math.round((f.horas ?? 0) * (f.valorHora ?? 0)));
+      expect(f.inicio).toMatch(/^\d{2}:\d{2}$/);
+      expect(f.fecha).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    }
+    const cargos = docx.staff.map((s) => s.cargo);
+    a.forEach((f, i) => expect(f.labor).toBe(cargos[i] === "A" || !cargos[i] ? "Logístico" : "Coordinador"));
+  });
+
+  it("importación mixta: paquetes, plantilla sin _meta, columnas renombradas y registros", async () => {
+    const docx = filasDeRegistro(await parseRegistro("registro-congreso.docx", muestra("registro-congreso.docx")), "registro-congreso.docx", tarifas);
+    const pdf = filasDeRegistro(await parseRegistro("registro-red-de-escuelas.pdf", muestra("registro-red-de-escuelas.pdf")), "registro-red-de-escuelas.pdf", tarifas);
+
+    // paquete 1 y 2: el consolidado que exporta la app (se vuelve a leer)
+    const paquete1 = await leerArchivoTabla("paquete1.xlsx", (await excelGeneral([fila(), fila({ nombre: "Beto Prueba", cedula: "1000001" }, 2)])).buffer as ArrayBuffer);
+    const paquete2 = await leerArchivoTabla(
+      "paquete2.xlsx",
+      (await excelGeneral([fila({ dependencia: "Facultad de Derecho", evento: "Foro", centroCostos: "29150007-202002", nombre: "Caro Prueba", cedula: "1000002" })])).buffer as ArrayBuffer,
+    );
+    // plantilla llenada a mano (sin _meta): repite una fila del paquete 1 y trae otra hora para Beto
+    const a_mano = filasDeTabla(
+      [
+        [...COLUMNAS],
+        ["Laura Gómez Ríos", "1027660476", "Facultad de Diseño", "17/10/2026", "Congreso de Prueba", "Logístico", "2:00 PM", "6:00 PM", 4, 10000, 40000, "29150006-202001", "72090204", "202001"],
+        ["Beto Prueba", "1000001", "Facultad de Diseño", "17/10/2026", "Congreso de Prueba", "Logístico", "2:00 PM", "7:00 PM", 5, 10000, 50000, "29150006-202001", "72090204", "202001"],
+      ],
+      "plantilla.xlsx",
+    );
+    // columnas renombradas, en otro orden y sin dependencia
+    const renombrado = filasDeTabla(
+      [
+        ["Nombre completo", "Documento", "Evento", "Fecha", "Llegada", "Salida", "Horas", "Valor"],
+        ["Dora Prueba", "1000003", "Taller", "20/10/2026", "8:00 AM", "12:00 PM", 4, 40000],
+      ],
+      "otro.xlsx",
+    );
+    expect(paquete1.meta).toBe(false);
+    expect(huella(paquete1.filas.find((x) => x.nombre.startsWith("Laura"))!)).toBe(huella(a_mano.filas[0]));
+
+    let f = fusionar([], paquete1.filas);
+    for (const l of [paquete2.filas, a_mano.filas, renombrado.filas, docx, pdf]) f = fusionar(f.filas, l, { conflictos: f.conflictos });
+    expect(f.repetidas).toBe(0); // la última fusión no repite nada; el conteo es por llamada
+    const todo = fusionar([], [...paquete1.filas, ...a_mano.filas]);
+    expect(todo.repetidas).toBe(1); // Laura viene en el paquete y en la plantilla
+    expect(todo.conflictos).toHaveLength(1); // Beto: 4 h en el paquete, 5 h en la plantilla
+    expect(todo.conflictos[0].diferencias).toEqual(["horas"]);
+
+    // datos faltantes: el renombrado y los registros no traen dependencia
+    const ev = eventosDe(f.filas);
+    const faltan = eventosIncompletos(ev);
+    expect(faltan.map((e) => e.evento)).toEqual(expect.arrayContaining(["Taller"]));
+    let filas = f.filas;
+    for (const e of faltan) filas = asignarEvento(filas, e.id, { dependencia: "Bienestar", centroCostos: "29150009 - 202009", cuenta: "72090204", proyecto: "202009" });
+    expect(eventosIncompletos(eventosDe(filas))).toHaveLength(0);
+    expect(filas.find((x) => x.nombre === "Dora Prueba")?.centroCostos).toBe("29150009-202009");
+
+    // por dependencia: Resumen + hojas con subtotal
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load((await excelPorDependencia(filas)).buffer as ArrayBuffer);
+    expect(wb.worksheets[0].name).toBe("Resumen");
+    const deps = resumen(filas).porDependencia.map((d) => d.dependencia);
+    expect(wb.worksheets.slice(1).map((w) => w.name)).toEqual(deps.map((d) => d.slice(0, 31)));
+    const hoja = wb.worksheets[1];
+    expect(hoja.getRow(hoja.rowCount).getCell(1).value).toBe("SUBTOTAL");
+    const zip = await JSZip.loadAsync(await zipPorDependencia(filas));
+    expect(Object.keys(zip.files)).toHaveLength(deps.length);
+  });
+
+  it("exporta las 14 columnas en orden con formatos de fecha, hora y pesos", async () => {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load((await excelGeneral([fila({ nueva: true })])).buffer as ArrayBuffer);
+    const ws = wb.getWorksheet("Consolidado")!;
+    expect((ws.getRow(2).values as unknown[]).slice(1)).toEqual([...COLUMNAS]);
+    expect(ws.getCell("D3").numFmt).toBe("dd/mm/yyyy");
+    expect(ws.getCell("G3").numFmt).toBe("h:mm AM/PM");
+    expect(ws.getCell("K3").numFmt).toContain("#,##0");
+    expect(ws.getCell("K3").value).toBe(40000);
+    expect(tsv([fila()]).split("\t")).toHaveLength(14);
+    expect(tsv([fila()])).toContain("2:00 PM\t6:00 PM");
+  });
+
+  it("fusión con un consolidado existente: no duplica, conserva y marca las nuevas", () => {
+    const existente = [fila(), fila({ nombre: "Beto Prueba", cedula: "1000001" }, 2)];
+    const r = fusionar(existente, [fila(), fila({ nombre: "Eva Prueba", cedula: "1000005" })], { marcar: true });
+    expect(r.filas).toHaveLength(3);
+    expect(r.repetidas).toBe(1);
+    expect(r.filas[0]).toBe(existente[0]);
+    expect(r.filas[2].nueva).toBe(true);
+  });
+
+  it("misma persona y evento con otra cédula: conflicto para elegir", () => {
+    const r = fusionar([fila()], [fila({ cedula: "1027660477" })]);
+    expect(r.conflictos[0].diferencias).toEqual(["cedula"]);
+  });
+
+  it("completa con el catálogo y el mapa evento→dependencia", () => {
+    const cfg: ConfigConsolidado = {
+      tarifas,
+      dependencias: [{ nombre: "Facultad de Diseño", alias: ["Diseño"], centroCostos: "29150006-202001", cuenta: "72090204", proyecto: "202001" }],
+      eventoDependencia: { "congreso de prueba": "Facultad de Diseño" },
+    };
+    const [f] = completarConCatalogo([fila({ dependencia: "", centroCostos: "", cuenta: "", proyecto: "" })], cfg);
+    expect(f).toMatchObject({ dependencia: "Facultad de Diseño", centroCostos: "29150006-202001", cuenta: "72090204", proyecto: "202001" });
+  });
+
+  it("nombres de hoja válidos", () => {
+    const u = new Set<string>();
+    expect(nombreHoja("Facultad de Ciencias Económicas y Administrativas", u)).toHaveLength(31);
+    expect(nombreHoja("Comunicación: Radio / TV [UdeM]", u)).not.toMatch(/[:\\/?*[\]]/);
+  });
+
+  it("CSV con punto y coma y comillas", () => {
+    expect(leerCsv('NOMBRE;CÉDULA\n"Gómez; Ana";123\n')).toEqual([["NOMBRE", "CÉDULA"], ["Gómez; Ana", "123"]]);
+  });
+
+  it("informe de revisión en el archivo corregido", async () => {
+    const filas = [fila({ total: 45_000 })];
+    const h = validar(filas, ctx).map((x) => ({ ...x, estado: "aplicado" as const }));
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load((await excelRevisado(aplicar(filas, h), h)).buffer as ArrayBuffer);
+    expect(wb.getWorksheet("Informe")!.getCell("A2").value).toBe("Aplicado");
+  });
+});
+
+describe("plantilla", () => {
+  it("14 columnas, lista en LABOR y formatos", async () => {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(
+      (await excelPlantilla([{ nombre: "Facultad de Diseño", alias: [], centroCostos: "29150006-202001", cuenta: "72090204", proyecto: "202001" }], tarifas)).buffer as ArrayBuffer,
+    );
+    const ws = wb.getWorksheet("Consolidado")!;
+    expect((ws.getRow(1).values as unknown[]).slice(1)).toEqual([...COLUMNAS]);
+    expect(ws.getCell("F3").dataValidation?.type).toBe("list");
+    expect(ws.getCell("C3").dataValidation?.type).toBe("list");
+    expect(ws.getCell("G3").numFmt).toBe("h:mm AM/PM");
+    expect(ws.getCell("D3").numFmt).toBe("dd/mm/yyyy");
+    // la plantilla se vuelve a leer sin perder la fila de ejemplo
+    const r = await leerArchivoTabla("plantilla.xlsx", (await wb.xlsx.writeBuffer()) as ArrayBuffer);
+    expect(r.filas[0].labor).toBe("Logístico");
+  });
+});
