@@ -1,5 +1,6 @@
 /**
  * Junta filas de varios archivos sin repetir: misma persona, evento, fecha y horas = un solo registro.
+ * Solo compara contra lo que ya estaba (otros archivos); dentro de un mismo archivo no une nada.
  * Si la misma persona en el mismo evento y fecha viene con otras horas u otra cédula, es un conflicto:
  * se conserva la primera y se muestran las dos para elegir.
  */
@@ -49,7 +50,7 @@ export function fusionar(base: Fila[], nuevas: Fila[], opts: { marcar?: boolean;
         repetidas++;
         continue;
       }
-      conflictos.push({ id: `c${conflictos.length}`, indice: igual, otra: n, diferencias: ["cedula"] });
+      conflictos.push({ id: `${n.origen.archivo}:${n.origen.fila}`, indice: igual, otra: n, diferencias: ["cedula"] });
       continue;
     }
     const misma = porPersona.get(persona(n));
@@ -59,13 +60,12 @@ export function fusionar(base: Fila[], nuevas: Fila[], opts: { marcar?: boolean;
       if (!mismasHoras(f, n)) dif.push("horas");
       if (n.cedula && f.cedula && n.cedula !== f.cedula) dif.push("cedula");
       if (dif.length) {
-        conflictos.push({ id: `c${conflictos.length}`, indice: misma, otra: n, diferencias: dif });
+        conflictos.push({ id: `${n.origen.archivo}:${n.origen.fila}`, indice: misma, otra: n, diferencias: dif });
         continue;
       }
     }
-    const i = filas.push(opts.marcar ? { ...n, nueva: true } : n) - 1;
-    porHuella.set(h, i);
-    if (!porPersona.has(persona(n))) porPersona.set(persona(n), i);
+    // Las filas del mismo archivo no se comparan entre sí: sus repetidas las señala la revisión.
+    filas.push(opts.marcar ? { ...n, nueva: true } : n);
   }
   return { filas, repetidas, conflictos };
 }

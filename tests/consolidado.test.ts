@@ -260,7 +260,7 @@ describe("armar e importar", () => {
     let f = fusionar([], paquete1.filas);
     for (const l of [paquete2.filas, a_mano.filas, renombrado.filas, docx, pdf]) f = fusionar(f.filas, l, { conflictos: f.conflictos });
     expect(f.repetidas).toBe(0); // la última fusión no repite nada; el conteo es por llamada
-    const todo = fusionar([], [...paquete1.filas, ...a_mano.filas]);
+    const todo = fusionar(fusionar([], paquete1.filas).filas, a_mano.filas);
     expect(todo.repetidas).toBe(1); // Laura viene en el paquete y en la plantilla
     expect(todo.conflictos).toHaveLength(1); // Beto: 4 h en el paquete, 5 h en la plantilla
     expect(todo.conflictos[0].diferencias).toEqual(["horas"]);
@@ -308,6 +308,12 @@ describe("armar e importar", () => {
     expect(r.filas[2].nueva).toBe(true);
   });
 
+  it("dentro de un mismo archivo no une repetidas: las señala la revisión", () => {
+    const r = fusionar([], [fila(), fila({}, 2)]);
+    expect(r.filas).toHaveLength(2);
+    expect(reglas(r.filas)).toContain("duplicado");
+  });
+
   it("misma persona y evento con otra cédula: conflicto para elegir", () => {
     const r = fusionar([fila()], [fila({ cedula: "1027660477" })]);
     expect(r.conflictos[0].diferencias).toEqual(["cedula"]);
@@ -321,6 +327,12 @@ describe("armar e importar", () => {
     };
     const [f] = completarConCatalogo([fila({ dependencia: "", centroCostos: "", cuenta: "", proyecto: "" })], cfg);
     expect(f).toMatchObject({ dependencia: "Facultad de Diseño", centroCostos: "29150006-202001", cuenta: "72090204", proyecto: "202001" });
+  });
+
+  it("resumen agrupa la dependencia sin tildes ni mayúsculas", () => {
+    const r = resumen([fila(), fila({ nombre: "B", cedula: "1000001", dependencia: "Facultad de diseño " })]);
+    expect(r.porDependencia).toHaveLength(1);
+    expect(r.porDependencia[0].dependencia).toBe("Facultad de Diseño");
   });
 
   it("nombres de hoja válidos", () => {

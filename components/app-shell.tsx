@@ -9,7 +9,7 @@ import { rutaInicial, type Seccion } from "@/lib/permisos";
 import { PRESENCIA_CADA_MS } from "@/lib/presencia";
 import { useSession } from "./auth-provider";
 import { usePermisos } from "./permisos";
-import { IconClock, IconFile, IconHistory, IconLogout, IconPlus, IconReceipt, IconSettings, IconUsers } from "./icons";
+import { IconClock, IconFile, IconHistory, IconLogout, IconPlus, IconReceipt, IconSettings, IconTable, IconUsers } from "./icons";
 import { ReportarProblema } from "./reportar";
 import { ThemeToggle } from "./theme";
 import { cx } from "./ui";
@@ -20,6 +20,7 @@ const NAV: Array<{ href: string; label: string; icon: typeof IconClock; seccion?
   { href: "/cuenta-cobro", label: "Cuenta de cobro", icon: IconReceipt, seccion: "cobro" },
   { href: "/general", label: "Planilla Teatro", icon: IconFile, seccion: "general" },
   { href: "/opc", label: "Planilla OPC", icon: IconFile, seccion: "opc" },
+  { href: "/consolidado", label: "Consolidado", icon: IconTable, seccion: "consolidado" },
   { href: "/ajustes", label: "Ajustes", icon: IconSettings, seccion: "ajustes" },
   { href: "/admin", label: "Administración", icon: IconUsers, admin: true },
 ];

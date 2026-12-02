@@ -45,6 +45,11 @@ export default function PrivacidadPage() {
               Por cada evento: nombre, fecha, horarios, aforo, notas, evaluación, observaciones y la lista del personal con nombre,
               cargo, UBI, llegada, salida, horas, valor pagado, P.P, desempeño y observación.
             </li>
+            <li>
+              Consolidado (solo cuentas con ese permiso): el catálogo de dependencias (nombre, otras formas de escribirlo, centro de costos,
+              cuenta y proyecto), el valor hora de cada labor y qué dependencia corresponde a cada evento. Las filas del consolidado, con
+              nombres y cédulas, se arman en tu equipo y solo quedan en los archivos que descargas.
+            </li>
           </ul>
           <p className="mt-3">
             <strong>No guardamos</strong> el archivo de registro que subes, ni las cédulas ni los teléfonos del personal: se leen en memoria

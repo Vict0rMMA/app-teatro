@@ -1,0 +1,107 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { IconDownload } from "@/components/icons";
+import { useToast } from "@/components/toast";
+import { Button } from "@/components/ui";
+import { excelRevisado, type EstadoHallazgo } from "@/lib/consolidado/exportar";
+import { leerArchivoTabla } from "@/lib/consolidado/leer";
+import type { ConfigConsolidado, Fila, Hallazgo } from "@/lib/consolidado/tipos";
+import { aplicar, seguras, validar } from "@/lib/consolidado/validar";
+import { claveHallazgo, descargar, ListaHallazgos, revisarArchivo, SubidaVarios } from "./comun";
+
+/** Revisar un Excel ya armado: informe + archivo corregido (con la hoja "Informe"). */
+export function Revisar({ cfg }: { cfg: ConfigConsolidado }) {
+  const toast = useToast();
+  const [archivo, setArchivo] = useState<string | null>(null);
+  const [filas, setFilas] = useState<Fila[]>([]);
+  const [leyendo, setLeyendo] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [ignorados, setIgnorados] = useState<Set<string>>(new Set());
+  /** hallazgos ya aplicados (para el informe) */
+  const [aplicados, setAplicados] = useState<Hallazgo[]>([]);
+  const ctx = useMemo(() => ({ tarifas: cfg.tarifas, dependencias: cfg.dependencias }), [cfg]);
+  const hallazgos = useMemo(() => validar(filas, ctx), [filas, ctx]);
+
+  async function leer(f: File | undefined) {
+    if (!f) return;
+    const malo = revisarArchivo(f, /\.(xlsx|csv)$/i);
+    if (malo) return setError(malo);
+    setLeyendo(true);
+    setError(null);
+    try {
+      const r = await leerArchivoTabla(f.name, await f.arrayBuffer());
+      setArchivo(f.name);
+      setFilas(r.filas);
+      setIgnorados(new Set());
+      setAplicados([]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo leer el archivo.");
+    } finally {
+      setLeyendo(false);
+    }
+  }
+
+  function aplicarLista(lista: Hallazgo[]) {
+    const quitar = new Set(lista.filter((h) => h.regla === "duplicado").map((h) => h.indice));
+    setFilas((f) => aplicar(f, lista.filter((h) => h.regla !== "duplicado"), quitar));
+    setAplicados((a) => [...a, ...lista]);
+  }
+
+  async function bajar() {
+    const estado = (h: Hallazgo): EstadoHallazgo => (ignorados.has(claveHallazgo(h)) ? "ignorado" : "pendiente");
+    const informe = [...aplicados.map((h) => ({ ...h, estado: "aplicado" as const })), ...hallazgos.map((h) => ({ ...h, estado: estado(h) }))];
+    const nombre = (archivo ?? "consolidado").replace(/\.(xlsx|csv)$/i, "");
+    descargar(await excelRevisado(filas, informe), `${nombre} revisado.xlsx`);
+  }
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <p className="text-[13px] text-muted">Sube un consolidado ya armado (.xlsx o .csv). Se revisa en este equipo y te devuelve el archivo corregido con la hoja “Informe”.</p>
+        <div className="mt-4">
+          <SubidaVarios
+            titulo={leyendo ? "Leyendo…" : archivo ? `Revisando ${archivo}` : "Toca o arrastra el Excel"}
+            ayuda="Hasta 10 MB y 20.000 filas. Sirve con la fila de título del mes y con filtros."
+            tipos={["Excel", "CSV"]}
+            accept=".xlsx,.csv"
+            multiple={false}
+            ocupado={leyendo}
+            onArchivos={(l) => void leer(l[0])}
+          />
+          {error && <p className="mt-2 text-[13px] text-danger">{error}</p>}
+        </div>
+      </div>
+      {archivo && (
+        <>
+          <p className="text-[13px] text-muted">
+            {filas.length} fila{filas.length === 1 ? "" : "s"} leída{filas.length === 1 ? "" : "s"}
+            {aplicados.length ? ` · ${aplicados.length} corrección${aplicados.length === 1 ? "" : "es"} aplicada${aplicados.length === 1 ? "" : "s"}` : ""}
+          </p>
+          <ListaHallazgos
+            hallazgos={hallazgos}
+            ignorados={ignorados}
+            filas={filas}
+            onAplicar={(h) => aplicarLista([h])}
+            onIgnorar={(h, ign) =>
+              setIgnorados((s) => {
+                const n = new Set(s);
+                if (ign) n.add(claveHallazgo(h));
+                else n.delete(claveHallazgo(h));
+                return n;
+              })
+            }
+            onAplicarSeguras={() => {
+              const s = seguras(hallazgos).filter((h) => !ignorados.has(claveHallazgo(h)));
+              aplicarLista(s);
+              toast.success(`${s.length} correcciones aplicadas`);
+            }}
+          />
+          <Button variant="primary" size="lg" icon={<IconDownload width={15} height={15} />} onClick={() => void bajar()}>
+            Descargar corregido con informe
+          </Button>
+        </>
+      )}
+    </div>
+  );
+}

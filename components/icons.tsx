@@ -155,6 +155,12 @@ export const IconReceipt = (p: P) => (
     <path d="M9 8h6M9 12h6M9 16h3" />
   </Base>
 );
+export const IconTable = (p: P) => (
+  <Base {...p}>
+    <rect x="3.5" y="4.5" width="17" height="15" rx="1.5" />
+    <path d="M3.5 9.5h17M3.5 14.5h17M9.5 9.5v10" />
+  </Base>
+);
 export const IconMore = (p: P) => (
   <Base {...p}>
     <circle cx="5" cy="12" r="1" />

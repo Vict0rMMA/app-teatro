@@ -5,7 +5,7 @@
  * exceljs y jszip se cargan solo al exportar.
  */
 import type ExcelJS from "exceljs";
-import { resumen } from "./armar";
+import { agruparDependencias, resumen } from "./armar";
 import { clave, fechaDMA, hora12, leerLabor, limpiar, minutos } from "./normalizar";
 import { COLUMNAS, type Fila, type Hallazgo } from "./tipos";
 
@@ -138,14 +138,7 @@ export function nombreHoja(nombre: string, usados: Set<string>): string {
   return n;
 }
 
-const porDependencia = (filas: Fila[]) => {
-  const g = new Map<string, Fila[]>();
-  for (const f of ordenar(filas)) {
-    const k = limpiar(f.dependencia) || "Sin dependencia";
-    g.set(k, [...(g.get(k) ?? []), f]);
-  }
-  return [...g.entries()].sort((a, b) => a[0].localeCompare(b[0], "es"));
-};
+const porDependencia = (filas: Fila[]) => agruparDependencias(ordenar(filas));
 
 function hojaResumen(wb: ExcelJS.Workbook, filas: Fila[]) {
   const r = resumen(filas);

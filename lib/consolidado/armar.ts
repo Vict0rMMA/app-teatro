@@ -145,14 +145,7 @@ export interface ResumenDependencia {
 
 /** Resumen por dependencia y total general. */
 export function resumen(filas: Fila[]): { porDependencia: ResumenDependencia[]; horas: number; total: number; personas: number } {
-  const g = new Map<string, Fila[]>();
-  for (const f of filas) {
-    const k = limpiar(f.dependencia) || "Sin dependencia";
-    const l = g.get(k) ?? [];
-    l.push(f);
-    g.set(k, l);
-  }
-  const porDependencia = [...g.entries()]
+  const porDependencia = agruparDependencias(filas)
     .map(([dependencia, l]) => ({
       dependencia,
       centroCostos: mayoria(l.map((f) => formatoCentro(f.centroCostos))),
@@ -172,3 +165,15 @@ export function resumen(filas: Fila[]): { porDependencia: ResumenDependencia[]; 
   };
 }
 const redondear = (n: number) => Math.round(n * 100) / 100;
+
+/** Filas por dependencia, sin distinguir tildes, mayúsculas ni espacios; el nombre es la forma más escrita. */
+export function agruparDependencias(filas: Fila[]): Array<[string, Fila[]]> {
+  const g = new Map<string, Fila[]>();
+  for (const f of filas) {
+    const k = clave(f.dependencia);
+    g.set(k, [...(g.get(k) ?? []), f]);
+  }
+  return [...g.values()]
+    .map((l) => [mayoria(l.map((f) => limpiar(f.dependencia))) || "Sin dependencia", l] as [string, Fila[]])
+    .sort((a, b) => a[0].localeCompare(b[0], "es"));
+}
