@@ -223,3 +223,10 @@ export function mapearColumnas(encabezados: unknown[]): Array<Campo | null> {
     return null;
   });
 }
+
+/** Fila sin cédula (para el borrador del equipo: las cédulas no se guardan en ningún lado). */
+export function sinCedula<T extends Fila>(f: T): T {
+  const crudo = f.crudo ? { ...f.crudo } : undefined;
+  if (crudo) delete crudo.cedula;
+  return { ...f, cedula: "", ...(crudo ? { crudo } : {}) };
+}

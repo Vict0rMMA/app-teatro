@@ -9,7 +9,7 @@ import { excelRevisado, type EstadoHallazgo } from "@/lib/consolidado/exportar";
 import { leerArchivoTabla } from "@/lib/consolidado/leer";
 import type { ConfigConsolidado, Fila, Hallazgo } from "@/lib/consolidado/tipos";
 import { aplicar, seguras, validar } from "@/lib/consolidado/validar";
-import { claveHallazgo, descargar, ListaHallazgos, revisarArchivo, SubidaVarios, useBorradorLocal } from "./comun";
+import { claveHallazgo, descargar, ListaHallazgos, revisarArchivo, sinCedula, SubidaVarios, useBorradorLocal } from "./comun";
 
 /** Revisar un Excel ya armado: informe + archivo corregido (con la hoja "Informe"). */
 export function Revisar({ cfg }: { cfg: ConfigConsolidado }) {
@@ -25,7 +25,11 @@ export function Revisar({ cfg }: { cfg: ConfigConsolidado }) {
   const ctx = useMemo(() => ({ tarifas: cfg.tarifas, dependencias: cfg.dependencias }), [cfg]);
   const hallazgos = useMemo(() => validar(filas, ctx), [filas, ctx]);
   // Borrador en el equipo (no se pierde al recargar ni al actualizarse la app).
-  const borrador = useMemo(() => (archivo ? { archivo, filas, ignorados: [...ignorados], aplicados } : null), [archivo, filas, ignorados, aplicados]);
+  // Sin cédulas (no se guardan en ningún lado): al recargar se vuelve a subir el Excel para tenerlas.
+  const borrador = useMemo(
+    () => (archivo ? { archivo, filas: filas.map(sinCedula), ignorados: [...ignorados], aplicados: aplicados.map((h) => ({ ...h, valor: h.columnas.includes("cedula") ? "" : h.valor })) } : null),
+    [archivo, filas, ignorados, aplicados],
+  );
   useBorradorLocal("revisar", borrador, (d) => {
     setArchivo(d.archivo);
     setFilas(d.filas);

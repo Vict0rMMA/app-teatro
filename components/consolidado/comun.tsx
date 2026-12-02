@@ -46,6 +46,8 @@ export function useBorradorLocal<T>(nombre: string, datos: T | null, restaurar: 
   return { listo, recuperado, setRecuperado };
 }
 
+export { sinCedula } from "@/lib/consolidado/normalizar";
+
 export const MAX_ARCHIVOS = 60;
 export const MAX_BYTES = 10 * 1024 * 1024;
 

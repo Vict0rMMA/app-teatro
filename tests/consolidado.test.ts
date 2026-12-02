@@ -522,6 +522,16 @@ describe("nombres y cédulas de lo escrito a mano", () => {
   });
 });
 
+describe("borrador del equipo", () => {
+  it("nunca lleva cédulas", async () => {
+    const { sinCedula } = await import("@/lib/consolidado/normalizar");
+    const f = sinCedula(fila({ cedula: "1000000001", crudo: { cedula: "1.000.000.001", fecha: "x" } }));
+    expect(f.cedula).toBe("");
+    expect(f.crudo?.cedula).toBeUndefined();
+    expect(JSON.stringify(f)).not.toContain("1000000001");
+  });
+});
+
 describe("plantilla", () => {
   it("14 columnas, lista en LABOR y formatos", async () => {
     const wb = new ExcelJS.Workbook();

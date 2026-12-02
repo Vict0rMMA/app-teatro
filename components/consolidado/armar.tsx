@@ -16,7 +16,7 @@ import { clave, fechaDMA, formatoCentro, hora12 } from "@/lib/consolidado/normal
 import { excelPlantilla } from "@/lib/consolidado/plantilla";
 import { LABORES, type ConfigConsolidado, type Dependencia, type Fila, type Hallazgo, type Labor } from "@/lib/consolidado/tipos";
 import { aplicar, buscarDependencia, combinaciones, seguras, validar } from "@/lib/consolidado/validar";
-import { claveHallazgo, descargar, leerArchivo, ListaHallazgos, MAX_ARCHIVOS, Progreso, revisarArchivo, SubidaVarios, useBorradorLocal, type Leido } from "./comun";
+import { claveHallazgo, descargar, leerArchivo, ListaHallazgos, MAX_ARCHIVOS, Progreso, revisarArchivo, sinCedula, SubidaVarios, useBorradorLocal, type Leido } from "./comun";
 
 const pesos = (n: number) => `$${Math.round(n).toLocaleString("es-CO")}`;
 const horasTxt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/\.?0+$/, "").replace(".", ","));
@@ -37,7 +37,17 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
 
   // Borrador en el equipo: lo subido, lo asignado y lo corregido no se pierde al recargar ni al actualizarse la app.
   const borrador = useMemo(
-    () => (archivos.length ? { archivos, filas, conflictos, repetidas, ignorados: [...ignorados] } : null),
+    // Sin cédulas: el borrador se guarda en el equipo y las cédulas nunca se guardan (se recuperan subiendo los archivos otra vez).
+    () =>
+      archivos.length
+        ? {
+            archivos: archivos.map((a) => ({ ...a, filas: a.filas.map(sinCedula) })),
+            filas: filas.map(sinCedula),
+            conflictos: conflictos.map((c) => ({ ...c, otra: sinCedula(c.otra) })),
+            repetidas,
+            ignorados: [...ignorados],
+          }
+        : null,
     [archivos, filas, conflictos, repetidas, ignorados],
   );
   const { recuperado, setRecuperado } = useBorradorLocal("armar", borrador, (d) => {
@@ -239,7 +249,11 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
       {ventana}
       {archivos.length > 0 && (
         <div className="-mb-4 flex flex-wrap items-center justify-between gap-2 text-[12px] text-muted">
-          <span>{recuperado ? "Seguimos donde ibas." : "Se guarda solo en este equipo."}</span>
+          <span>
+            {recuperado && filas.some((f) => !f.cedula)
+              ? "Seguimos donde ibas. Las cédulas no se guardan: quita y vuelve a subir los archivos para recuperarlas."
+              : "Se guarda en este equipo (sin cédulas)."}
+          </span>
           <button type="button" onClick={() => void empezarDeNuevo()} className="min-h-10 font-bold text-brand underline-offset-2 hover:underline">
             Empezar de nuevo
           </button>
