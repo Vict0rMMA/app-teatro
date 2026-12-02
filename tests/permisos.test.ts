@@ -46,6 +46,16 @@ describe("permisos por sección", () => {
     expect(rutaInicial(["general"])).toBe("/general");
   });
 
+  it("Consolidado: nadie lo tiene por defecto y \"Dar todo\" no lo activa", () => {
+    expect(seccionDeRuta("/consolidado")).toBe("consolidado");
+    expect(TODAS).toContain("consolidado");
+    expect(POR_DEFECTO).not.toContain("consolidado");
+    // "Dar todo" en Administración = POR_DEFECTO + lo que ya tenía
+    const darTodo = (actuales: string[]) => TODAS.filter((s) => POR_DEFECTO.includes(s) || actuales.includes(s));
+    expect(darTodo(["horas"])).not.toContain("consolidado");
+    expect(darTodo(["consolidado"])).toContain("consolidado");
+  });
+
   it("reconoce a la administradora sin importar mayúsculas", () => {
     expect(esAdminEmail("Admin@Ejemplo.com", "admin@ejemplo.com ")).toBe(true);
     expect(esAdminEmail("otra@ejemplo.com", "admin@ejemplo.com")).toBe(false);
@@ -58,6 +68,7 @@ describe("presencia (Administración)", () => {
     const { seccionVisible } = await import("@/lib/presencia");
     expect(seccionVisible("/")).toBe("Nueva planilla");
     expect(seccionVisible("/opc")).toBe("Planilla OPC");
+    expect(seccionVisible("/consolidado")).toBe("Consolidado");
     expect(seccionVisible("/general")).toBe("Planilla Teatro");
     expect(seccionVisible("/planillas/abc123")).toBe("Detalle de una planilla");
     expect(seccionVisible("/login")).toBe(null);

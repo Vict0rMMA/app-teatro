@@ -8,6 +8,7 @@ export function seccionVisible(ruta: string): string | null {
     "/cuenta-cobro": "Cuenta de cobro",
     "/general": "Planilla Teatro",
     "/opc": "Planilla OPC",
+    "/consolidado": "Consolidado",
     "/ajustes": "Ajustes",
     "/admin": "Administración",
   };
