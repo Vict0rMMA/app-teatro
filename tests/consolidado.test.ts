@@ -299,6 +299,14 @@ describe("armar e importar", () => {
     // por defecto, como el consolidado compartido: "2:00 p.m." y "$10,000"
     expect(tsv([fila()])).toContain("2:00 p.m.\t6:00 p.m.\t4\t$10,000\t$40,000");
     expect(tsv([fila()], { hora: "AM", dinero: "simple" })).toContain("2:00 PM\t6:00 PM\t4\t10000\t40000");
+    // como tabla HTML, que Excel reparte en columnas
+    const { tablaHtml } = await import("@/lib/consolidado/exportar");
+    const html = tablaHtml([fila(), fila({ nombre: "B <Prueba>", cedula: "1000001" })]);
+    expect(html.match(/<tr>/g)).toHaveLength(2);
+    expect(html.match(/<td/g)).toHaveLength(28);
+    expect(html).toContain("B &lt;Prueba&gt;");
+    expect(html).toContain("mso-number-format");
+    expect(tsv([fila(), fila({ nombre: "B" })])).toContain("\r\n");
   });
 
   it("fusión con un consolidado existente: no duplica, conserva y marca las nuevas", () => {

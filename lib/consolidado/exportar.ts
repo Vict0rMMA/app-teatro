@@ -194,9 +194,9 @@ export async function zipPorDependencia(filas: Fila[]): Promise<Uint8Array> {
 }
 
 /** Filas en texto separado por tabulaciones, para pegar en el Excel de ellos. */
-export function tsv(filas: Fila[], formato: FormatoCopia = FORMATO_POR_DEFECTO, conEncabezado = false): string {
-  const linea = (f: Fila) =>
-    [
+/** Las 14 celdas de una fila tal como se pegan en el Excel. */
+export function celdasCopia(f: Fila, formato: FormatoCopia = FORMATO_POR_DEFECTO): string[] {
+  return [
       limpiar(f.nombre),
       f.cedula,
       limpiar(f.dependencia),
@@ -211,10 +211,29 @@ export function tsv(filas: Fila[], formato: FormatoCopia = FORMATO_POR_DEFECTO, 
       f.centroCostos,
       f.cuenta,
       f.proyecto,
-    ]
-      .map((v) => String(v).replace(/[\t\n\r]/g, " "))
-      .join("\t");
-  return [...(conEncabezado ? [COLUMNAS.join("\t")] : []), ...ordenar(filas).map(linea)].join("\n");
+    ].map((v) => String(v).replace(/[\t\n\r]/g, " "));
+}
+
+export function tsv(filas: Fila[], formato: FormatoCopia = FORMATO_POR_DEFECTO, conEncabezado = false): string {
+  // Excel separa filas con CRLF y columnas con tabulador.
+  return [...(conEncabezado ? [COLUMNAS.join("\t")] : []), ...ordenar(filas).map((f) => celdasCopia(f, formato).join("\t"))].join("\r\n");
+}
+
+const escaparHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+/** Columnas que van como texto en Excel (cédula, centro de costos, cuenta, proyecto): sin notación científica ni ceros perdidos. */
+const COMO_TEXTO = new Set([1, 11, 12, 13]);
+
+/**
+ * Las mismas filas como tabla HTML: al pegarla, Excel (escritorio y en línea) la reparte en columnas
+ * aunque el texto plano llegue mal. Fuente Arial 10 como el consolidado.
+ */
+export function tablaHtml(filas: Fila[], formato: FormatoCopia = FORMATO_POR_DEFECTO): string {
+  const celda = (v: string, j: number) =>
+    `<td style="font-family:Arial;font-size:10pt;${COMO_TEXTO.has(j) ? "mso-number-format:'\\@';" : ""}">${escaparHtml(v)}</td>`;
+  const filasHtml = ordenar(filas)
+    .map((f) => `<tr>${celdasCopia(f, formato).map(celda).join("")}</tr>`)
+    .join("");
+  return `<html><head><meta charset="utf-8"></head><body><table>${filasHtml}</table></body></html>`;
 }
 
 export type EstadoHallazgo = "pendiente" | "aplicado" | "ignorado";

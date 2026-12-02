@@ -7,8 +7,8 @@ import { useSession } from "@/components/auth-provider";
 import { useConfirmar } from "@/components/confirmar";
 import { useToast } from "@/components/toast";
 import { Badge, Button, Input, Modal, Notice, Select, Textarea, cx } from "@/components/ui";
-import { asignarEvento, cambiarLabor, completarConCatalogo, eventosDe, idEvento, resumen, type EventoImportado } from "@/lib/consolidado/armar";
-import { excelGeneral, excelPorDependencia, mesDe, tsv, zipPorDependencia } from "@/lib/consolidado/exportar";
+import { agruparDependencias, asignarEvento, cambiarLabor, completarConCatalogo, eventosDe, idEvento, resumen, type EventoImportado } from "@/lib/consolidado/armar";
+import { excelGeneral, excelPorDependencia, mesDe, tablaHtml, tsv, zipPorDependencia } from "@/lib/consolidado/exportar";
 import { detectarFormato, dineroEnFormato, FORMATO_POR_DEFECTO, horaEnFormato, type FormatoCopia } from "@/lib/consolidado/formato";
 import { elegirOtra, fusionar, type Conflicto } from "@/lib/consolidado/fusionar";
 import { clave, fechaDMA, formatoCentro, hora12 } from "@/lib/consolidado/normalizar";
@@ -195,10 +195,19 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
   /** Copia filas (todas o las de un evento) para pegarlas en el Excel con Ctrl + V. */
   async function copiar(cuales: Fila[] = filas, de?: string) {
     try {
-      await navigator.clipboard.writeText(tsv(cuales, formato));
+      const texto = tsv(cuales, formato);
+      // Como tabla (Excel la reparte en columnas) y como texto (para otros programas).
+      if (typeof ClipboardItem !== "undefined" && navigator.clipboard.write) {
+        await navigator.clipboard.write([
+          new ClipboardItem({
+            "text/html": new Blob([tablaHtml(cuales, formato)], { type: "text/html" }),
+            "text/plain": new Blob([texto], { type: "text/plain" }),
+          }),
+        ]);
+      } else await navigator.clipboard.writeText(texto);
       toast.success(
         `${cuales.length} fila${cuales.length === 1 ? "" : "s"} copiada${cuales.length === 1 ? "" : "s"}${de ? ` de ${de}` : ""}`,
-        "En el Excel, toca la primera celda vacía de la columna NOMBRE y pega (Ctrl + V).",
+        "En el Excel: un clic (sin escribir) en la primera celda vacía de NOMBRE y Ctrl + V.",
       );
     } catch {
       toast.error("No se pudo copiar", "El navegador no dio permiso para el portapapeles.");
@@ -401,9 +410,80 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
             {verFilas && <TablaFilas filas={filas} onLabor={(i, l) => setFilas((f) => f.map((x, j) => (j === i ? cambiarLabor(x, l, cfg.tarifas) : x)))} onQuitar={(i) => setFilas((f) => f.filter((_, j) => j !== i))} />}
           </section>
 
-          {/* 4. Resumen y exportar */}
+          {/* 4. Copia y pega en el consolidado, por dependencia */}
           <section>
             <Paso n={4} listo={false}>
+              Copia y pega en el consolidado
+            </Paso>
+            <ol className="mt-2 space-y-0.5 text-[13px] text-muted">
+              <li>
+                <span className="font-bold text-fg">1.</span> Toca <span className="font-bold text-fg">Copiar</span> en la dependencia que vas a llenar.
+              </li>
+              <li>
+                <span className="font-bold text-fg">2.</span> En tu Excel, <span className="font-bold text-fg">un solo clic</span> en la primera celda vacía de la columna NOMBRE (sin
+                entrar a escribir en ella).
+              </li>
+              <li>
+                <span className="font-bold text-fg">3.</span> Pega con <span className="font-bold text-fg">Ctrl + V</span>: cada persona queda en su fila y cada dato en su columna.
+              </li>
+            </ol>
+            <ul className="mt-4 divide-y divide-border rounded-box border border-border">
+              {agruparDependencias(filas).map(([dep, l]) => {
+                const total = l.reduce((t, f) => t + (f.total ?? 0), 0);
+                return (
+                  <li key={dep} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-3 sm:px-4">
+                    <div className="min-w-0 flex-1">
+                      <p className={cx("font-bold leading-snug", dep === "Sin dependencia" && "text-danger")}>{dep}</p>
+                      <p className="tabular text-[12px] text-muted">
+                        {l.length} fila{l.length === 1 ? "" : "s"} · {new Set(l.map((f) => clave(f.evento))).size} evento
+                        {new Set(l.map((f) => clave(f.evento))).size === 1 ? "" : "s"} · {pesos(total)}
+                      </p>
+                    </div>
+                    <Button variant="primary" className="h-10" icon={<IconCopy width={14} height={14} />} onClick={() => void copiar(l, dep)}>
+                      Copiar
+                    </Button>
+                  </li>
+                );
+              })}
+            </ul>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+              <Button icon={<IconCopy width={14} height={14} />} onClick={() => void copiar()}>
+                Copiar todas ({filas.length})
+              </Button>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted">
+              <span>
+                Se copian así: <span className="tabular font-bold text-fg">{horaEnFormato("06:00", formato.hora)}</span> ·{" "}
+                <span className="tabular font-bold text-fg">{dineroEnFormato(80000, formato.dinero)}</span>
+              </span>
+              <button type="button" onClick={() => setEditandoFormato(true)} className="min-h-10 font-bold text-brand underline-offset-2 hover:underline">
+                Cambiar formato
+              </button>
+            </div>
+            <p className="mt-1 text-[12px] text-muted">
+              Orden de las columnas: NOMBRE, CÉDULA, DEPENDENCIA, FECHA, EVENTO, LABOR, INICIO, FINAL, HORAS, VALOR HORA, TOTAL, CENTRO DE COSTOS,
+              CUENTA, PROYECTO.
+            </p>
+            {editandoFormato && (
+              <FormatoCopiaModal
+                actual={formato}
+                onCerrar={() => setEditandoFormato(false)}
+                onGuardar={async (f) => {
+                  try {
+                    await guardarCfg({ ...cfg, formato: f });
+                    setEditandoFormato(false);
+                    toast.success("Formato guardado", `Se copiará como ${horaEnFormato("06:00", f.hora)} · ${dineroEnFormato(80000, f.dinero)}`);
+                  } catch (e) {
+                    toast.error("No se guardó", e instanceof Error ? e.message : "");
+                  }
+                }}
+              />
+            )}
+          </section>
+
+          {/* 5. Resumen y exportar */}
+          <section>
+            <Paso n={5} listo={false}>
               Resumen y Excel
             </Paso>
             <div className="mt-4 overflow-x-auto rounded-box border border-border">
@@ -440,7 +520,7 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
               </table>
             </div>
             {incompletos.length > 0 && <Notice className="mt-3">Para exportar, completa la dependencia y el centro de costos de {incompletos.length} evento{incompletos.length === 1 ? "" : "s"} (paso 2).</Notice>}
-            <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="mt-4 grid gap-2 sm:grid-cols-3">
               <Button variant="primary" size="lg" disabled={!!incompletos.length} loading={exportando === "general"} icon={<IconDownload width={15} height={15} />} onClick={() => void exportar("general")}>
                 Excel general
               </Button>
@@ -450,38 +530,7 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
               <Button size="lg" disabled={!!incompletos.length} loading={exportando === "zip"} icon={<IconDownload width={15} height={15} />} onClick={() => void exportar("zip")}>
                 ZIP por dependencia
               </Button>
-              <Button size="lg" icon={<IconCopy width={15} height={15} />} onClick={() => void copiar()}>
-                Copiar todas las filas
-              </Button>
             </div>
-            <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted">
-              <span>
-                Se copian así: <span className="tabular font-bold text-fg">{horaEnFormato("06:00", formato.hora)}</span> ·{" "}
-                <span className="tabular font-bold text-fg">{dineroEnFormato(80000, formato.dinero)}</span>
-              </span>
-              <button type="button" onClick={() => setEditandoFormato(true)} className="min-h-10 font-bold text-brand underline-offset-2 hover:underline">
-                Cambiar formato
-              </button>
-            </div>
-            <p className="mt-1 text-[12px] text-muted">
-              Para pegar: en tu Excel toca la primera celda vacía de NOMBRE y pega (Ctrl + V). Salen en el orden NOMBRE, CÉDULA, DEPENDENCIA, FECHA,
-              EVENTO, LABOR, INICIO, FINAL, HORAS, VALOR HORA, TOTAL, CENTRO DE COSTOS, CUENTA, PROYECTO.
-            </p>
-            {editandoFormato && (
-              <FormatoCopiaModal
-                actual={formato}
-                onCerrar={() => setEditandoFormato(false)}
-                onGuardar={async (f) => {
-                  try {
-                    await guardarCfg({ ...cfg, formato: f });
-                    setEditandoFormato(false);
-                    toast.success("Formato guardado", `Se copiará como ${horaEnFormato("06:00", f.hora)} · ${dineroEnFormato(80000, f.dinero)}`);
-                  } catch (e) {
-                    toast.error("No se guardó", e instanceof Error ? e.message : "");
-                  }
-                }}
-              />
-            )}
           </section>
         </>
       )}
