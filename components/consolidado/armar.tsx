@@ -7,7 +7,7 @@ import { useSession } from "@/components/auth-provider";
 import { useConfirmar } from "@/components/confirmar";
 import { useToast } from "@/components/toast";
 import { Badge, Button, Input, Notice, Select, cx } from "@/components/ui";
-import { asignarEvento, cambiarLabor, completarConCatalogo, eventosDe, resumen, type EventoImportado } from "@/lib/consolidado/armar";
+import { asignarEvento, cambiarLabor, completarConCatalogo, eventosDe, idEvento, resumen, type EventoImportado } from "@/lib/consolidado/armar";
 import { excelGeneral, excelPorDependencia, mesDe, tsv, zipPorDependencia } from "@/lib/consolidado/exportar";
 import { elegirOtra, fusionar, type Conflicto } from "@/lib/consolidado/fusionar";
 import { clave, fechaDMA, formatoCentro, hora12 } from "@/lib/consolidado/normalizar";
@@ -189,10 +189,14 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
     }
   }
 
-  async function copiar() {
+  /** Copia filas (todas o las de un evento) para pegarlas en el Excel con Ctrl + V. */
+  async function copiar(cuales: Fila[] = filas, de?: string) {
     try {
-      await navigator.clipboard.writeText(tsv(filas));
-      toast.success("Filas copiadas", "Pégalas en el Excel (Ctrl + V) desde la columna NOMBRE.");
+      await navigator.clipboard.writeText(tsv(cuales));
+      toast.success(
+        `${cuales.length} fila${cuales.length === 1 ? "" : "s"} copiada${cuales.length === 1 ? "" : "s"}${de ? ` de ${de}` : ""}`,
+        "En el Excel, toca la primera celda vacía de la columna NOMBRE y pega (Ctrl + V).",
+      );
     } catch {
       toast.error("No se pudo copiar", "El navegador no dio permiso para el portapapeles.");
     }
@@ -312,7 +316,14 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
             </datalist>
             <ul className="mt-4 max-h-[640px] divide-y divide-border overflow-y-auto rounded-box border border-border">
               {visibles.map((e) => (
-                <FilaEvento key={e.id} e={e} catalogo={buscarDependencia(e.dependencia, cfg.dependencias)} onAsignar={(d) => void asignar(e, d)} onCatalogo={() => void agregarAlCatalogo(e)} />
+                <FilaEvento
+                  key={e.id}
+                  e={e}
+                  catalogo={buscarDependencia(e.dependencia, cfg.dependencias)}
+                  onAsignar={(d) => void asignar(e, d)}
+                  onCatalogo={() => void agregarAlCatalogo(e)}
+                  onCopiar={() => void copiar(filas.filter((f) => idEvento(f) === e.id), e.evento)}
+                />
               ))}
             </ul>
 
@@ -437,10 +448,14 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
                 ZIP por dependencia
               </Button>
               <Button size="lg" icon={<IconCopy width={15} height={15} />} onClick={() => void copiar()}>
-                Copiar filas
+                Copiar todas las filas
               </Button>
             </div>
-            <p className="mt-2 text-[12px] text-muted">En el Excel, las filas nuevas quedan en azul claro y las corregidas en rojo claro.</p>
+            <p className="mt-2 text-[12px] text-muted">
+              Copiar: en tu Excel toca la primera celda vacía de NOMBRE y pega (Ctrl + V); salen en el orden NOMBRE, CÉDULA, DEPENDENCIA, FECHA,
+              EVENTO, LABOR, INICIO, FINAL, HORAS, VALOR HORA, TOTAL, CENTRO DE COSTOS, CUENTA, PROYECTO. En los Excel descargados, las filas
+              nuevas van en azul claro y las corregidas en rojo claro.
+            </p>
           </section>
         </>
       )}
@@ -453,11 +468,13 @@ function FilaEvento({
   catalogo,
   onAsignar,
   onCatalogo,
+  onCopiar,
 }: {
   e: EventoImportado;
   catalogo: Dependencia | null;
   onAsignar: (d: Pick<EventoImportado, "dependencia" | "centroCostos" | "cuenta" | "proyecto">) => void;
   onCatalogo: () => void;
+  onCopiar: () => void;
 }) {
   const [d, setD] = useState({ dependencia: e.dependencia, centroCostos: e.centroCostos, cuenta: e.cuenta, proyecto: e.proyecto });
   const [antes, setAntes] = useState(e);
@@ -495,6 +512,9 @@ function FilaEvento({
         <p className="truncate text-[11px] text-faint" title={e.archivos.join(", ")}>
           {e.archivos.length === 1 ? e.archivos[0] : `${e.archivos.length} archivos`}
         </p>
+        <Button size="sm" className="mt-2 h-10 sm:h-8" icon={<IconCopy width={13} height={13} />} onClick={onCopiar}>
+          Copiar filas
+        </Button>
       </div>
       <div className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1.6fr)_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,0.8fr)]">
         <div className="col-span-2 sm:col-span-1">
