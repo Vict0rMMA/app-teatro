@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { useSession } from "@/components/auth-provider";
-import { usePermisos } from "@/components/permisos";
+import { ThemeToggle } from "@/components/theme";
 import { FirmaField } from "@/components/firma/firma-field";
 import { filenameFrom, saveBlob, usePlaces } from "@/components/hooks";
 import { IconCheck, IconDownload, IconLogout, IconPencil, IconPlus, IconTrash, IconX } from "@/components/icons";
@@ -447,7 +447,6 @@ function DatosCard() {
 function CuentaMovil() {
   const { user, profile, signOut } = useSession();
   const isAdmin = !!user.email && user.email.toLocaleLowerCase("en-US") === process.env.NEXT_PUBLIC_ADMIN_EMAIL?.trim().toLocaleLowerCase("en-US");
-  const { puede } = usePermisos();
   return (
     <Card className="md:hidden">
       <div className="flex items-center gap-3 p-4">
@@ -466,11 +465,10 @@ function CuentaMovil() {
         </div>
       </div>
       <div className="divide-y divide-border border-t border-border text-[15px]">
-        {puede("consolidado") && (
-          <Link href="/consolidado" className="flex h-12 items-center justify-between px-4">
-            Consolidado <span aria-hidden className="text-muted">›</span>
-          </Link>
-        )}
+        <div className="flex h-12 items-center justify-between pl-4 pr-2">
+          Modo claro / oscuro
+          <ThemeToggle className="grid h-10 w-10 place-items-center rounded-ctl text-muted hover:bg-subtle hover:text-fg" />
+        </div>
         {isAdmin && (
           <Link href="/admin" className="flex h-12 items-center justify-between px-4">
             Administración <span aria-hidden className="text-muted">›</span>

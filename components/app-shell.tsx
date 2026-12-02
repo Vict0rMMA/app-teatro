@@ -9,7 +9,7 @@ import { rutaInicial, type Seccion } from "@/lib/permisos";
 import { PRESENCIA_CADA_MS } from "@/lib/presencia";
 import { useSession } from "./auth-provider";
 import { usePermisos } from "./permisos";
-import { IconClock, IconFile, IconHistory, IconLogout, IconPlus, IconReceipt, IconSettings, IconTable, IconUsers } from "./icons";
+import { IconClock, IconFile, IconHistory, IconLogout, IconPlus, IconReceipt, IconMore, IconSettings, IconTable, IconUsers } from "./icons";
 import { ReportarProblema } from "./reportar";
 import { ThemeToggle } from "./theme";
 import { cx } from "./ui";
@@ -109,6 +109,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     { href: "/cuenta-cobro", label: "Cobro", icon: IconReceipt, seccion: "cobro" },
     { href: "/general", label: "Teatro", icon: IconFile, seccion: "general" },
     { href: "/opc", label: "OPC", icon: IconUsers, seccion: "opc" },
+    { href: "/consolidado", label: "Consolidado", icon: IconTable, seccion: "consolidado" },
   ];
   const pestanas = todas.filter((t) => puede(t === "nueva" ? "planillas" : t.seccion));
 
@@ -198,16 +199,32 @@ export function AppShell({ children }: { children: ReactNode }) {
           <Link href={inicio} aria-label="Inicio">
             <Logo className="h-7" />
           </Link>
-          {/* Íconos del mismo tamaño (40 px, cómodos para el dedo): reportar, tema y salir. */}
-          <div className="flex items-center">
+          {/* Pocos íconos: reportar y la cuenta (lleva a Ajustes, donde están el tema y cerrar sesión). */}
+          <div className="flex items-center gap-1">
             <ReportarProblema compacto />
-            <ThemeToggle className={ICONO_MOVIL} />
-            {puede("ajustes") && <Link href="/ajustes" aria-current={ajustesActivo ? "page" : undefined} aria-label="Ajustes" title="Ajustes" className={cx(ICONO_MOVIL, ajustesActivo && "text-brand")}>
-              <IconSettings width={18} height={18} />
-            </Link>}
-            <button onClick={signOut} aria-label="Cerrar sesión" title="Cerrar sesión" className={ICONO_MOVIL}>
-              <IconLogout width={18} height={18} />
-            </button>
+            {puede("ajustes") ? (
+              <Link
+                href="/ajustes"
+                aria-current={ajustesActivo ? "page" : undefined}
+                aria-label="Mi cuenta y ajustes"
+                title="Mi cuenta y ajustes"
+                className="grid h-10 w-10 place-items-center"
+              >
+                <span
+                  aria-hidden
+                  className={cx(
+                    "grid h-8 w-8 place-items-center rounded-full text-[12px] font-bold transition-colors duration-100",
+                    ajustesActivo ? "bg-brand text-brand-fg" : "bg-subtle text-fg",
+                  )}
+                >
+                  {iniciales(profile.nombre)}
+                </span>
+              </Link>
+            ) : (
+              <button onClick={signOut} aria-label="Cerrar sesión" title="Cerrar sesión" className={ICONO_MOVIL}>
+                <IconLogout width={18} height={18} />
+              </button>
+            )}
           </div>
         </div>
       </header>
@@ -215,44 +232,102 @@ export function AppShell({ children }: { children: ReactNode }) {
       <OfflineBanner />
       <main className="mx-auto w-full max-w-[1080px] px-4 pb-32 pt-7 sm:px-8 md:pb-16 md:pt-12">{children}</main>
 
-      {/* Pestañas (móvil): solo las secciones habilitadas; el + central si tiene Planillas. */}
+      {/* Pestañas (móvil): 2 | + | 2. Si hay más secciones, la última casilla es "Más". */}
+      <BarraMovil pestanas={pestanas} pathname={pathname} ajustesActivo={ajustesActivo} />
+    </div>
+  );
+}
+
+type Pestana = { href: string; label: string; icon: typeof IconClock; seccion: Seccion };
+
+function BarraMovil({ pestanas, pathname, ajustesActivo }: { pestanas: Array<Pestana | "nueva">; pathname: string; ajustesActivo: boolean }) {
+  const [mas, setMas] = useState(false);
+  // Se cierra al cambiar de página.
+  useEffect(() => setMas(false), [pathname]);
+  const tabs = pestanas.filter((t): t is Pestana => t !== "nueva");
+  const conNueva = pestanas.includes("nueva");
+  const cupo = conNueva ? 4 : 5;
+  const visibles = tabs.length > cupo ? tabs.slice(0, cupo - 1) : tabs;
+  const ocultas = tabs.length > cupo ? tabs.slice(cupo - 1) : [];
+  const activa = (t: Pestana) => (t.href === "/ajustes" ? ajustesActivo : isActive(pathname, t.href));
+  const casillas: Array<ReactNode> = visibles.map((t) => <Tab key={t.href} {...t} active={activa(t)} />);
+  if (ocultas.length)
+    casillas.push(
+      <button
+        key="mas"
+        type="button"
+        aria-expanded={mas}
+        aria-label="Más secciones"
+        onClick={() => setMas((v) => !v)}
+        className={cx("flex h-[58px] min-w-0 flex-col items-center justify-center gap-1 text-[11px]", mas || ocultas.some(activa) ? "font-bold text-brand" : "text-muted")}
+      >
+        <IconMore width={21} height={21} />
+        Más
+      </button>,
+    );
+  const mitad = Math.ceil(casillas.length / 2);
+  const grupo = (lista: ReactNode[]) => (
+    <div className="grid min-w-0 flex-1" style={{ gridTemplateColumns: `repeat(${Math.max(lista.length, 1)}, minmax(0, 1fr))` }}>
+      {lista}
+    </div>
+  );
+  return (
+    <>
+      {mas && (
+        <div className="fixed inset-0 z-30 bg-black/25 md:hidden" onClick={() => setMas(false)} aria-hidden />
+      )}
       <nav
         aria-label="Secciones"
-        className="fixed inset-x-0 bottom-0 z-40 flex border-t border-border bg-bg/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-bg/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_16px_rgba(0,0,0,0.04)] backdrop-blur md:hidden"
       >
-        {/* El + va siempre al centro; las demás secciones se reparten mitad a cada lado. */}
-        {(() => {
-          const tabs = pestanas.filter((t): t is Exclude<(typeof pestanas)[number], "nueva"> => t !== "nueva");
-          const conNueva = pestanas.includes("nueva");
-          const tab = (t: (typeof tabs)[number]) => <Tab key={t.href} {...t} active={t.href === "/ajustes" ? ajustesActivo : isActive(pathname, t.href)} />;
-          const grupo = (lista: typeof tabs) => (
-            <div className="grid min-w-0 flex-1" style={{ gridTemplateColumns: `repeat(${Math.max(lista.length, 1)}, minmax(0, 1fr))` }}>
-              {lista.map(tab)}
+        {mas && (
+          <div className="border-b border-border px-3 pb-3 pt-3">
+            <p className="px-1 pb-2 text-[11px] font-bold uppercase tracking-[0.08em] text-faint">Más secciones</p>
+            <div className="grid grid-cols-3 gap-2">
+              {ocultas.map(({ href, label, icon: Icon, ...t }) => {
+                const on = activa({ href, label, icon: Icon, ...t });
+                return (
+                  <Link
+                    key={href}
+                    href={href}
+                    aria-current={on ? "page" : undefined}
+                    className={cx(
+                      "flex h-[68px] flex-col items-center justify-center gap-1.5 rounded-box border text-[12px] transition-colors duration-100",
+                      on ? "border-brand bg-brand/[0.06] font-bold text-brand" : "border-border text-fg active:bg-subtle",
+                    )}
+                  >
+                    <Icon width={20} height={20} />
+                    {label}
+                  </Link>
+                );
+              })}
             </div>
-          );
-          if (!conNueva) return grupo(tabs);
-          const mitad = Math.ceil(tabs.length / 2);
-          return (
+          </div>
+        )}
+        <div className="mx-auto flex max-w-lg items-stretch px-1">
+          {conNueva ? (
             <>
-              {grupo(tabs.slice(0, mitad))}
-              <div className="grid w-[72px] shrink-0 place-items-center">
+              {grupo(casillas.slice(0, mitad))}
+              <div className="grid w-[68px] shrink-0 place-items-center">
                 <Link
                   href="/"
                   aria-label="Nueva planilla"
                   className={cx(
-                    "-mt-5 grid h-14 w-14 place-items-center rounded-full border-4 border-bg text-brand-fg shadow-sm transition-colors duration-100",
+                    "-mt-6 grid h-14 w-14 place-items-center rounded-full border-4 border-bg text-brand-fg shadow-[0_4px_12px_rgba(200,32,26,0.28)] transition-colors duration-100",
                     pathname === "/" ? "bg-brand-hover" : "bg-brand",
                   )}
                 >
-                  <IconPlus width={22} height={22} />
+                  <IconPlus width={24} height={24} />
                 </Link>
               </div>
-              {grupo(tabs.slice(mitad))}
+              {grupo(casillas.slice(mitad))}
             </>
-          );
-        })()}
+          ) : (
+            grupo(casillas)
+          )}
+        </div>
       </nav>
-    </div>
+    </>
   );
 }
 
@@ -261,11 +336,10 @@ function Tab({ href, label, icon: Icon, active }: { href: string; label: string;
     <Link
       href={href}
       aria-current={active ? "page" : undefined}
-      className={cx("relative flex h-[60px] min-w-0 flex-col items-center justify-center gap-1 px-1 text-[11px] active:bg-subtle", active ? "font-medium text-fg" : "text-muted")}
+      className={cx("flex h-[58px] min-w-0 flex-col items-center justify-center gap-1 text-[11px] transition-colors duration-100", active ? "font-bold text-brand" : "text-muted active:text-fg")}
     >
-      {active && <span aria-hidden className="absolute inset-x-5 top-0 h-0.5 bg-brand" />}
-      <Icon width={20} height={20} />
-      {label}
+      <Icon width={21} height={21} strokeWidth={active ? 2 : 1.6} />
+      <span className="max-w-full truncate px-0.5">{label}</span>
     </Link>
   );
 }
