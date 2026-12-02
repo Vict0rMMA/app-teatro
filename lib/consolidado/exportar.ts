@@ -33,7 +33,7 @@ export function mesDe(filas: Fila[]): string {
 
 /** Orden del consolidado: fecha, evento, labor (coordinación primero) y nombre. */
 export function ordenar(filas: Fila[]): Fila[] {
-  const rango = (f: Fila) => ({ Coordinador: 0, Monitor: 1, Logístico: 2 })[leerLabor(f.labor) ?? "Logístico"];
+  const rango = (f: Fila) => ({ Coordinador: 0, Logístico: 1 })[leerLabor(f.labor) ?? "Logístico"];
   return [...filas].sort(
     (a, b) =>
       a.fecha.localeCompare(b.fecha) ||

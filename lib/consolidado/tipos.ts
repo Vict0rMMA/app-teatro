@@ -20,10 +20,10 @@ export const COLUMNAS = [
   "PROYECTO",
 ] as const;
 
-export const LABORES = ["Coordinador", "Logístico", "Monitor"] as const;
+export const LABORES = ["Coordinador", "Logístico"] as const;
 export type Labor = (typeof LABORES)[number];
 export type Tarifas = Record<Labor, number>;
-export const TARIFAS_POR_DEFECTO: Tarifas = { Coordinador: 11_000, Logístico: 10_000, Monitor: 10_000 };
+export const TARIFAS_POR_DEFECTO: Tarifas = { Coordinador: 11_000, Logístico: 10_000 };
 
 export type Campo =
   | "nombre"

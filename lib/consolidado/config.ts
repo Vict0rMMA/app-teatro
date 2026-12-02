@@ -23,7 +23,7 @@ const tarifa = z.number().int().min(0).max(1_000_000);
 
 export const configSchema = z.object({
   dependencias: z.array(dependenciaSchema).max(300),
-  tarifas: z.object({ Coordinador: tarifa, Logístico: tarifa, Monitor: tarifa }),
+  tarifas: z.object({ Coordinador: tarifa, Logístico: tarifa }),
   eventoDependencia: z.record(texto(200), texto(120)).refine((m) => Object.keys(m).length <= 3000, "Demasiados eventos guardados."),
   formato: z.object({ hora: z.enum(["a.m.", "AM"]), dinero: z.enum(["coma", "punto", "simple"]) }).optional(),
 });

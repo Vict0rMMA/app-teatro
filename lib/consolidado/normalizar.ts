@@ -150,13 +150,12 @@ export function formatoCentro(v: unknown): string {
   return t;
 }
 
-/** Labor escrita de cualquier forma → Coordinador · Logístico · Monitor (o null). */
+/** Labor escrita de cualquier forma → Coordinador · Logístico (o null: la revisión la marca). */
 export function leerLabor(v: unknown): Labor | null {
   const k = clave(v);
   if (!k) return null;
   if (/^coord/.test(k) || k === "c" || k === "ac") return "Coordinador";
   if (/^log/.test(k) || k === "a" || /acomod/.test(k)) return "Logístico";
-  if (/^monit/.test(k)) return "Monitor";
   return null;
 }
 
