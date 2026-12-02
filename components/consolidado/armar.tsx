@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Paso } from "@/components/pasos";
 import { IconCopy, IconDownload, IconTrash, IconX } from "@/components/icons";
 import { useSession } from "@/components/auth-provider";
@@ -60,6 +60,11 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
     setIgnorados(new Set());
     setRecuperado(false);
   }
+
+  // Si el catálogo cambia (se agrega una dependencia, otro proyecto…) se completa lo que falte, sin pisar lo escrito.
+  useEffect(() => {
+    setFilas((f) => (f.length ? completarConCatalogo(f, cfg) : f));
+  }, [cfg]);
 
   const ctx = useMemo(() => ({ tarifas: cfg.tarifas, dependencias: cfg.dependencias }), [cfg]);
   const hallazgos = useMemo(() => validar(filas, ctx), [filas, ctx]);

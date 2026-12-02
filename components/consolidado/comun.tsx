@@ -265,6 +265,7 @@ const NOMBRE_REGLA: Record<string, string> = {
   duplicado: "Filas repetidas",
   cruce: "Horarios que se cruzan",
   "fuera-de-lugar": "Fila fuera de lugar",
+  "lectura-dudosa": "Revisar contra la planilla",
 };
 export const nombreRegla = (r: string) => NOMBRE_REGLA[r] ?? r;
 

@@ -76,6 +76,8 @@ export interface Fila {
   aparte?: boolean;
   /** la hora se escribió sin AM/PM */
   sinMeridiano?: boolean;
+  /** al leer una planilla escrita a mano algo no se leyó claro (se dice qué) */
+  lecturaDudosa?: string;
 }
 
 export type Gravedad = "error" | "aviso";

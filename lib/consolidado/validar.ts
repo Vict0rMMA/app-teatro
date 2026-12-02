@@ -37,7 +37,47 @@ const fmtPesos = (n: number) => `$${Math.round(n).toLocaleString("es-CO")}`;
 export function buscarDependencia(nombre: string, deps: Dependencia[]): Dependencia | null {
   const k = clave(nombre);
   if (!k) return null;
-  return deps.find((d) => clave(d.nombre) === k || d.alias.some((a) => clave(a) === k)) ?? null;
+  const exacta = deps.find((d) => clave(d.nombre) === k || d.alias.some((a) => clave(a) === k));
+  if (exacta) return exacta;
+  // Sin puntuación ni palabras de enlace ("Coordinación de comunicaciones, mercadeo y publicidad"),
+  // y tolerando letras mal leídas por Goodnotes: la más parecida, si es casi igual.
+  const p = palabrasDep(nombre);
+  if (!p.length) return null;
+  let mejor: { d: Dependencia; s: number } | null = null;
+  for (const d of deps)
+    for (const n of [d.nombre, ...d.alias]) {
+      const s = parecidoDep(p, palabrasDep(n));
+      if (!mejor || s > mejor.s) mejor = { d, s };
+    }
+  return mejor && mejor.s >= 0.86 ? mejor.d : null;
+}
+
+const ENLACE = new Set(["de", "del", "la", "las", "el", "los", "y", "e", "en", "para", "a"]);
+const palabrasDep = (v: string) =>
+  clave(v)
+    .replace(/[^a-z0-9ñ]+/g, " ")
+    .split(" ")
+    .filter((w) => w && !ENLACE.has(w));
+
+/** 0…1 entre dos palabras (distancia de edición). */
+function parecidoPalabra(a: string, b: string): number {
+  if (a === b) return 1;
+  const m = a.length;
+  const n = b.length;
+  let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    const cur = [i];
+    for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return 1 - prev[n] / Math.max(m, n);
+}
+
+/** Parecido entre dos nombres de dependencia: cada palabra de uno con su mejor pareja en el otro (en ambos sentidos). */
+function parecidoDep(a: string[], b: string[]): number {
+  if (!a.length || !b.length) return 0;
+  const lado = (x: string[], y: string[]) => x.reduce((s, w) => s + Math.max(...y.map((z) => parecidoPalabra(w, z))), 0) / x.length;
+  return Math.min(lado(a, b), lado(b, a));
 }
 
 /** Combinaciones válidas de una dependencia: la principal y las alternas. */
@@ -464,6 +504,12 @@ export function validar(filas: Fila[], ctx: Contexto): Hallazgo[] {
       regla: "cruce",
     });
   }
+
+  // ---- lo que no se leyó claro de una planilla escrita a mano ----
+  filas.forEach((f, i) => {
+    if (f.lecturaDudosa)
+      add(i, { columnas: ["inicio", "final", "horas"], valor: `${hora12(f.inicio)} a ${hora12(f.final)} · ${f.horas ?? "?"} h`, problema: `${f.lecturaDudosa} Compáralo con la planilla.`, segura: false, gravedad: "aviso", regla: "lectura-dudosa" });
+  });
 
   // ---- filas fuera de lugar ----
   filas.forEach((f, i) => {

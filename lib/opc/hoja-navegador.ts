@@ -16,6 +16,8 @@ export interface PaginaHoja extends HojaDetectada {
   n: number;
   /** nombre reconocido por fila ("" si no hay) */
   nombres: string[];
+  /** total escrito a mano en la casilla Total (lo que reconoció Goodnotes) */
+  totalEscrito: string;
   /** texto reconocido en cada columna de cada fila (cédula, llegada, salida, horas, valor…) */
   celdas: Array<Partial<Record<ColumnaOpc, string>>>;
   /** lo que ya está escrito en cada línea del encabezado, según el reconocimiento de Goodnotes */
@@ -27,6 +29,24 @@ interface ItemTexto {
   str: string;
   transform: number[];
   width: number;
+  fontName?: string;
+}
+
+/**
+ * Fuentes de texto que puso la app al llenar la hoja (una letra por pieza, nunca palabras). Goodnotes
+ * reconoce lo escrito a mano en palabras ("12", "00PM"): si una celda tiene las dos capas, manda la de mano.
+ */
+function fuentesDeLaApp(items: unknown[]): Set<string> {
+  const cuenta = new Map<string, { total: number; sueltas: number }>();
+  for (const raw of items) {
+    const it = raw as ItemTexto;
+    if (!it.str?.trim() || !it.fontName) continue;
+    const c = cuenta.get(it.fontName) ?? { total: 0, sueltas: 0 };
+    c.total++;
+    if (it.str.trim().length === 1) c.sueltas++;
+    cuenta.set(it.fontName, c);
+  }
+  return new Set([...cuenta].filter(([, c]) => c.total >= 5 && c.sueltas === c.total).map(([f]) => f));
 }
 
 /** Junta los trozos de una fila de izquierda a derecha, con espacio solo donde hay hueco entre ellos. */
@@ -71,10 +91,14 @@ export async function analizarHojaOpc(bytes: Uint8Array): Promise<PaginaHoja[]> 
       // Nombre reconocido por fila: cada palabra va a la fila y columna NOMBRE donde cae su centro, y se
       // unen por su posición (un espacio solo donde hay hueco: hay PDF que traen cada letra aparte).
       const nombres = det.filas.map(() => [] as Array<{ x0: number; x1: number; t: string; alto: number }>);
-      const porColumna = det.filas.map(() => new Map<ColumnaOpc, Array<{ x0: number; x1: number; t: string; alto: number }>>());
-      const poner = (fila: number, c: ColumnaOpc | undefined, trozo: { x0: number; x1: number; t: string; alto: number }) => {
+      type Trozo = { x0: number; x1: number; t: string; alto: number };
+      // por fila y columna: lo escrito a mano (Goodnotes) y lo que escribió la app, por separado
+      const porColumna = det.filas.map(() => ({ mano: new Map<ColumnaOpc, Trozo[]>(), app: new Map<ColumnaOpc, Trozo[]>() }));
+      let deLaApp = false;
+      const enTotal = { mano: [] as Trozo[], app: [] as Trozo[] };
+      const poner = (fila: number, c: ColumnaOpc | undefined, trozo: Trozo) => {
         if (!c) return;
-        const m = porColumna[fila];
+        const m = porColumna[fila][deLaApp ? "app" : "mano"];
         m.set(c, [...(m.get(c) ?? []), trozo]);
       };
       const col = OPC.columnas.nombre;
@@ -101,9 +125,19 @@ export async function analizarHojaOpc(bytes: Uint8Array): Promise<PaginaHoja[]> 
         }
       }
       const textosEncabezado = Object.fromEntries([...enLinea].map(([c, t]) => [c, unir(t)])) as Partial<Record<CampoOpc, string>>;
+      const fuentesApp = fuentesDeLaApp(contenido.items);
       for (const raw of contenido.items) {
         const it = raw as ItemTexto;
         if (!it.str?.trim() || !it.transform) continue;
+        deLaApp = !!it.fontName && fuentesApp.has(it.fontName);
+        {
+          const [tx, ty] = vp1.convertToViewportPoint(it.transform[4], it.transform[5]);
+          const ta = Math.hypot(it.transform[2], it.transform[3]);
+          const tcx = tx + it.width / 2;
+          const tcy = ty - ta * 0.35;
+          const T = OPC.total;
+          if (tcx >= T.x0 && tcx <= T.x1 && tcy >= T.y0 - 2 && tcy <= T.y1 + 2) enTotal[deLaApp ? "app" : "mano"].push({ x0: tx, x1: tx + it.width, t: it.str.trim(), alto: ta });
+        }
         const [x, y] = vp1.convertToViewportPoint(it.transform[4], it.transform[5]);
         const alto = Math.hypot(it.transform[2], it.transform[3]);
         const cy = y - alto * 0.35;
@@ -116,15 +150,23 @@ export async function analizarHojaOpc(bytes: Uint8Array): Promise<PaginaHoja[]> 
           const x1 = x0 + palabra.length * porLetra;
           pos += palabra.length;
           if (!palabra.trim()) continue;
-          if ((x0 + x1) / 2 >= col.x0 && (x0 + x1) / 2 <= col.x1) nombres[fila].push({ x0, x1, t: palabra.trim(), alto });
+          if (!deLaApp && (x0 + x1) / 2 >= col.x0 && (x0 + x1) / 2 <= col.x1) nombres[fila].push({ x0, x1, t: palabra.trim(), alto });
           // Números largos (cédula y teléfono pegados): van enteros a la columna donde empiezan; quien los
           // usa decide dónde cortar. El resto, a la columna donde cae su centro.
           if (/^\d{5,}$/.test(palabra)) poner(fila, columnaEn(x0 + porLetra / 2), { x0, x1, t: palabra, alto });
           else poner(fila, columnaEn((x0 + x1) / 2), { x0, x1, t: palabra.trim(), alto });
         }
       }
-      const celdas = porColumna.map((m) => Object.fromEntries([...m].map(([c, t]) => [c, unir(t)])) as Partial<Record<ColumnaOpc, string>>);
-      out.push({ ...det, n: n - 1, nombres: nombres.map(unir), celdas,
+      const celdas = porColumna.map(({ mano, app }) => {
+        const out: Partial<Record<ColumnaOpc, string>> = {};
+        for (const c of COLUMNAS_OPC) {
+          const t = mano.get(c)?.length ? mano.get(c)! : app.get(c);
+          if (t?.length) out[c] = unir(t);
+        }
+        return out;
+      });
+      const totalEscrito = unir(enTotal.mano.length ? enTotal.mano : enTotal.app);
+      out.push({ ...det, n: n - 1, nombres: nombres.map(unir), celdas, totalEscrito,
         textosEncabezado, geo: { pxPorPt: 1, aPdf: (x, y) => vp1.convertToPdfPoint(x, y) as [number, number] } });
     }
   } finally {

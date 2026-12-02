@@ -346,6 +346,17 @@ describe("armar e importar", () => {
     expect(otra?.sugerencia).toEqual({ proyecto: "99999999" });
   });
 
+  it("encuentra la dependencia aunque Goodnotes ponga comas o lea mal una letra", async () => {
+    const { buscarDependencia } = await import("@/lib/consolidado/validar");
+    const deps = [
+      { nombre: "Coordinación de Comunicaciones Mercadeo y Publicidad", alias: [], centroCostos: "23050003-206001", cuenta: "51119001", proyecto: "99999999" },
+      { nombre: "Facultad de Derecho", alias: [], centroCostos: "31010001-201001", cuenta: "7208020401", proyecto: "99999999" },
+    ];
+    expect(buscarDependencia("Coordinación de comunicaciones, mercadeo y publicidad", deps)?.nombre).toBe(deps[0].nombre);
+    expect(buscarDependencia("Coordinacion de comunicacienes mercadeo y publicidad", deps)?.nombre).toBe(deps[0].nombre);
+    expect(buscarDependencia("Facultad de Diseño", deps)).toBeNull();
+  });
+
   it("nombres de hoja válidos", () => {
     const u = new Set<string>();
     expect(nombreHoja("Facultad de Ciencias Económicas y Administrativas", u)).toHaveLength(31);
@@ -396,6 +407,58 @@ describe("planilla OPC leída (Goodnotes)", () => {
     expect(cedulaLeida("1036130692")).toBe("1036130692");
     expect(eventoDeArchivo("Foro_Derecho - completa.pdf")).toBe("Foro Derecho");
   });
+  it("cada persona con su horario: cruza hora, columna HORAS y valor pagado", async () => {
+    const { filasDeHojaOpc, horaLeida } = await import("@/lib/consolidado/opc-hoja");
+    expect(horaLeida("12 : 0OPM")?.hhmm).toBe("12:00");
+    expect(horaLeida("/2:00PM")).toMatchObject({ hhmm: "12:00", dudosa: true });
+    const h = {
+      filas: Array.from({ length: 6 }, () => ({ conNombre: true })),
+      nombres: ["Ana Uno", "Beto Dos", "Caro Tres", "Dora Cuatro", "Eva Cinco", "Fabio Seis"],
+      celdas: [
+        { llegada: ": 00 AM", salida: "12 : 00 PM", horas: "α", valor: "* 400" }, // 8–12, 4 h
+        { llegada: "8 : 00 AM", salida: "10 : 00 Am", horas: "2", valor: "20000" }, // 2 h
+        { llegada: "8 : 00 AM1", salida: ": 00Pm", horas: "5", valor: "50000" }, // sin hora de salida: 5 h → 1 PM
+        { llegada: "8 : 00 AM", salida: "/1 : 00 PM", horas: "&", valor: "40000" }, // dudosa: de sus lecturas, la que cuadra con el valor (12 PM)
+        { llegada: "8 : 00 AM", salida: "12 : 00 PM", horas: "θ", valor: "44000" }, // 4 h a tarifa de coordinador
+        { llegada: "8 : 00 AM", salida: "4 : 00Pm", horas: "8", valor: "8 000" },
+      ],
+      textosEncabezado: { horaCitacion: "8:00 AM", horaFin: "4:00 PM", fecha: "07/09/2026" },
+    };
+    const r = filasDeHojaOpc([h], "Evento Prueba.pdf", tarifas);
+    expect(r.map((f) => [f.inicio, f.final, f.horas])).toEqual([
+      ["08:00", "12:00", 4],
+      ["08:00", "10:00", 2],
+      ["08:00", "13:00", 5],
+      ["08:00", "12:00", 4],
+      ["08:00", "12:00", 4],
+      ["08:00", "16:00", 8],
+    ]);
+    expect(r[3].lecturaDudosa).toBeTruthy();
+    expect(r[4].labor).toBe("Coordinador");
+    expect(r[4].total).toBe(44000);
+    expect(validar(r, ctx).some((x) => x.regla === "lectura-dudosa" && x.indice === 3)).toBe(true);
+  });
+
+  it("el total escrito decide las filas dudosas y avisa si no cuadra", async () => {
+    const { filasDeHojaOpc } = await import("@/lib/consolidado/opc-hoja");
+    const base = {
+      filas: [{ conNombre: true }, { conNombre: true }],
+      nombres: ["Walter Prueba", "Camila Prueba"],
+      celdas: [
+        { llegada: "8:00 AM", salida: "/1:00 PM", horas: "&", valor: "40000" }, // de verdad 12 PM (4 h)
+        { llegada: "8:00 AM", salida: "/2:00PM", horas: "∅", valor: "10000" }, // de verdad 12 PM (4 h)
+      ],
+      textosEncabezado: { horaCitacion: "8:00 AM", horaFin: "4:00 PM" },
+    };
+    const r = filasDeHojaOpc([{ ...base, totalEscrito: "80000" }], "x.pdf", tarifas);
+    expect(r.map((f) => [f.final, f.horas])).toEqual([
+      ["12:00", 4],
+      ["12:00", 4],
+    ]);
+    const mal = filasDeHojaOpc([{ ...base, totalEscrito: "99000" }], "x.pdf", tarifas);
+    expect(mal[0].lecturaDudosa).toContain("total escrito");
+  });
+
   it("con la dependencia en el catálogo usa sus números", async () => {
     const { filasDeHojaOpc } = await import("@/lib/consolidado/opc-hoja");
     const dep = { nombre: "Coordinación de Comunicaciones", alias: [], centroCostos: "29150006-202001", cuenta: "72090204", proyecto: "99999999" };
