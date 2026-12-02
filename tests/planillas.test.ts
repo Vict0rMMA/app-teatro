@@ -216,6 +216,18 @@ describe("utilidades", () => {
     expect(fitInBox({ width: 100, height: 100 }, { width: 142, height: 48 })).toEqual([48, 48]);
   });
 
+  it("en LLAVES la firma cabe en su casilla (no se recorta)", () => {
+    // PNG ancho de 900×200 (solo la cabecera importa para medirlo)
+    const ancha = Buffer.from(firma);
+    ancha.writeUInt32BE(900, 16);
+    ancha.writeUInt32BE(200, 20);
+    const [ll] = generarPlanillas({ ...base, firma: ancha });
+    const xml = new PizZip(ll.buffer).file("word/document.xml")!.asText();
+    // la última imagen es la firma (la primera es el logo de la plantilla)
+    const cx = Number([...xml.matchAll(/<wp:extent cx="(\d+)"/g)].at(-1)![1]);
+    expect(cx / 9525).toBeLessThanOrEqual(100);
+  });
+
   it("arma el mensaje de WhatsApp con el día de la semana", () => {
     expect(
       mensajeWhatsapp({ fecha: "2026-11-18", evento: "RED DE ESCUELAS", aforo: 500, observaciones: "El evento transcurrió con normalidad", objetosPerdidos: "ninguno" }),

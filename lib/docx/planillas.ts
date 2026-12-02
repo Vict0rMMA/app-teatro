@@ -173,11 +173,17 @@ function render(template: string, data: Record<string, unknown>, modules: unknow
   return doc.getZip().generate({ type: "nodebuffer", compression: "DEFLATE" }) as Buffer;
 }
 
+/**
+ * Ancho máximo de la firma (px a 96 ppp) donde la celda es angosta: en LLAVES la casilla "ENTREGA" mide
+ * 1808 twips (≈120 px) y deja ≈106 px útiles; más ancha, Word la recorta ("Victor M..f").
+ */
+const ANCHO_MAX_FIRMA: Partial<Record<TemplateName, number>> = { LLAVES: 100 };
+
 export function renderTemplate(name: TemplateName, data: Record<string, unknown>, firma: Buffer | null): Buffer {
   // La firma puede crecer un poco más que el recuadro de la plantilla (que es diminuto en
   // LLAVES) sin deformarse: 1,6× de ancho y 1,15× de alto caben en las celdas originales.
   const base = meta[name].firma;
-  const box = { width: Math.round(base.width * 1.6), height: Math.round(base.height * 1.15) };
+  const box = { width: Math.min(Math.round(base.width * 1.6), ANCHO_MAX_FIRMA[name] ?? Infinity), height: Math.round(base.height * 1.15) };
   const image = firma ?? BLANK_PNG;
   // El módulo trata cualquier objeto como imagen ya resuelta, así que el valor del
   // marcador es un texto y el Buffer sale de aquí.
