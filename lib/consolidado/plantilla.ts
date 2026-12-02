@@ -11,9 +11,9 @@ export async function excelPlantilla(dependencias: Dependencia[], tarifas: Tarif
   const wb = new Excel.Workbook();
   wb.creator = "Planillas Teatro";
   const ws = wb.addWorksheet("Consolidado", { views: [{ state: "frozen", ySplit: 1 }] });
-  ws.columns = [34, 14, 30, 12, 34, 16, 12, 12, 12, 12, 16, 18, 14, 12].map((width) => ({ width }));
+  ws.columns = [34, 15, 54, 13, 36, 18, 14, 14, 15, 13, 17, 19, 14, 13].map((width) => ({ width }));
   ws.getRow(1).values = [...COLUMNAS];
-  ws.getRow(1).height = 30;
+  ws.getRow(1).height = 44;
   ws.getRow(1).eachCell((c) => {
     c.font = { name: "Arial", size: 9, bold: true, color: { argb: "FFFFFFFF" } };
     c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFC8201A" } };
@@ -29,7 +29,7 @@ export async function excelPlantilla(dependencias: Dependencia[], tarifas: Tarif
   const ejemplo = ws.getRow(2);
   ejemplo.values = [
     "NOMBRE DE EJEMPLO (borrar esta fila)",
-    1000000000,
+    "1000000000",
     dep?.nombre ?? "Facultad de Ejemplo",
     new Date(Date.UTC(2026, 9, 17)),
     "Nombre del evento",
@@ -47,11 +47,11 @@ export async function excelPlantilla(dependencias: Dependencia[], tarifas: Tarif
 
   for (let r = 2; r <= FILAS_PLANTILLA + 1; r++) {
     const row = ws.getRow(r);
-    row.getCell(2).numFmt = "0";
+    row.getCell(2).numFmt = "@";
     row.getCell(4).numFmt = "dd/mm/yyyy";
     row.getCell(7).numFmt = "h:mm AM/PM";
     row.getCell(8).numFmt = "h:mm AM/PM";
-    row.getCell(9).numFmt = "0.##";
+    row.getCell(9).numFmt = "General";
     row.getCell(10).numFmt = '"$"#,##0';
     row.getCell(11).numFmt = '"$"#,##0';
     row.getCell(12).numFmt = "@";

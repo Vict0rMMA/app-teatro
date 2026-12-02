@@ -14,7 +14,10 @@ const ROJO = "FFC8201A";
 const BORDE = "FFD4D4D8";
 const NUEVA = "FFE6F0FA";
 const CORREGIDA = "FFFDE8E7";
-const ANCHOS = [34, 14, 30, 12, 34, 16, 12, 12, 12, 12, 16, 18, 14, 12];
+// Anchos para que se lean los títulos con el botón del filtro y la dependencia completa.
+const ANCHOS = [34, 15, 54, 13, 36, 18, 14, 14, 15, 13, 17, 19, 14, 13];
+/** Horas: 8 o 4,5 (sin la coma sobrante de "8,"). */
+const FMT_HORAS = "General";
 const FMT_PESOS = '"$"#,##0';
 const FMT_HORA = "h:mm AM/PM";
 const FMT_FECHA = "dd/mm/yyyy";
@@ -50,7 +53,7 @@ const horaExcel = (hhmm: string) => (hhmm ? minutos(hhmm) / (24 * 60) : null);
 function valores(f: Fila): ExcelJS.CellValue[] {
   return [
     limpiar(f.nombre),
-    f.cedula ? Number(f.cedula) : null,
+    f.cedula || null,
     limpiar(f.dependencia),
     fechaExcel(f.fecha) ?? f.crudo?.fecha ?? null,
     limpiar(f.evento),
@@ -82,7 +85,7 @@ function hojaConsolidado(wb: ExcelJS.Workbook, nombre: string, titulo: string, f
     cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: ROJO } };
     cell.alignment = { vertical: "middle", horizontal: "center", wrapText: true };
   });
-  enc.height = 30;
+  enc.height = 44;
   ws.autoFilter = { from: { row: 2, column: 1 }, to: { row: 2, column: COLUMNAS.length } };
   filas.forEach((f, i) => {
     const row = ws.getRow(3 + i);
@@ -90,10 +93,12 @@ function hojaConsolidado(wb: ExcelJS.Workbook, nombre: string, titulo: string, f
     row.eachCell({ includeEmpty: true }, (cell, col) => {
       cell.font = { name: "Arial", size: 10 };
       cell.border = { bottom: { style: "thin", color: { argb: BORDE } } };
-      if (col === 2) cell.numFmt = "0";
+      if (col === 2 || col >= 12) cell.numFmt = "@"; // cédula y códigos como texto: no pierden ceros
+      if ([2, 4, 6, 7, 8, 9, 12, 13, 14].includes(col)) cell.alignment = { horizontal: col === 6 ? "left" : "center", vertical: "middle" };
+      else cell.alignment = { vertical: "middle" };
       if (col === 4 && cell.value instanceof Date) cell.numFmt = FMT_FECHA;
       if ((col === 7 || col === 8) && typeof cell.value === "number") cell.numFmt = FMT_HORA;
-      if (col === 9) cell.numFmt = "0.##";
+      if (col === 9) cell.numFmt = FMT_HORAS;
       if (col === 10 || col === 11) cell.numFmt = FMT_PESOS;
       if (f.corregida || f.nueva) cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: f.corregida ? CORREGIDA : NUEVA } };
     });
@@ -104,7 +109,7 @@ function hojaConsolidado(wb: ExcelJS.Workbook, nombre: string, titulo: string, f
     row.getCell(1).value = "SUBTOTAL";
     row.getCell(9).value = { formula: `SUM(I3:I${r - 1})`, result: Math.round(filas.reduce((s, f) => s + (f.horas ?? 0), 0) * 100) / 100 };
     row.getCell(11).value = { formula: `SUM(K3:K${r - 1})`, result: filas.reduce((s, f) => s + (f.total ?? 0), 0) };
-    row.getCell(9).numFmt = "0.##";
+    row.getCell(9).numFmt = FMT_HORAS;
     row.getCell(11).numFmt = FMT_PESOS;
     row.eachCell({ includeEmpty: true }, (cell) => {
       cell.font = { name: "Arial", size: 10, bold: true };
@@ -156,13 +161,13 @@ function hojaResumen(wb: ExcelJS.Workbook, filas: Fila[]) {
   r.porDependencia.forEach((d, i) => {
     const row = ws.getRow(4 + i);
     row.values = [d.dependencia, d.centroCostos, d.cuenta, d.proyecto, d.personas, d.horas, d.total];
-    row.getCell(6).numFmt = "0.##";
+    row.getCell(6).numFmt = FMT_HORAS;
     row.getCell(7).numFmt = FMT_PESOS;
     row.eachCell((c) => (c.font = { name: "Arial", size: 10 }));
   });
   const tot = ws.getRow(4 + r.porDependencia.length);
   tot.values = ["TOTAL GENERAL", "", "", "", r.personas, r.horas, r.total];
-  tot.getCell(6).numFmt = "0.##";
+  tot.getCell(6).numFmt = FMT_HORAS;
   tot.getCell(7).numFmt = FMT_PESOS;
   tot.eachCell((c) => {
     c.font = { name: "Arial", size: 10, bold: true };
