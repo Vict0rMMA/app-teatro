@@ -274,14 +274,14 @@ describe("armar e importar", () => {
     expect(eventosIncompletos(eventosDe(filas))).toHaveLength(0);
     expect(filas.find((x) => x.nombre === "Dora Prueba")?.centroCostos).toBe("29150009-202009");
 
-    // por dependencia: Resumen + hojas con subtotal
+    // por dependencia: Resumen + una hoja por dependencia (sin fila de subtotal)
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load((await excelPorDependencia(filas)).buffer as ArrayBuffer);
     expect(wb.worksheets[0].name).toBe("Resumen");
     const deps = resumen(filas).porDependencia.map((d) => d.dependencia);
     expect(wb.worksheets.slice(1).map((w) => w.name)).toEqual(deps.map((d) => d.slice(0, 31)));
     const hoja = wb.worksheets[1];
-    expect(hoja.getRow(hoja.rowCount).getCell(1).value).toBe("SUBTOTAL");
+    expect(hoja.getRow(hoja.rowCount).getCell(1).value).not.toBe("SUBTOTAL");
     const zip = await JSZip.loadAsync(await zipPorDependencia(filas));
     expect(Object.keys(zip.files)).toHaveLength(deps.length);
   });
@@ -306,6 +306,8 @@ describe("armar e importar", () => {
     expect(html.match(/<td/g)).toHaveLength(28);
     expect(html).toContain("B &lt;Prueba&gt;");
     expect(html).toContain("mso-number-format");
+    expect(html).toContain(`x:num="${46312}"`); // 17/10/2026 como fecha real
+    expect(html).toContain("dd\\/mm\\/yyyy");
     expect(tsv([fila(), fila({ nombre: "B" })])).toContain("\r\n");
   });
 
@@ -346,7 +348,7 @@ describe("armar e importar", () => {
   });
 
   it("una dependencia con dos proyectos válidos no marca error en ninguno", () => {
-    const dep = { nombre: "Coordinación de Comunicaciones Mercadeo y Publicidad", alias: [], centroCostos: "23050003-206001", cuenta: "51119001", proyecto: "99999999", variantes: [{ centroCostos: "23050003-206001", cuenta: "51119001", proyecto: "80230001" }] };
+    const dep = { nombre: "Coordinación de Prueba Uno", alias: [], centroCostos: "23050003-206001", cuenta: "51119001", proyecto: "99999999", variantes: [{ centroCostos: "23050003-206001", cuenta: "51119001", proyecto: "80230001" }] };
     const c = { tarifas, dependencias: [dep] };
     const base = { dependencia: dep.nombre, centroCostos: "23050003-206001", cuenta: "51119001" };
     const h = validar([fila({ ...base, proyecto: "99999999" }), fila({ ...base, nombre: "B", cedula: "1000001", proyecto: "80230001" }, 2)], c);
@@ -359,11 +361,11 @@ describe("armar e importar", () => {
   it("encuentra la dependencia aunque Goodnotes ponga comas o lea mal una letra", async () => {
     const { buscarDependencia } = await import("@/lib/consolidado/validar");
     const deps = [
-      { nombre: "Coordinación de Comunicaciones Mercadeo y Publicidad", alias: [], centroCostos: "23050003-206001", cuenta: "51119001", proyecto: "99999999" },
+      { nombre: "Coordinación de Prueba Uno", alias: [], centroCostos: "23050003-206001", cuenta: "51119001", proyecto: "99999999" },
       { nombre: "Facultad de Derecho", alias: [], centroCostos: "31010001-201001", cuenta: "7208020401", proyecto: "99999999" },
     ];
-    expect(buscarDependencia("Coordinación de comunicaciones, mercadeo y publicidad", deps)?.nombre).toBe(deps[0].nombre);
-    expect(buscarDependencia("Coordinacion de comunicacienes mercadeo y publicidad", deps)?.nombre).toBe(deps[0].nombre);
+    expect(buscarDependencia("Coordinación de prueba, uno", deps)?.nombre).toBe(deps[0].nombre);
+    expect(buscarDependencia("Coordinacion de pruebaa uno", deps)?.nombre).toBe(deps[0].nombre);
     expect(buscarDependencia("Facultad de Diseño", deps)).toBeNull();
   });
 
@@ -389,32 +391,34 @@ describe("armar e importar", () => {
 describe("planilla OPC leída (Goodnotes)", () => {
   const hoja = {
     filas: [{ conNombre: true }, { conNombre: true }, { conNombre: false }],
-    nombres: ["laura Petro Martinez", "Valentina Maya Hernández", ""],
+    nombres: ["laura Gil Arango", "Paula Toro Hernández", ""],
     celdas: [
-      { cedula: "1036130692301520077", llegada: "8 :00 AM", salida: "4:00PM", horas: "8", valor: "88000" },
-      { cedula: "1.001.003.858", llegada: "", salida: "", horas: "", valor: "" },
+      { cedula: "1000000123300000077", llegada: "8 :00 AM", salida: "4:00PM", horas: "8", valor: "88000" },
+      { cedula: "1.000.000.555", llegada: "", salida: "", horas: "", valor: "" },
       {},
     ],
     textosEncabezado: {
-      evento: "Montage vire to futuro Fest",
-      dependencia: "Coordinación de comunicaciones",
+      evento: "Montage ferya de prueva",
+      dependencia: "Coordinación de prueba uno",
       fecha: "0710912026",
       centroCostos: "230 35000",
       proyecto: "9999999",
       horaCitacion: "8 :00 AM",
       horaFin: "4:00 PM",
-      firmaCoordinador: "laura Petro Martine",
+      firmaCoordinador: "laura Gil Arang",
     },
   };
   it("arma una fila por persona con encabezado, horario y labor", async () => {
     const { filasDeHojaOpc, cedulaLeida, eventoDeArchivo } = await import("@/lib/consolidado/opc-hoja");
-    const r = filasDeHojaOpc([hoja], "Montaje_Vive_Tu_Futuro_Fest_SIN_HORAS_NI_VALOR - completa (2).pdf", tarifas);
+    const r = filasDeHojaOpc([hoja], "Montaje_Feria_de_Prueba_SIN_HORAS_NI_VALOR - completa (2).pdf", tarifas);
     expect(r).toHaveLength(2);
-    expect(r[0]).toMatchObject({ evento: "Montaje Vive Tu Futuro Fest", fecha: "2026-09-07", cedula: "1036130692", labor: "Coordinador", inicio: "08:00", final: "16:00", horas: 8, total: 88000 });
-    expect(r[1]).toMatchObject({ cedula: "1001003858", labor: "Logístico", inicio: "08:00", final: "16:00", horas: 8, total: 80000 });
+    expect(r[0]).toMatchObject({ evento: "Montaje Feria de Prueba", fecha: "2026-09-07", cedula: "1000000123", labor: "Coordinador", inicio: "08:00", final: "16:00", horas: 8, total: 88000 });
+    expect(r[1]).toMatchObject({ cedula: "1000000555", labor: "Logístico", inicio: "08:00", final: "16:00", horas: 8, total: 80000 });
     // centro de costos mal leído: queda vacío para llenarlo
     expect(r[0].centroCostos).toBe("");
-    expect(cedulaLeida("1036130692")).toBe("1036130692");
+    expect(cedulaLeida("1000000123")).toBe("1000000123");
+    expect(cedulaLeida("1 D 1511082")).toBe("101511082");
+    expect(cedulaLeida("100000044631900008188")).toBe("1000000446");
     expect(eventoDeArchivo("Foro_Derecho - completa.pdf")).toBe("Foro Derecho");
   });
   it("cada persona con su horario: cruza hora, columna HORAS y valor pagado", async () => {
@@ -453,7 +457,7 @@ describe("planilla OPC leída (Goodnotes)", () => {
     const { filasDeHojaOpc } = await import("@/lib/consolidado/opc-hoja");
     const base = {
       filas: [{ conNombre: true }, { conNombre: true }],
-      nombres: ["Walter Prueba", "Camila Prueba"],
+      nombres: ["Elkin Prueba", "Camila Prueba"],
       celdas: [
         { llegada: "8:00 AM", salida: "/1:00 PM", horas: "&", valor: "40000" }, // de verdad 12 PM (4 h)
         { llegada: "8:00 AM", salida: "/2:00PM", horas: "∅", valor: "10000" }, // de verdad 12 PM (4 h)
@@ -471,18 +475,50 @@ describe("planilla OPC leída (Goodnotes)", () => {
 
   it("con la dependencia en el catálogo usa sus números", async () => {
     const { filasDeHojaOpc } = await import("@/lib/consolidado/opc-hoja");
-    const dep = { nombre: "Coordinación de Comunicaciones", alias: [], centroCostos: "29150006-202001", cuenta: "72090204", proyecto: "99999999" };
+    const dep = { nombre: "Coordinación de Prueba Uno", alias: [], centroCostos: "29150006-202001", cuenta: "72090204", proyecto: "99999999" };
     const [f] = filasDeHojaOpc([hoja], "x.pdf", tarifas, { dependencias: [dep] });
-    expect(f).toMatchObject({ dependencia: "Coordinación de Comunicaciones", centroCostos: "29150006-202001", cuenta: "72090204", proyecto: "99999999" });
+    expect(f).toMatchObject({ dependencia: "Coordinación de Prueba Uno", centroCostos: "29150006-202001", cuenta: "72090204", proyecto: "99999999" });
   });
 });
 
 describe("formato al copiar", () => {
   it("lo saca de una fila pegada del Excel", async () => {
     const { detectarFormato } = await import("@/lib/consolidado/formato");
-    const fila = "Walter Prueba Pérez\t1025761406\tTeatro\t11/11/2026\tFUNCION 1\tLogístico\t6:00 a.m.\t2:00 p.m.\t8\t$10,000 \t$80,000 \t29150002-202001\t51119001\t99999999";
+    const fila = "Elkin Prueba Pérez\t1000000789\tTeatro\t11/11/2026\tFUNCION 1\tLogístico\t6:00 a.m.\t2:00 p.m.\t8\t$10,000 \t$80,000 \t29150002-202001\t51119001\t99999999";
     expect(detectarFormato(fila).formato).toEqual({ hora: "a.m.", dinero: "coma" });
     expect(detectarFormato("A\t6:00 AM\t2:00 PM\t8\t10.000\t80.000", { hora: "a.m.", dinero: "coma" }).formato).toEqual({ hora: "AM", dinero: "punto" });
+  });
+});
+
+describe("nombres y cédulas de lo escrito a mano", () => {
+  it("limpia el nombre reconocido", async () => {
+    const { nombreLeido } = await import("@/lib/consolidado/directorio");
+    expect(nombreLeido("SaraTobonCano")).toBe("Sara Tobon Cano");
+    expect(nombreLeido("laura Gil Arango")).toBe("Laura Gil Arango");
+    expect(nombreLeido("ana de la Cruz")).toBe("Ana de la Cruz");
+  });
+  it("toma nombre y cédula exactos del REGISTRO o Excel subido", async () => {
+    const { corregirConConocidas } = await import("@/lib/consolidado/directorio");
+    const leidas = [
+      fila({ nombre: "Paula Toro Hermández", cedula: "000575" }),
+      fila({ nombre: "Tomasa Mora Ceballos", cedula: "1000000446" }),
+      fila({ nombre: "Elkin Ochoa Peren", cedula: "1000000789" }),
+      fila({ nombre: "Persona Que No Está", cedula: "1234567" }),
+    ];
+    const conocidas = [
+      fila({ nombre: "Paula Toro Hernández", cedula: "1000000575" }),
+      fila({ nombre: "Tomás Mora Ceballos", cedula: "1000000446" }),
+      fila({ nombre: "Elkin Ochoa Pérez", cedula: "1000000789" }),
+    ];
+    const r = corregirConConocidas(leidas, conocidas);
+    expect(r.filas.map((f) => [f.nombre, f.cedula])).toEqual([
+      ["Paula Toro Hernández", "1000000575"],
+      ["Tomás Mora Ceballos", "1000000446"],
+      ["Elkin Ochoa Pérez", "1000000789"],
+      ["Persona Que No Está", "1234567"],
+    ]);
+    expect(r.corregidas).toBe(3);
+    expect(r.filas[3].lecturaDudosa).toContain("No encontré");
   });
 });
 

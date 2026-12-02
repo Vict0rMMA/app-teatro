@@ -103,7 +103,8 @@ function hojaConsolidado(wb: ExcelJS.Workbook, nombre: string, titulo: string, f
       if (f.corregida || f.nueva) cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: f.corregida ? CORREGIDA : NUEVA } };
     });
   });
-  if (subtotal && filas.length) {
+  // Sin fila de SUBTOTAL: la hoja queda solo con las personas, lista para copiar (los totales van en "Resumen").
+  if (subtotal && filas.length && false) {
     const r = 3 + filas.length;
     const row = ws.getRow(r);
     row.getCell(1).value = "SUBTOTAL";
@@ -175,7 +176,7 @@ function hojaResumen(wb: ExcelJS.Workbook, filas: Fila[]) {
   });
 }
 
-/** Un libro con "Resumen" y una hoja por dependencia (ordenada por fecha y evento, con subtotales). */
+/** Un libro con "Resumen" (totales) y una hoja por dependencia, ordenada por fecha y evento. */
 export async function excelPorDependencia(filas: Fila[]): Promise<Uint8Array> {
   const wb = await libro();
   hojaResumen(wb, filas);
@@ -233,12 +234,24 @@ const COMO_TEXTO = new Set([1, 11, 12, 13]);
  * aunque el texto plano llegue mal. Fuente Arial 10 como el consolidado.
  */
 export function tablaHtml(filas: Fila[], formato: FormatoCopia = FORMATO_POR_DEFECTO): string {
-  const celda = (v: string, j: number) =>
-    `<td style="font-family:Arial;font-size:10pt;${COMO_TEXTO.has(j) ? "mso-number-format:'\\@';" : ""}">${escaparHtml(v)}</td>`;
+  const base = "font-family:Arial;font-size:10pt;";
+  const celda = (f: Fila, v: string, j: number) => {
+    // FECHA: número de serie de Excel con formato dd/mm/aaaa, para que no la lea como mes/día (07/09 ≠ 9 de julio)
+    if (j === 3 && /^\d{4}-\d{2}-\d{2}$/.test(f.fecha)) {
+      const serie = Math.round((Date.UTC(+f.fecha.slice(0, 4), +f.fecha.slice(5, 7) - 1, +f.fecha.slice(8, 10)) - Date.UTC(1899, 11, 30)) / 86400000);
+      return `<td x:num="${serie}" style="${base}mso-number-format:'dd\\/mm\\/yyyy';">${escaparHtml(v)}</td>`;
+    }
+    // HORAS, VALOR HORA y TOTAL: números reales (con "$10,000" un Excel en español leería $10,00)
+    const numero = j === 8 ? f.horas : j === 9 ? f.valorHora : j === 10 ? f.total : undefined;
+    if (numero != null) return `<td x:num="${numero}" style="${base}mso-number-format:${j === 8 ? "General" : "'&quot;$&quot;#,##0'"};">${escaparHtml(v)}</td>`;
+    // cédula y códigos: texto (no pierden ceros ni se vuelven números)
+    if (COMO_TEXTO.has(j)) return `<td x:str style="${base}mso-number-format:'\\@';">${escaparHtml(v)}</td>`;
+    return `<td style="${base}">${escaparHtml(v)}</td>`;
+  };
   const filasHtml = ordenar(filas)
-    .map((f) => `<tr>${celdasCopia(f, formato).map(celda).join("")}</tr>`)
+    .map((f) => `<tr>${celdasCopia(f, formato).map((v, j) => celda(f, v, j)).join("")}</tr>`)
     .join("");
-  return `<html><head><meta charset="utf-8"></head><body><table>${filasHtml}</table></body></html>`;
+  return `<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"></head><body><table>${filasHtml}</table></body></html>`;
 }
 
 export type EstadoHallazgo = "pendiente" | "aplicado" | "ignorado";

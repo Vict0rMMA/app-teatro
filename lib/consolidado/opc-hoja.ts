@@ -9,6 +9,7 @@ import { fechaLeida } from "../opc/formato";
 import { fromMin, toMin } from "../registro/calculo";
 import { formatoCentro, horasEntre, leerHora, leerNumero, limpiar } from "./normalizar";
 import type { Dependencia, Fila, Labor, Tarifas } from "./tipos";
+import { cedulaDudosa, nombreLeido } from "./directorio";
 import { buscarDependencia } from "./validar";
 
 type Texto = Partial<Record<string, string>>;
@@ -56,13 +57,15 @@ function horasPorValor(v: number | null, t: Tarifas): { horas: number; coordinad
  * donde empieza el celular (un 3 después de 6–11 cifras, con al menos 7 cifras detrás).
  */
 export function cedulaLeida(v?: string): string {
-  const d = (v ?? "").replace(/\D/g, "");
+  // Letras que el reconocimiento confunde con cifras: D, O, o → 0 · l, I, | → 1 (solo entre cifras)
+  const t = (v ?? "").replace(/(?<=\d|^)\s*[DOo]\s*(?=\d)/g, "0").replace(/(?<=\d|^)\s*[lI|]\s*(?=\d)/g, "1");
+  const d = t.replace(/\D/g, "");
   if (d.length <= 11) return d;
   for (let i = Math.min(11, d.length - 7); i >= 6; i--) if (d[i] === "3") return d.slice(0, i);
   return d.slice(0, 10);
 }
 
-/** "Montaje_Vive_Tu_Futuro_Fest_SIN_HORAS_NI_VALOR - completa (2).pdf" → "Montaje Vive Tu Futuro Fest". */
+/** "Montaje_Feria_de_Prueba_SIN_HORAS_NI_VALOR - completa (2).pdf" → "Montaje Feria de Prueba". */
 export function eventoDeArchivo(nombre: string): string {
   return limpiar(
     nombre
@@ -110,7 +113,7 @@ export function filasDeHojaOpc(
   const alternativas = new Map<number, number>();
   paginas.forEach((pg, p) =>
     pg.filas.forEach((f, i) => {
-      const nombre = limpiar(pg.nombres[i]);
+      const nombre = nombreLeido(pg.nombres[i] ?? "");
       if (!f.conNombre || !nombre) return;
       const c = pg.celdas[i] ?? {};
       // Cada persona tiene su horario: el de su fila manda; el del encabezado es lo que se usa si no se lee.
@@ -171,7 +174,9 @@ export function filasDeHojaOpc(
         cuenta,
         proyecto,
         origen: { archivo, fila: p * 10 + i + 1 },
-        ...(dudosa ? { lecturaDudosa: dudosa } : {}),
+        ...(dudosa || cedulaDudosa(cedulaLeida(c.cedula))
+          ? { lecturaDudosa: [cedulaDudosa(cedulaLeida(c.cedula)) ? "La cédula no se leyó bien." : "", dudosa].filter(Boolean).join(" ") }
+          : {}),
       });
       if (otra != null) alternativas.set(out.length - 1, otra);
     }),

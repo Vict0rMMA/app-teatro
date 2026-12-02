@@ -330,7 +330,7 @@ export function ListaHallazgos({
           Aplicar correcciones seguras{nSeguras ? ` (${nSeguras})` : ""}
         </Button>
       </div>
-      <p className="mt-1.5 text-[12px] text-muted">Las seguras solo cambian formato, espacios, tildes y totales. AM/PM, cédulas, fechas, repetidas y cruces los decides tú.</p>
+      <p className="mt-1.5 text-[12px] text-muted">Las seguras solo arreglan formato y totales; lo demás lo decides tú.</p>
 
       <div className="mt-4 flex flex-wrap gap-2">
         {(["todo", "error", "aviso"] as const).map((g) => (

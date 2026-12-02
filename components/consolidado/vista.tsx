@@ -42,7 +42,7 @@ export function VistaConsolidado({
             {soloAdmin && <span className="rounded-ctl border border-brand/40 px-2 py-0.5 text-[11px] font-bold uppercase tracking-[0.06em] text-brand">Solo administradora</span>}
           </span>
         }
-        description="Arma el Excel del mes desde las planillas, revísalo y sácalo por dependencia."
+        description="Sube las planillas, revisa y copia al Excel."
       />
 
       <div role="tablist" aria-label="Consolidado" className="grid grid-cols-2 gap-2 border-b border-border pb-6 sm:gap-3 lg:grid-cols-4">

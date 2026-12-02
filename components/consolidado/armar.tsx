@@ -10,6 +10,7 @@ import { Badge, Button, Input, Modal, Notice, Select, Textarea, cx } from "@/com
 import { agruparDependencias, asignarEvento, cambiarLabor, completarConCatalogo, eventosDe, idEvento, resumen, type EventoImportado } from "@/lib/consolidado/armar";
 import { excelGeneral, excelPorDependencia, mesDe, tablaHtml, tsv, zipPorDependencia } from "@/lib/consolidado/exportar";
 import { detectarFormato, dineroEnFormato, FORMATO_POR_DEFECTO, horaEnFormato, type FormatoCopia } from "@/lib/consolidado/formato";
+import { corregirConConocidas } from "@/lib/consolidado/directorio";
 import { elegirOtra, fusionar, type Conflicto } from "@/lib/consolidado/fusionar";
 import { clave, fechaDMA, formatoCentro, hora12 } from "@/lib/consolidado/normalizar";
 import { excelPlantilla } from "@/lib/consolidado/plantilla";
@@ -106,20 +107,8 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
 
   /** Suma filas: primero los consolidados existentes (se conservan); el resto se marca como nuevo si hay uno. */
   function sumar(leidos: Leido[]) {
-    const hayExistente = archivos.some((a) => a.existente && a.estado === "ok") || leidos.some((l) => l.existente);
-    const orden = [...leidos].sort((a, b) => Number(b.existente) - Number(a.existente));
-    let actual = filas;
-    let conf = conflictos;
-    let rep = repetidas;
-    for (const l of orden) {
-      const r = fusionar(actual, completarConCatalogo(l.filas, cfg), { marcar: hayExistente && !l.existente, conflictos: conf });
-      actual = r.filas;
-      conf = r.conflictos;
-      rep += r.repetidas;
-    }
-    setFilas(actual);
-    setConflictos(conf);
-    setRepetidas(rep);
+    // Se rearma con todos: un REGISTRO o Excel que llegue después también corrige lo leído a mano.
+    rearmar([...archivos, ...leidos]);
   }
 
   /** Rearma todo con esta lista de archivos (al quitar uno o cambiar cuál es el consolidado del mes). */
@@ -128,10 +117,20 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
     setIgnorados(new Set());
     const ok = lista.filter((a) => a.estado === "ok");
     const hayExistente = ok.some((a) => a.existente);
+    // Lo escrito a mano (planilla OPC) toma nombre y cédula exactos de los REGISTRO y Excel subidos.
+    const conocidas = ok.filter((a) => a.tipo !== "opc").flatMap((a) => a.filas);
+    let corregidasMano = 0;
+    const fuentes = ok.map((a) => {
+      if (a.tipo !== "opc" || !conocidas.length) return a;
+      const r = corregirConConocidas(a.filas, conocidas);
+      corregidasMano += r.corregidas;
+      return { ...a, filas: r.filas };
+    });
+    if (corregidasMano) toast.success(`${corregidasMano} nombre${corregidasMano === 1 ? "" : "s"} o cédula${corregidasMano === 1 ? "" : "s"} corregidos`, "Se tomaron del REGISTRO o Excel subido.");
     let actual: Fila[] = [];
     let conf: Conflicto[] = [];
     let rep = 0;
-    for (const l of [...ok].sort((a, b) => Number(b.existente) - Number(a.existente))) {
+    for (const l of [...fuentes].sort((a, b) => Number(b.existente) - Number(a.existente))) {
       const r = fusionar(actual, completarConCatalogo(l.filas, cfg), { marcar: hayExistente && !l.existente, conflictos: conf });
       actual = r.filas;
       conf = r.conflictos;
@@ -196,18 +195,36 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
   async function copiar(cuales: Fila[] = filas, de?: string) {
     try {
       const texto = tsv(cuales, formato);
-      // Como tabla (Excel la reparte en columnas) y como texto (para otros programas).
-      if (typeof ClipboardItem !== "undefined" && navigator.clipboard.write) {
+      const html = tablaHtml(cuales, formato);
+      // Como tabla (Excel la reparte en columnas, con fecha y cédula en su formato) y como texto.
+      // Primero con el evento "copy", que deja la tabla tal cual; el portapapeles moderno la "limpia".
+      let copiado = false;
+      const alCopiar = (e: ClipboardEvent) => {
+        if (!e.clipboardData) return;
+        e.clipboardData.setData("text/html", html);
+        e.clipboardData.setData("text/plain", texto);
+        e.preventDefault();
+        copiado = true;
+      };
+      document.addEventListener("copy", alCopiar);
+      try {
+        document.execCommand("copy");
+      } finally {
+        document.removeEventListener("copy", alCopiar);
+      }
+      if (copiado) {
+        /* listo */
+      } else if (typeof ClipboardItem !== "undefined" && navigator.clipboard.write) {
         await navigator.clipboard.write([
           new ClipboardItem({
-            "text/html": new Blob([tablaHtml(cuales, formato)], { type: "text/html" }),
+            "text/html": new Blob([html], { type: "text/html" }),
             "text/plain": new Blob([texto], { type: "text/plain" }),
           }),
         ]);
       } else await navigator.clipboard.writeText(texto);
       toast.success(
         `${cuales.length} fila${cuales.length === 1 ? "" : "s"} copiada${cuales.length === 1 ? "" : "s"}${de ? ` de ${de}` : ""}`,
-        "En el Excel: un clic (sin escribir) en la primera celda vacía de NOMBRE y Ctrl + V.",
+        "Pégalas en tu Excel: un clic en la celda de NOMBRE y Ctrl + V.",
       );
     } catch {
       toast.error("No se pudo copiar", "El navegador no dio permiso para el portapapeles.");
@@ -222,7 +239,7 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
       {ventana}
       {archivos.length > 0 && (
         <div className="-mb-4 flex flex-wrap items-center justify-between gap-2 text-[12px] text-muted">
-          <span>{recuperado ? "Seguimos donde ibas: tu avance se guarda en este equipo." : "Tu avance se guarda en este equipo mientras trabajas."}</span>
+          <span>{recuperado ? "Seguimos donde ibas." : "Se guarda solo en este equipo."}</span>
           <button type="button" onClick={() => void empezarDeNuevo()} className="min-h-10 font-bold text-brand underline-offset-2 hover:underline">
             Empezar de nuevo
           </button>
@@ -241,14 +258,11 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
             Plantilla de Excel
           </Button>
         </div>
-        <p className="mt-1 text-[13px] text-muted">
-          Planillas OPC (el PDF de Goodnotes), REGISTRO (.docx o .pdf), la plantilla llenada, cualquier Excel con estas columnas o el consolidado
-          que ya tengas del mes. Se arman las filas solas para copiar y pegar.
-        </p>
+        <p className="mt-1 text-[13px] text-muted">Planillas OPC, REGISTRO o Excel. Con la OPC sube también su REGISTRO: así nombres y cédulas salen exactos.</p>
         <div className="mt-4">
           <SubidaVarios
             titulo="Toca o arrastra los archivos"
-            ayuda={`Hasta ${MAX_ARCHIVOS} archivos de 10 MB. Puedes subir varios a la vez.`}
+            ayuda="Puedes subir varios a la vez."
             tipos={["Word", "PDF", "Excel", "CSV"]}
             accept=".docx,.pdf,.xlsx,.csv"
             ocupado={leyendo}
@@ -319,7 +333,7 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
                 {incompletos.length} evento{incompletos.length === 1 ? "" : "s"} sin dependencia o centro de costos. Complétalos para poder exportar.
               </Notice>
             ) : (
-              <p className="mt-1 text-[13px] text-muted">Todos los eventos tienen dependencia. Al cambiarla se reasignan todas sus filas.</p>
+              <p className="mt-1 text-[13px] text-muted">Todos tienen dependencia.</p>
             )}
             <datalist id="deps-catalogo">
               {cfg.dependencias.map((d) => (
@@ -415,18 +429,9 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
             <Paso n={4} listo={false}>
               Copia y pega en el consolidado
             </Paso>
-            <ol className="mt-2 space-y-0.5 text-[13px] text-muted">
-              <li>
-                <span className="font-bold text-fg">1.</span> Toca <span className="font-bold text-fg">Copiar</span> en la dependencia que vas a llenar.
-              </li>
-              <li>
-                <span className="font-bold text-fg">2.</span> En tu Excel, <span className="font-bold text-fg">un solo clic</span> en la primera celda vacía de la columna NOMBRE (sin
-                entrar a escribir en ella).
-              </li>
-              <li>
-                <span className="font-bold text-fg">3.</span> Pega con <span className="font-bold text-fg">Ctrl + V</span>: cada persona queda en su fila y cada dato en su columna.
-              </li>
-            </ol>
+            <p className="mt-1 text-[13px] text-muted">
+              <span className="font-bold text-fg">Copiar</span> → en tu Excel, un clic en la celda vacía de NOMBRE → <span className="font-bold text-fg">Ctrl + V</span>.
+            </p>
             <ul className="mt-4 divide-y divide-border rounded-box border border-border">
               {agruparDependencias(filas).map(([dep, l]) => {
                 const total = l.reduce((t, f) => t + (f.total ?? 0), 0);
@@ -460,10 +465,6 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
                 Cambiar formato
               </button>
             </div>
-            <p className="mt-1 text-[12px] text-muted">
-              Orden de las columnas: NOMBRE, CÉDULA, DEPENDENCIA, FECHA, EVENTO, LABOR, INICIO, FINAL, HORAS, VALOR HORA, TOTAL, CENTRO DE COSTOS,
-              CUENTA, PROYECTO.
-            </p>
             {editandoFormato && (
               <FormatoCopiaModal
                 actual={formato}
@@ -519,7 +520,7 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
                 </tfoot>
               </table>
             </div>
-            {incompletos.length > 0 && <Notice className="mt-3">Para exportar, completa la dependencia y el centro de costos de {incompletos.length} evento{incompletos.length === 1 ? "" : "s"} (paso 2).</Notice>}
+            {incompletos.length > 0 && <Notice className="mt-3">Falta la dependencia de {incompletos.length} evento{incompletos.length === 1 ? "" : "s"} (paso 2).</Notice>}
             <div className="mt-4 grid gap-2 sm:grid-cols-3">
               <Button variant="primary" size="lg" disabled={!!incompletos.length} loading={exportando === "general"} icon={<IconDownload width={15} height={15} />} onClick={() => void exportar("general")}>
                 Excel general
@@ -714,7 +715,7 @@ function FormatoCopiaModal({ actual, onCerrar, onGuardar }: { actual: FormatoCop
         className="mt-2 font-mono text-[12px]"
         rows={3}
         value={pegada}
-        placeholder="Ej.: Walter Pérez	1025761406	Teatro	11/11/2026	FUNCIÓN 1	Logístico	6:00 a.m.	2:00 p.m.	8	$10,000	$80,000	…"
+        placeholder="Ej.: Elkin Pérez	1000000789	Teatro	11/11/2026	FUNCIÓN 1	Logístico	6:00 a.m.	2:00 p.m.	8	$10,000	$80,000	…"
         aria-label="Fila pegada de tu Excel"
         onChange={(e) => {
           setPegada(e.target.value);
