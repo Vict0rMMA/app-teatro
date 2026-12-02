@@ -6,6 +6,7 @@
  */
 import type ExcelJS from "exceljs";
 import { agruparDependencias, resumen } from "./armar";
+import { dineroEnFormato, FORMATO_POR_DEFECTO, horaEnFormato, type FormatoCopia } from "./formato";
 import { clave, fechaDMA, hora12, leerLabor, limpiar, minutos } from "./normalizar";
 import { COLUMNAS, type Fila, type Hallazgo } from "./tipos";
 
@@ -193,7 +194,7 @@ export async function zipPorDependencia(filas: Fila[]): Promise<Uint8Array> {
 }
 
 /** Filas en texto separado por tabulaciones, para pegar en el Excel de ellos. */
-export function tsv(filas: Fila[], conEncabezado = false): string {
+export function tsv(filas: Fila[], formato: FormatoCopia = FORMATO_POR_DEFECTO, conEncabezado = false): string {
   const linea = (f: Fila) =>
     [
       limpiar(f.nombre),
@@ -202,11 +203,11 @@ export function tsv(filas: Fila[], conEncabezado = false): string {
       fechaDMA(f.fecha),
       limpiar(f.evento),
       leerLabor(f.labor) ?? limpiar(f.labor),
-      hora12(f.inicio),
-      hora12(f.final),
+      horaEnFormato(f.inicio, formato.hora) || f.crudo?.inicio || "",
+      horaEnFormato(f.final, formato.hora) || f.crudo?.final || "",
       f.horas ?? "",
-      f.valorHora ?? "",
-      f.total ?? "",
+      dineroEnFormato(f.valorHora, formato.dinero),
+      dineroEnFormato(f.total, formato.dinero),
       f.centroCostos,
       f.cuenta,
       f.proyecto,

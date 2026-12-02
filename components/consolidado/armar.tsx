@@ -6,9 +6,10 @@ import { IconCopy, IconDownload, IconTrash, IconX } from "@/components/icons";
 import { useSession } from "@/components/auth-provider";
 import { useConfirmar } from "@/components/confirmar";
 import { useToast } from "@/components/toast";
-import { Badge, Button, Input, Notice, Select, cx } from "@/components/ui";
+import { Badge, Button, Input, Modal, Notice, Select, Textarea, cx } from "@/components/ui";
 import { asignarEvento, cambiarLabor, completarConCatalogo, eventosDe, idEvento, resumen, type EventoImportado } from "@/lib/consolidado/armar";
 import { excelGeneral, excelPorDependencia, mesDe, tsv, zipPorDependencia } from "@/lib/consolidado/exportar";
+import { detectarFormato, dineroEnFormato, FORMATO_POR_DEFECTO, horaEnFormato, type FormatoCopia } from "@/lib/consolidado/formato";
 import { elegirOtra, fusionar, type Conflicto } from "@/lib/consolidado/fusionar";
 import { clave, fechaDMA, formatoCentro, hora12 } from "@/lib/consolidado/normalizar";
 import { excelPlantilla } from "@/lib/consolidado/plantilla";
@@ -66,6 +67,8 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
     setFilas((f) => (f.length ? completarConCatalogo(f, cfg) : f));
   }, [cfg]);
 
+  const formato = cfg.formato ?? FORMATO_POR_DEFECTO;
+  const [editandoFormato, setEditandoFormato] = useState(false);
   const ctx = useMemo(() => ({ tarifas: cfg.tarifas, dependencias: cfg.dependencias }), [cfg]);
   const hallazgos = useMemo(() => validar(filas, ctx), [filas, ctx]);
   const eventos = useMemo(() => eventosDe(filas), [filas]);
@@ -192,7 +195,7 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
   /** Copia filas (todas o las de un evento) para pegarlas en el Excel con Ctrl + V. */
   async function copiar(cuales: Fila[] = filas, de?: string) {
     try {
-      await navigator.clipboard.writeText(tsv(cuales));
+      await navigator.clipboard.writeText(tsv(cuales, formato));
       toast.success(
         `${cuales.length} fila${cuales.length === 1 ? "" : "s"} copiada${cuales.length === 1 ? "" : "s"}${de ? ` de ${de}` : ""}`,
         "En el Excel, toca la primera celda vacía de la columna NOMBRE y pega (Ctrl + V).",
@@ -451,11 +454,34 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
                 Copiar todas las filas
               </Button>
             </div>
-            <p className="mt-2 text-[12px] text-muted">
-              Copiar: en tu Excel toca la primera celda vacía de NOMBRE y pega (Ctrl + V); salen en el orden NOMBRE, CÉDULA, DEPENDENCIA, FECHA,
-              EVENTO, LABOR, INICIO, FINAL, HORAS, VALOR HORA, TOTAL, CENTRO DE COSTOS, CUENTA, PROYECTO. En los Excel descargados, las filas
-              nuevas van en azul claro y las corregidas en rojo claro.
+            <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted">
+              <span>
+                Se copian así: <span className="tabular font-bold text-fg">{horaEnFormato("06:00", formato.hora)}</span> ·{" "}
+                <span className="tabular font-bold text-fg">{dineroEnFormato(80000, formato.dinero)}</span>
+              </span>
+              <button type="button" onClick={() => setEditandoFormato(true)} className="min-h-10 font-bold text-brand underline-offset-2 hover:underline">
+                Cambiar formato
+              </button>
+            </div>
+            <p className="mt-1 text-[12px] text-muted">
+              Para pegar: en tu Excel toca la primera celda vacía de NOMBRE y pega (Ctrl + V). Salen en el orden NOMBRE, CÉDULA, DEPENDENCIA, FECHA,
+              EVENTO, LABOR, INICIO, FINAL, HORAS, VALOR HORA, TOTAL, CENTRO DE COSTOS, CUENTA, PROYECTO.
             </p>
+            {editandoFormato && (
+              <FormatoCopiaModal
+                actual={formato}
+                onCerrar={() => setEditandoFormato(false)}
+                onGuardar={async (f) => {
+                  try {
+                    await guardarCfg({ ...cfg, formato: f });
+                    setEditandoFormato(false);
+                    toast.success("Formato guardado", `Se copiará como ${horaEnFormato("06:00", f.hora)} · ${dineroEnFormato(80000, f.dinero)}`);
+                  } catch (e) {
+                    toast.error("No se guardó", e instanceof Error ? e.message : "");
+                  }
+                }}
+              />
+            )}
           </section>
         </>
       )}
@@ -612,3 +638,60 @@ function TablaFilas({ filas, onLabor, onQuitar }: { filas: Fila[]; onLabor: (i: 
   );
 }
 
+/** Cómo se copian horas y plata; se puede sacar pegando una fila del Excel de cada quien. */
+function FormatoCopiaModal({ actual, onCerrar, onGuardar }: { actual: FormatoCopia; onCerrar: () => void; onGuardar: (f: FormatoCopia) => void }) {
+  const [f, setF] = useState(actual);
+  const [pegada, setPegada] = useState("");
+  const [aviso, setAviso] = useState("");
+  const opcion = (activa: boolean) => cx("h-10 rounded-ctl border px-3 text-[13px] tabular", activa ? "border-brand bg-brand/[0.06] font-bold text-brand" : "border-border hover:border-fg/30");
+  return (
+    <Modal
+      open
+      onClose={onCerrar}
+      title="Formato al copiar"
+      footer={
+        <>
+          <Button variant="ghost" onClick={onCerrar}>
+            Cancelar
+          </Button>
+          <Button variant="primary" onClick={() => onGuardar(f)}>
+            Guardar
+          </Button>
+        </>
+      }
+    >
+      <p className="text-[13px] text-muted">Pega una fila de tu Excel del consolidado y la app copia igual las horas y la plata.</p>
+      <Textarea
+        className="mt-2 font-mono text-[12px]"
+        rows={3}
+        value={pegada}
+        placeholder="Ej.: Walter Pérez	1025761406	Teatro	11/11/2026	FUNCIÓN 1	Logístico	6:00 a.m.	2:00 p.m.	8	$10,000	$80,000	…"
+        aria-label="Fila pegada de tu Excel"
+        onChange={(e) => {
+          setPegada(e.target.value);
+          if (!e.target.value.trim()) return setAviso("");
+          const r = detectarFormato(e.target.value, f);
+          setF(r.formato);
+          setAviso(r.reconocido.length ? `Listo: ${r.reconocido.join(" y ")}.` : "No reconocí horas ni plata en esa fila; elige abajo.");
+        }}
+      />
+      {aviso && <p className="mt-1 text-[12px] text-ok">{aviso}</p>}
+      <p className="mb-2 mt-4 text-[12px] font-bold uppercase tracking-[0.05em] text-fg/80">Horas</p>
+      <div className="flex flex-wrap gap-2">
+        {(["a.m.", "AM"] as const).map((h) => (
+          <button key={h} type="button" className={opcion(f.hora === h)} onClick={() => setF({ ...f, hora: h })}>
+            {horaEnFormato("06:00", h)} · {horaEnFormato("14:00", h)}
+          </button>
+        ))}
+      </div>
+      <p className="mb-2 mt-4 text-[12px] font-bold uppercase tracking-[0.05em] text-fg/80">Plata</p>
+      <div className="flex flex-wrap gap-2">
+        {(["coma", "punto", "simple"] as const).map((d) => (
+          <button key={d} type="button" className={opcion(f.dinero === d)} onClick={() => setF({ ...f, dinero: d })}>
+            {dineroEnFormato(80000, d)}
+          </button>
+        ))}
+      </div>
+    </Modal>
+  );
+}

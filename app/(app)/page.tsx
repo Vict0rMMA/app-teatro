@@ -427,6 +427,13 @@ export default function NuevaPlanillaPage() {
     try {
       const res = await apiFetch("/api/generate", { method: "POST", body });
       const data = await res.json().catch(() => ({}));
+      // Si el servidor no respondió con su mensaje (p. ej. el archivo pasa el límite de envío), se dice por qué.
+      if (!res.ok && !data.error)
+        throw new Error(
+          res.status === 413
+            ? "El registro es muy pesado para enviarlo (máximo 4 MB). Guárdalo de nuevo como .docx o un PDF más liviano."
+            : `El servidor respondió con el código ${res.status}. Intenta de nuevo; si sigue, usa "Reportar un problema".`,
+        );
       if (res.status === 409 && data.code === "PLANILLA_EXISTE") {
         setExiste({ nombre: data.nombre ?? draft.evento });
         enviando.current = false;

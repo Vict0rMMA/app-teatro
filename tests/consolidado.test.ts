@@ -296,7 +296,9 @@ describe("armar e importar", () => {
     expect(ws.getCell("K3").numFmt).toContain("#,##0");
     expect(ws.getCell("K3").value).toBe(40000);
     expect(tsv([fila()]).split("\t")).toHaveLength(14);
-    expect(tsv([fila()])).toContain("2:00 PM\t6:00 PM");
+    // por defecto, como el consolidado compartido: "2:00 p.m." y "$10,000"
+    expect(tsv([fila()])).toContain("2:00 p.m.\t6:00 p.m.\t4\t$10,000\t$40,000");
+    expect(tsv([fila()], { hora: "AM", dinero: "simple" })).toContain("2:00 PM\t6:00 PM\t4\t10000\t40000");
   });
 
   it("fusión con un consolidado existente: no duplica, conserva y marca las nuevas", () => {
@@ -464,6 +466,15 @@ describe("planilla OPC leída (Goodnotes)", () => {
     const dep = { nombre: "Coordinación de Comunicaciones", alias: [], centroCostos: "29150006-202001", cuenta: "72090204", proyecto: "99999999" };
     const [f] = filasDeHojaOpc([hoja], "x.pdf", tarifas, { dependencias: [dep] });
     expect(f).toMatchObject({ dependencia: "Coordinación de Comunicaciones", centroCostos: "29150006-202001", cuenta: "72090204", proyecto: "99999999" });
+  });
+});
+
+describe("formato al copiar", () => {
+  it("lo saca de una fila pegada del Excel", async () => {
+    const { detectarFormato } = await import("@/lib/consolidado/formato");
+    const fila = "Walter Prueba Pérez\t1025761406\tTeatro\t11/11/2026\tFUNCION 1\tLogístico\t6:00 a.m.\t2:00 p.m.\t8\t$10,000 \t$80,000 \t29150002-202001\t51119001\t99999999";
+    expect(detectarFormato(fila).formato).toEqual({ hora: "a.m.", dinero: "coma" });
+    expect(detectarFormato("A\t6:00 AM\t2:00 PM\t8\t10.000\t80.000", { hora: "a.m.", dinero: "coma" }).formato).toEqual({ hora: "AM", dinero: "punto" });
   });
 });
 

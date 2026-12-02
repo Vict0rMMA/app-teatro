@@ -120,4 +120,6 @@ export interface ConfigConsolidado {
   tarifas: Tarifas;
   /** evento normalizado → nombre de la dependencia */
   eventoDependencia: Record<string, string>;
+  /** cómo se copian horas y plata para pegar en el Excel (solo el estilo) */
+  formato?: { hora: "a.m." | "AM"; dinero: "coma" | "punto" | "simple" };
 }
