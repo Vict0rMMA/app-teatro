@@ -7,11 +7,17 @@ import { escalaSegura, liberar, pdfjs } from "@/lib/general/navegador";
 import { detectarHojaOpc, type CampoOpc, type HojaDetectada } from "./hoja";
 import { OPC } from "./plantillas";
 
+export type ColumnaOpc = keyof typeof OPC.columnas;
+const COLUMNAS_OPC = Object.keys(OPC.columnas) as ColumnaOpc[];
+const columnaEn = (cx: number) => COLUMNAS_OPC.find((c) => cx >= OPC.columnas[c].x0 && cx <= OPC.columnas[c].x1);
+
 export interface PaginaHoja extends HojaDetectada {
   /** índice de la página en el PDF */
   n: number;
   /** nombre reconocido por fila ("" si no hay) */
   nombres: string[];
+  /** texto reconocido en cada columna de cada fila (cédula, llegada, salida, horas, valor…) */
+  celdas: Array<Partial<Record<ColumnaOpc, string>>>;
   /** lo que ya está escrito en cada línea del encabezado, según el reconocimiento de Goodnotes */
   textosEncabezado: Partial<Record<CampoOpc, string>>;
   geo: PaginaGeo;
@@ -65,6 +71,12 @@ export async function analizarHojaOpc(bytes: Uint8Array): Promise<PaginaHoja[]> 
       // Nombre reconocido por fila: cada palabra va a la fila y columna NOMBRE donde cae su centro, y se
       // unen por su posición (un espacio solo donde hay hueco: hay PDF que traen cada letra aparte).
       const nombres = det.filas.map(() => [] as Array<{ x0: number; x1: number; t: string; alto: number }>);
+      const porColumna = det.filas.map(() => new Map<ColumnaOpc, Array<{ x0: number; x1: number; t: string; alto: number }>>());
+      const poner = (fila: number, c: ColumnaOpc | undefined, trozo: { x0: number; x1: number; t: string; alto: number }) => {
+        if (!c) return;
+        const m = porColumna[fila];
+        m.set(c, [...(m.get(c) ?? []), trozo]);
+      };
       const col = OPC.columnas.nombre;
       const contenido = await page.getTextContent().catch(() => ({ items: [] as unknown[] }));
       const enLinea = new Map<CampoOpc, Array<{ x0: number; x1: number; t: string; alto: number }>>();
@@ -103,10 +115,16 @@ export async function analizarHojaOpc(bytes: Uint8Array): Promise<PaginaHoja[]> 
           const x0 = x + pos * porLetra;
           const x1 = x0 + palabra.length * porLetra;
           pos += palabra.length;
-          if (palabra.trim() && (x0 + x1) / 2 >= col.x0 && (x0 + x1) / 2 <= col.x1) nombres[fila].push({ x0, x1, t: palabra.trim(), alto });
+          if (!palabra.trim()) continue;
+          if ((x0 + x1) / 2 >= col.x0 && (x0 + x1) / 2 <= col.x1) nombres[fila].push({ x0, x1, t: palabra.trim(), alto });
+          // Números largos (cédula y teléfono pegados): van enteros a la columna donde empiezan; quien los
+          // usa decide dónde cortar. El resto, a la columna donde cae su centro.
+          if (/^\d{5,}$/.test(palabra)) poner(fila, columnaEn(x0 + porLetra / 2), { x0, x1, t: palabra, alto });
+          else poner(fila, columnaEn((x0 + x1) / 2), { x0, x1, t: palabra.trim(), alto });
         }
       }
-      out.push({ ...det, n: n - 1, nombres: nombres.map(unir),
+      const celdas = porColumna.map((m) => Object.fromEntries([...m].map(([c, t]) => [c, unir(t)])) as Partial<Record<ColumnaOpc, string>>);
+      out.push({ ...det, n: n - 1, nombres: nombres.map(unir), celdas,
         textosEncabezado, geo: { pxPorPt: 1, aPdf: (x, y) => vp1.convertToPdfPoint(x, y) as [number, number] } });
     }
   } finally {

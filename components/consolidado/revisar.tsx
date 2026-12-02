@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useConfirmar } from "@/components/confirmar";
 import { IconDownload } from "@/components/icons";
 import { useToast } from "@/components/toast";
 import { Button } from "@/components/ui";
@@ -8,11 +9,12 @@ import { excelRevisado, type EstadoHallazgo } from "@/lib/consolidado/exportar";
 import { leerArchivoTabla } from "@/lib/consolidado/leer";
 import type { ConfigConsolidado, Fila, Hallazgo } from "@/lib/consolidado/tipos";
 import { aplicar, seguras, validar } from "@/lib/consolidado/validar";
-import { claveHallazgo, descargar, ListaHallazgos, revisarArchivo, SubidaVarios } from "./comun";
+import { claveHallazgo, descargar, ListaHallazgos, revisarArchivo, SubidaVarios, useBorradorLocal } from "./comun";
 
 /** Revisar un Excel ya armado: informe + archivo corregido (con la hoja "Informe"). */
 export function Revisar({ cfg }: { cfg: ConfigConsolidado }) {
   const toast = useToast();
+  const [confirmar, ventana] = useConfirmar();
   const [archivo, setArchivo] = useState<string | null>(null);
   const [filas, setFilas] = useState<Fila[]>([]);
   const [leyendo, setLeyendo] = useState(false);
@@ -22,6 +24,14 @@ export function Revisar({ cfg }: { cfg: ConfigConsolidado }) {
   const [aplicados, setAplicados] = useState<Hallazgo[]>([]);
   const ctx = useMemo(() => ({ tarifas: cfg.tarifas, dependencias: cfg.dependencias }), [cfg]);
   const hallazgos = useMemo(() => validar(filas, ctx), [filas, ctx]);
+  // Borrador en el equipo (no se pierde al recargar ni al actualizarse la app).
+  const borrador = useMemo(() => (archivo ? { archivo, filas, ignorados: [...ignorados], aplicados } : null), [archivo, filas, ignorados, aplicados]);
+  useBorradorLocal("revisar", borrador, (d) => {
+    setArchivo(d.archivo);
+    setFilas(d.filas);
+    setIgnorados(new Set(d.ignorados));
+    setAplicados(d.aplicados);
+  });
 
   async function leer(f: File | undefined) {
     if (!f) return;
@@ -57,6 +67,7 @@ export function Revisar({ cfg }: { cfg: ConfigConsolidado }) {
 
   return (
     <div className="space-y-6">
+      {ventana}
       <div>
         <p className="text-[13px] text-muted">Sube un consolidado ya armado (.xlsx o .csv). Se revisa en este equipo y te devuelve el archivo corregido con la hoja “Informe”.</p>
         <div className="mt-4">
@@ -97,9 +108,25 @@ export function Revisar({ cfg }: { cfg: ConfigConsolidado }) {
               toast.success(`${s.length} correcciones aplicadas`);
             }}
           />
-          <Button variant="primary" size="lg" icon={<IconDownload width={15} height={15} />} onClick={() => void bajar()}>
-            Descargar corregido con informe
-          </Button>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button variant="primary" size="lg" icon={<IconDownload width={15} height={15} />} onClick={() => void bajar()}>
+              Descargar corregido con informe
+            </Button>
+            <button
+              type="button"
+              className="min-h-10 text-[13px] font-bold text-brand underline-offset-2 hover:underline"
+              onClick={async () => {
+                const si = await confirmar({ titulo: "Empezar de nuevo", texto: "Se quita este Excel y lo que llevas de la revisión.", si: "Empezar de nuevo", peligro: true });
+                if (!si) return;
+                setArchivo(null);
+                setFilas([]);
+                setIgnorados(new Set());
+                setAplicados([]);
+              }}
+            >
+              Empezar de nuevo
+            </button>
+          </div>
         </>
       )}
     </div>

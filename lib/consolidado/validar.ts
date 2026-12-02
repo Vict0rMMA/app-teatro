@@ -6,7 +6,7 @@
  * siempre lo decide una persona.
  */
 import { clave, formatoCentro, hora12, horasEntre, leerLabor, limpiar, minutos, soloDigitos } from "./normalizar";
-import { LABORES, type Campo, type Dependencia, type Fila, type Hallazgo, type Labor, type Tarifas } from "./tipos";
+import { LABORES, type Campo, type Combinacion, type Dependencia, type Fila, type Hallazgo, type Labor, type Tarifas } from "./tipos";
 
 export interface Contexto {
   tarifas: Tarifas;
@@ -38,6 +38,19 @@ export function buscarDependencia(nombre: string, deps: Dependencia[]): Dependen
   const k = clave(nombre);
   if (!k) return null;
   return deps.find((d) => clave(d.nombre) === k || d.alias.some((a) => clave(a) === k)) ?? null;
+}
+
+/** Combinaciones válidas de una dependencia: la principal y las alternas. */
+export function combinaciones(d: Dependencia): Combinacion[] {
+  return [{ centroCostos: d.centroCostos, cuenta: d.cuenta, proyecto: d.proyecto }, ...(d.variantes ?? [])];
+}
+
+/** La combinación del catálogo que más se parece a la de la fila (la principal si ninguna cuadra). */
+export function combinacionDe(f: Pick<Fila, "centroCostos" | "cuenta" | "proyecto">, d: Dependencia): Combinacion {
+  const filaC = { centroCostos: formatoCentro(f.centroCostos), cuenta: soloDigitos(f.cuenta), proyecto: soloDigitos(f.proyecto) };
+  const puntos = (c: Combinacion) =>
+    (filaC.centroCostos && filaC.centroCostos === c.centroCostos ? 1 : 0) + (filaC.cuenta && filaC.cuenta === c.cuenta ? 1 : 0) + (filaC.proyecto && filaC.proyecto === c.proyecto ? 1 : 0);
+  return combinaciones(d).reduce((mejor, c) => (puntos(c) > puntos(mejor) ? c : mejor));
 }
 
 /** La variante más escrita de cada texto (por clave sin tildes ni mayúsculas). */
@@ -159,10 +172,12 @@ export function validar(filas: Fila[], ctx: Contexto): Hallazgo[] {
         add(i, { columnas: ["dependencia"], valor: f.dependencia, problema: "Esta dependencia no está en el catálogo.", segura: false, gravedad: "aviso", regla: "dependencia-catalogo" });
       // datos del catálogo
       if (cat) {
+        // Se compara con la combinación válida que más se parece (una dependencia puede tener varias).
+        const c = combinacionDe(f, cat);
         const dif: Partial<Fila> = {};
-        if (f.centroCostos && formatoCentro(f.centroCostos) !== cat.centroCostos) dif.centroCostos = cat.centroCostos;
-        if (f.cuenta && soloDigitos(f.cuenta) !== cat.cuenta && cat.cuenta) dif.cuenta = cat.cuenta;
-        if (f.proyecto && soloDigitos(f.proyecto) !== cat.proyecto && cat.proyecto) dif.proyecto = cat.proyecto;
+        if (f.centroCostos && formatoCentro(f.centroCostos) !== c.centroCostos) dif.centroCostos = c.centroCostos;
+        if (f.cuenta && soloDigitos(f.cuenta) !== c.cuenta && c.cuenta) dif.cuenta = c.cuenta;
+        if (f.proyecto && soloDigitos(f.proyecto) !== c.proyecto && c.proyecto) dif.proyecto = c.proyecto;
         const cols = Object.keys(dif) as Campo[];
         if (cols.length)
           add(i, {
@@ -176,9 +191,9 @@ export function validar(filas: Fila[], ctx: Contexto): Hallazgo[] {
           });
         else if (!f.centroCostos || !f.cuenta || !f.proyecto) {
           const fal: Partial<Fila> = {};
-          if (!f.centroCostos) fal.centroCostos = cat.centroCostos;
-          if (!f.cuenta && cat.cuenta) fal.cuenta = cat.cuenta;
-          if (!f.proyecto && cat.proyecto) fal.proyecto = cat.proyecto;
+          if (!f.centroCostos) fal.centroCostos = c.centroCostos;
+          if (!f.cuenta && c.cuenta) fal.cuenta = c.cuenta;
+          if (!f.proyecto && c.proyecto) fal.proyecto = c.proyecto;
           if (Object.keys(fal).length)
             add(i, { columnas: Object.keys(fal) as Campo[], valor: "", problema: `Se puede completar con el catálogo de ${cat.nombre}.`, sugerencia: fal, segura: true, gravedad: "aviso", regla: "dependencia-completar" });
         }

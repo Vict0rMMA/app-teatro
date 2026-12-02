@@ -48,7 +48,8 @@ export default function PrivacidadPage() {
             <li>
               Consolidado (solo cuentas con ese permiso): el catálogo de dependencias (nombre, otras formas de escribirlo, centro de costos,
               cuenta y proyecto), el valor hora de cada labor y qué dependencia corresponde a cada evento. Las filas del consolidado, con
-              nombres y cédulas, se arman en tu equipo y solo quedan en los archivos que descargas.
+              nombres y cédulas, se arman en tu equipo: para no perder el avance quedan guardadas solo en ese equipo hasta 12 horas
+              (o hasta que toques “Empezar de nuevo”), y en los archivos que descargas. Nunca van a nuestros servidores.
             </li>
           </ul>
           <p className="mt-3">

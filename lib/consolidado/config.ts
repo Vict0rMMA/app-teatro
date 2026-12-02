@@ -7,12 +7,16 @@ import { TARIFAS_POR_DEFECTO, type ConfigConsolidado } from "./tipos";
 
 const texto = (max: number) => z.string().trim().max(max);
 
-export const dependenciaSchema = z.object({
-  nombre: texto(120).min(1, "La dependencia necesita un nombre."),
-  alias: z.array(texto(120)).max(15).default([]),
+const combinacionSchema = z.object({
   centroCostos: z.string().regex(/^\d{8}-\d{6}$/, "El centro de costos debe ser ########-###### (sin espacios)."),
   cuenta: z.string().regex(/^\d{0,15}$/, "La cuenta lleva solo dígitos."),
   proyecto: z.string().regex(/^\d{0,15}$/, "El proyecto lleva solo dígitos."),
+});
+
+export const dependenciaSchema = combinacionSchema.extend({
+  nombre: texto(120).min(1, "La dependencia necesita un nombre."),
+  alias: z.array(texto(120)).max(15).default([]),
+  variantes: z.array(combinacionSchema).max(10).default([]),
 });
 
 const tarifa = z.number().int().min(0).max(1_000_000);

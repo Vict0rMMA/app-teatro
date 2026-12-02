@@ -1,14 +1,50 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSession } from "@/components/auth-provider";
 import { saveBlob } from "@/components/hooks";
 import { IconCheck, IconUpload } from "@/components/icons";
 import { Badge, Button, cx } from "@/components/ui";
 import { CONFIG_VACIA } from "@/lib/consolidado/config";
 import { describirSugerencia } from "@/lib/consolidado/exportar";
 import { leerArchivoTabla } from "@/lib/consolidado/leer";
-import type { ConfigConsolidado, Fila, Hallazgo } from "@/lib/consolidado/tipos";
+import type { ConfigConsolidado, Dependencia, Fila, Hallazgo, Tarifas } from "@/lib/consolidado/tipos";
+import { borrarBorrador, guardarBorrador, leerBorrador } from "@/lib/borrador";
 import { apiFetch, apiJson } from "@/lib/firebase/client";
+
+/**
+ * Lo que se lleva en el consolidado sobrevive a recargar, cerrar la pestaña o que la app se actualice:
+ * se guarda en este equipo (IndexedDB, 12 h) y nunca va al servidor. `datos` null = nada que guardar.
+ * Devuelve si ya se leyó el borrador (para no pisarlo antes) y si se recuperó algo.
+ */
+export function useBorradorLocal<T>(nombre: string, datos: T | null, restaurar: (d: T) => void) {
+  const { user } = useSession();
+  const clave = `consolidado-${nombre}:${user.uid}`;
+  const [listo, setListo] = useState(false);
+  const [recuperado, setRecuperado] = useState(false);
+  const restaurarRef = useRef(restaurar);
+  restaurarRef.current = restaurar;
+  useEffect(() => {
+    let vivo = true;
+    void leerBorrador<T>(clave).then((d) => {
+      if (!vivo) return;
+      if (d) {
+        restaurarRef.current(d);
+        setRecuperado(true);
+      }
+      setListo(true);
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [clave]);
+  useEffect(() => {
+    if (!listo) return;
+    const t = window.setTimeout(() => void (datos == null ? borrarBorrador(clave) : guardarBorrador(clave, datos)), 600);
+    return () => window.clearTimeout(t);
+  }, [listo, clave, datos]);
+  return { listo, recuperado, setRecuperado };
+}
 
 export const MAX_ARCHIVOS = 60;
 export const MAX_BYTES = 10 * 1024 * 1024;
@@ -61,14 +97,21 @@ export interface Leido {
   estado: "leyendo" | "ok" | "error";
   error?: string;
   filas: Fila[];
-  tipo: "registro" | "excel";
+  tipo: "registro" | "excel" | "opc";
   /** consolidado existente del mes (sus filas se conservan; las demás se marcan como nuevas) */
   existente: boolean;
   detalle?: string;
 }
 
-/** Lee un archivo: Excel/CSV en el equipo; REGISTRO .docx/.pdf en el servidor (en memoria). */
-export async function leerArchivo(file: File): Promise<Omit<Leido, "archivo" | "tamano" | "estado" | "existente">> {
+/**
+ * Lee un archivo: Excel/CSV y planilla OPC (PDF de Goodnotes) en el equipo; REGISTRO .docx/.pdf en el
+ * servidor (en memoria).
+ */
+export async function leerArchivo(file: File, opts: { tarifas: Tarifas; coordinador?: string; dependencias?: Dependencia[] }): Promise<Omit<Leido, "archivo" | "tamano" | "estado" | "existente">> {
+  if (/\.pdf$/i.test(file.name)) {
+    const opc = await leerPlanillaOpc(file, opts).catch(() => null);
+    if (opc) return opc;
+  }
   if (/\.(xlsx|csv)$/i.test(file.name)) {
     const r = await leerArchivoTabla(file.name, await file.arrayBuffer());
     return { filas: r.filas, tipo: "excel", detalle: `${r.filas.length} fila${r.filas.length === 1 ? "" : "s"}${r.hojas.length > 1 ? ` · ${r.hojas.length} hojas` : ""}` };
@@ -79,6 +122,17 @@ export async function leerArchivo(file: File): Promise<Omit<Leido, "archivo" | "
   const data = (await res.json().catch(() => ({}))) as { filas?: Fila[]; evento?: string; error?: string };
   if (!res.ok || !data.filas) throw new Error(data.error ?? "No se pudo leer el registro.");
   return { filas: data.filas, tipo: "registro", detalle: `${data.evento || "Evento"} · ${data.filas.length} persona${data.filas.length === 1 ? "" : "s"}` };
+}
+
+/** Planilla OPC (carta horizontal con la tabla de la OPC): null si el PDF no es una. */
+async function leerPlanillaOpc(file: File, opts: { tarifas: Tarifas; coordinador?: string; dependencias?: Dependencia[] }) {
+  const { analizarHojaOpc } = await import("@/lib/opc/hoja-navegador");
+  const paginas = await analizarHojaOpc(new Uint8Array(await file.arrayBuffer()));
+  if (!paginas.length) return null;
+  const { filasDeHojaOpc } = await import("@/lib/consolidado/opc-hoja");
+  const filas = filasDeHojaOpc(paginas, file.name, opts.tarifas, { coordinador: opts.coordinador, dependencias: opts.dependencias });
+  if (!filas.length) throw new Error("La planilla OPC no tiene personas con nombre reconocido.");
+  return { filas, tipo: "opc" as const, detalle: `${filas[0].evento || "Evento"} · ${filas.length} persona${filas.length === 1 ? "" : "s"}` };
 }
 
 /** Revisa nombre, tipo y tamaño antes de leer. */

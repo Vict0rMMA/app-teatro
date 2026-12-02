@@ -98,13 +98,19 @@ export interface Hallazgo {
   regla: string;
 }
 
-export interface Dependencia {
-  nombre: string;
-  alias: string[];
+/** Centro de costos, cuenta y proyecto con que se paga. */
+export interface Combinacion {
   /** "########-######" */
   centroCostos: string;
   cuenta: string;
   proyecto: string;
+}
+
+export interface Dependencia extends Combinacion {
+  nombre: string;
+  alias: string[];
+  /** otras combinaciones válidas de la misma dependencia (p. ej. un segundo proyecto) */
+  variantes?: Combinacion[];
 }
 
 export interface ConfigConsolidado {

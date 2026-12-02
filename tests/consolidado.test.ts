@@ -335,6 +335,17 @@ describe("armar e importar", () => {
     expect(r.porDependencia[0].dependencia).toBe("Facultad de Diseño");
   });
 
+  it("una dependencia con dos proyectos válidos no marca error en ninguno", () => {
+    const dep = { nombre: "Coordinación de Comunicaciones Mercadeo y Publicidad", alias: [], centroCostos: "23050003-206001", cuenta: "51119001", proyecto: "99999999", variantes: [{ centroCostos: "23050003-206001", cuenta: "51119001", proyecto: "80230001" }] };
+    const c = { tarifas, dependencias: [dep] };
+    const base = { dependencia: dep.nombre, centroCostos: "23050003-206001", cuenta: "51119001" };
+    const h = validar([fila({ ...base, proyecto: "99999999" }), fila({ ...base, nombre: "B", cedula: "1000001", proyecto: "80230001" }, 2)], c);
+    expect(h.filter((x) => x.regla === "dependencia-datos")).toHaveLength(0);
+    // un proyecto que no es ninguno de los dos sí se marca, con la combinación más parecida
+    const otra = validar([fila({ ...base, proyecto: "80230009" })], c).find((x) => x.regla === "dependencia-datos");
+    expect(otra?.sugerencia).toEqual({ proyecto: "99999999" });
+  });
+
   it("nombres de hoja válidos", () => {
     const u = new Set<string>();
     expect(nombreHoja("Facultad de Ciencias Económicas y Administrativas", u)).toHaveLength(31);
@@ -351,6 +362,45 @@ describe("armar e importar", () => {
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load((await excelRevisado(aplicar(filas, h), h)).buffer as ArrayBuffer);
     expect(wb.getWorksheet("Informe")!.getCell("A2").value).toBe("Aplicado");
+  });
+});
+
+describe("planilla OPC leída (Goodnotes)", () => {
+  const hoja = {
+    filas: [{ conNombre: true }, { conNombre: true }, { conNombre: false }],
+    nombres: ["laura Petro Martinez", "Valentina Maya Hernández", ""],
+    celdas: [
+      { cedula: "1036130692301520077", llegada: "8 :00 AM", salida: "4:00PM", horas: "8", valor: "88000" },
+      { cedula: "1.001.003.858", llegada: "", salida: "", horas: "", valor: "" },
+      {},
+    ],
+    textosEncabezado: {
+      evento: "Montage vire to futuro Fest",
+      dependencia: "Coordinación de comunicaciones",
+      fecha: "0710912026",
+      centroCostos: "230 35000",
+      proyecto: "9999999",
+      horaCitacion: "8 :00 AM",
+      horaFin: "4:00 PM",
+      firmaCoordinador: "laura Petro Martine",
+    },
+  };
+  it("arma una fila por persona con encabezado, horario y labor", async () => {
+    const { filasDeHojaOpc, cedulaLeida, eventoDeArchivo } = await import("@/lib/consolidado/opc-hoja");
+    const r = filasDeHojaOpc([hoja], "Montaje_Vive_Tu_Futuro_Fest_SIN_HORAS_NI_VALOR - completa (2).pdf", tarifas);
+    expect(r).toHaveLength(2);
+    expect(r[0]).toMatchObject({ evento: "Montaje Vive Tu Futuro Fest", fecha: "2026-09-07", cedula: "1036130692", labor: "Coordinador", inicio: "08:00", final: "16:00", horas: 8, total: 88000 });
+    expect(r[1]).toMatchObject({ cedula: "1001003858", labor: "Logístico", inicio: "08:00", final: "16:00", horas: 8, total: 80000 });
+    // centro de costos mal leído: queda vacío para llenarlo
+    expect(r[0].centroCostos).toBe("");
+    expect(cedulaLeida("1036130692")).toBe("1036130692");
+    expect(eventoDeArchivo("Foro_Derecho - completa.pdf")).toBe("Foro Derecho");
+  });
+  it("con la dependencia en el catálogo usa sus números", async () => {
+    const { filasDeHojaOpc } = await import("@/lib/consolidado/opc-hoja");
+    const dep = { nombre: "Coordinación de Comunicaciones", alias: [], centroCostos: "29150006-202001", cuenta: "72090204", proyecto: "99999999" };
+    const [f] = filasDeHojaOpc([hoja], "x.pdf", tarifas, { dependencias: [dep] });
+    expect(f).toMatchObject({ dependencia: "Coordinación de Comunicaciones", centroCostos: "29150006-202001", cuenta: "72090204", proyecto: "99999999" });
   });
 });
 

@@ -37,7 +37,7 @@ import { apiFetch } from "@/lib/firebase/client";
 import { diffHoras, formatMiles, normalize, parseHora } from "@/lib/format";
 import type { PaginaGeo, Trazo } from "@/lib/general/completar";
 import { similitud } from "@/lib/general/emparejar";
-import { fechaOpc, horaOpc, horasOpc, valorOpc } from "@/lib/opc/formato";
+import { fechaOpc, horaOpc, horasOpc, valorOpc, fechaLeida } from "@/lib/opc/formato";
 import { trazosHojaOpc, type CampoOpc } from "@/lib/opc/hoja";
 import { OPC } from "@/lib/opc/plantillas";
 import type { PaginaHoja } from "@/lib/opc/hoja-navegador";
@@ -131,36 +131,6 @@ const numero = (s: string) => {
   return Number.isFinite(n) && n >= 0 ? n : null;
 };
 const soloDigitos = (s: string) => s.replace(/\D/g, "");
-/**
- * Fecha escrita a mano como la reconoce Goodnotes: "07/09/2026", "7-9-2026" o "0710912026" (las barras
- * suelen leerse como "1"). Devuelve "aaaa-mm-dd" o null si no es una fecha válida.
- */
-function fechaLeida(v?: string): string | null {
-  if (!v) return null;
-  let d: string, m: string, a: string;
-  const partes = v.match(/(\d{1,2})\D+(\d{1,2})\D+(\d{4})/);
-  if (partes) [, d, m, a] = partes;
-  else {
-    const n = v.replace(/\D/g, "");
-    if (n.length === 10) [d, m, a] = [n.slice(0, 2), n.slice(3, 5), n.slice(6)];
-    else if (n.length === 8)
-      [d, m, a] = [n.slice(0, 2), n.slice(2, 4), n.slice(4)];
-    else return null;
-  }
-  const dia = Number(d);
-  const mes = Number(m);
-  const anio = Number(a);
-  if (!(
-    dia >= 1 &&
-    dia <= 31 &&
-    mes >= 1 &&
-    mes <= 12 &&
-    anio >= 2020 &&
-    anio <= 2100
-  ))
-    return null;
-  return `${anio}-${String(mes).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
-}
 /** Quita el nombre si trae rayas "____" (quedan de copiar el formato o de lecturas viejas). */
 const limpiarEvento = (s: string) => (/_{3,}/.test(s) ? "" : s);
 

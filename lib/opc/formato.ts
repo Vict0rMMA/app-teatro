@@ -28,3 +28,35 @@ export function horasOpc(n: number | null | undefined): string {
 }
 
 export const totalValor = (filas: Array<{ valor: number | null }>) => filas.reduce((a, f) => a + (f.valor ?? 0), 0);
+
+/**
+ * Fecha escrita a mano como la reconoce Goodnotes: "07/09/2026", "7-9-2026" o "0710912026" (las barras
+ * suelen leerse como "1"). Devuelve "aaaa-mm-dd" o null si no es una fecha válida.
+ */
+export function fechaLeida(v?: string): string | null {
+  if (!v) return null;
+  let d: string, m: string, a: string;
+  const partes = v.match(/(\d{1,2})\D+(\d{1,2})\D+(\d{4})/);
+  if (partes) [, d, m, a] = partes;
+  else {
+    const n = v.replace(/\D/g, "");
+    if (n.length === 10) [d, m, a] = [n.slice(0, 2), n.slice(3, 5), n.slice(6)];
+    else if (n.length === 8)
+      [d, m, a] = [n.slice(0, 2), n.slice(2, 4), n.slice(4)];
+    else return null;
+  }
+  const dia = Number(d);
+  const mes = Number(m);
+  const anio = Number(a);
+  if (!(
+    dia >= 1 &&
+    dia <= 31 &&
+    mes >= 1 &&
+    mes <= 12 &&
+    anio >= 2020 &&
+    anio <= 2100
+  ))
+    return null;
+  return `${anio}-${String(mes).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
+}
+

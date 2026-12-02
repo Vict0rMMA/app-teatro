@@ -3,6 +3,8 @@
 import { useMemo, useState } from "react";
 import { Paso } from "@/components/pasos";
 import { IconCopy, IconDownload, IconTrash, IconX } from "@/components/icons";
+import { useSession } from "@/components/auth-provider";
+import { useConfirmar } from "@/components/confirmar";
 import { useToast } from "@/components/toast";
 import { Badge, Button, Input, Notice, Select, cx } from "@/components/ui";
 import { asignarEvento, cambiarLabor, completarConCatalogo, eventosDe, resumen, type EventoImportado } from "@/lib/consolidado/armar";
@@ -10,15 +12,17 @@ import { excelGeneral, excelPorDependencia, mesDe, tsv, zipPorDependencia } from
 import { elegirOtra, fusionar, type Conflicto } from "@/lib/consolidado/fusionar";
 import { clave, fechaDMA, formatoCentro, hora12 } from "@/lib/consolidado/normalizar";
 import { excelPlantilla } from "@/lib/consolidado/plantilla";
-import { LABORES, type ConfigConsolidado, type Fila, type Hallazgo, type Labor } from "@/lib/consolidado/tipos";
-import { aplicar, buscarDependencia, seguras, validar } from "@/lib/consolidado/validar";
-import { claveHallazgo, descargar, leerArchivo, ListaHallazgos, MAX_ARCHIVOS, Progreso, revisarArchivo, SubidaVarios, type Leido } from "./comun";
+import { LABORES, type ConfigConsolidado, type Dependencia, type Fila, type Hallazgo, type Labor } from "@/lib/consolidado/tipos";
+import { aplicar, buscarDependencia, combinaciones, seguras, validar } from "@/lib/consolidado/validar";
+import { claveHallazgo, descargar, leerArchivo, ListaHallazgos, MAX_ARCHIVOS, Progreso, revisarArchivo, SubidaVarios, useBorradorLocal, type Leido } from "./comun";
 
 const pesos = (n: number) => `$${Math.round(n).toLocaleString("es-CO")}`;
 const horasTxt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/\.?0+$/, "").replace(".", ","));
 
 export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg: (c: ConfigConsolidado) => Promise<void> }) {
   const toast = useToast();
+  const { profile } = useSession();
+  const [confirmar, ventana] = useConfirmar();
   const [archivos, setArchivos] = useState<Leido[]>([]);
   const [filas, setFilas] = useState<Fila[]>([]);
   const [conflictos, setConflictos] = useState<Conflicto[]>([]);
@@ -28,6 +32,34 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
   const [soloFaltan, setSoloFaltan] = useState(false);
   const [verFilas, setVerFilas] = useState(false);
   const [exportando, setExportando] = useState<string | null>(null);
+
+  // Borrador en el equipo: lo subido, lo asignado y lo corregido no se pierde al recargar ni al actualizarse la app.
+  const borrador = useMemo(
+    () => (archivos.length ? { archivos, filas, conflictos, repetidas, ignorados: [...ignorados] } : null),
+    [archivos, filas, conflictos, repetidas, ignorados],
+  );
+  const { recuperado, setRecuperado } = useBorradorLocal("armar", borrador, (d) => {
+    setArchivos(d.archivos);
+    setFilas(d.filas);
+    setConflictos(d.conflictos);
+    setRepetidas(d.repetidas);
+    setIgnorados(new Set(d.ignorados));
+  });
+  async function empezarDeNuevo() {
+    const si = await confirmar({
+      titulo: "Empezar de nuevo",
+      texto: "Se quitan los archivos y lo que llevas en esta pantalla. El catálogo y las tarifas no se tocan.",
+      si: "Empezar de nuevo",
+      peligro: true,
+    });
+    if (!si) return;
+    setArchivos([]);
+    setFilas([]);
+    setConflictos([]);
+    setRepetidas(0);
+    setIgnorados(new Set());
+    setRecuperado(false);
+  }
 
   const ctx = useMemo(() => ({ tarifas: cfg.tarifas, dependencias: cfg.dependencias }), [cfg]);
   const hallazgos = useMemo(() => validar(filas, ctx), [filas, ctx]);
@@ -51,7 +83,7 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
       if (malo) leidos.push({ ...base, estado: "error", error: malo });
       else {
         try {
-          leidos.push({ ...base, ...(await leerArchivo(f)), estado: "ok" });
+          leidos.push({ ...base, ...(await leerArchivo(f, { tarifas: cfg.tarifas, coordinador: profile.nombre, dependencias: cfg.dependencias })), estado: "ok" });
         } catch (e) {
           leidos.push({ ...base, estado: "error", error: e instanceof Error ? e.message : "No se pudo leer." });
         }
@@ -105,7 +137,8 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
   /** Asigna dependencia y datos a un evento; recuerda evento → dependencia para la próxima vez. */
   async function asignar(e: EventoImportado, datos: Pick<EventoImportado, "dependencia" | "centroCostos" | "cuenta" | "proyecto">) {
     const cat = buscarDependencia(datos.dependencia, cfg.dependencias);
-    const completo = cat && datos.dependencia !== e.dependencia ? { dependencia: cat.nombre, centroCostos: cat.centroCostos, cuenta: cat.cuenta, proyecto: cat.proyecto } : datos;
+    // Al elegir otra dependencia del catálogo se toma su combinación principal; luego se puede cambiar a una alterna.
+    const completo = cat && clave(datos.dependencia) !== clave(e.dependencia) ? { dependencia: cat.nombre, centroCostos: cat.centroCostos, cuenta: cat.cuenta, proyecto: cat.proyecto } : datos;
     setFilas((f) => asignarEvento(f, e.id, completo));
     const k = clave(e.evento);
     if (completo.dependencia && cfg.eventoDependencia[k] !== completo.dependencia) {
@@ -165,6 +198,15 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
 
   return (
     <div className="space-y-10">
+      {ventana}
+      {archivos.length > 0 && (
+        <div className="-mb-4 flex flex-wrap items-center justify-between gap-2 text-[12px] text-muted">
+          <span>{recuperado ? "Seguimos donde ibas: tu avance se guarda en este equipo." : "Tu avance se guarda en este equipo mientras trabajas."}</span>
+          <button type="button" onClick={() => void empezarDeNuevo()} className="min-h-10 font-bold text-brand underline-offset-2 hover:underline">
+            Empezar de nuevo
+          </button>
+        </div>
+      )}
       {/* 1. Archivos */}
       <section>
         <div className="flex flex-wrap items-end justify-between gap-3">
@@ -178,7 +220,10 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
             Plantilla de Excel
           </Button>
         </div>
-        <p className="mt-1 text-[13px] text-muted">REGISTRO (.docx o .pdf), la plantilla llenada, cualquier Excel con estas columnas o el consolidado que ya tengas del mes.</p>
+        <p className="mt-1 text-[13px] text-muted">
+          Planillas OPC (el PDF de Goodnotes), REGISTRO (.docx o .pdf), la plantilla llenada, cualquier Excel con estas columnas o el consolidado
+          que ya tengas del mes. Se arman las filas solas para copiar y pegar.
+        </p>
         <div className="mt-4">
           <SubidaVarios
             titulo="Toca o arrastra los archivos"
@@ -198,7 +243,7 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
                   <span className="block truncate text-[13px] font-bold">{a.archivo}</span>
                   {a.estado === "ok" ? (
                     <span className="text-[12px] text-muted">
-                      {a.tipo === "registro" ? "REGISTRO" : "Excel"} · {a.detalle}
+                      {a.tipo === "registro" ? "REGISTRO" : a.tipo === "opc" ? "Planilla OPC" : "Excel"} · {a.detalle}
                     </span>
                   ) : (
                     <span className="text-[12px] text-danger">{a.error}</span>
@@ -262,7 +307,7 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
             </datalist>
             <ul className="mt-4 max-h-[640px] divide-y divide-border overflow-y-auto rounded-box border border-border">
               {visibles.map((e) => (
-                <FilaEvento key={e.id} e={e} enCatalogo={!!buscarDependencia(e.dependencia, cfg.dependencias)} onAsignar={(d) => void asignar(e, d)} onCatalogo={() => void agregarAlCatalogo(e)} />
+                <FilaEvento key={e.id} e={e} catalogo={buscarDependencia(e.dependencia, cfg.dependencias)} onAsignar={(d) => void asignar(e, d)} onCatalogo={() => void agregarAlCatalogo(e)} />
               ))}
             </ul>
 
@@ -400,12 +445,12 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
 
 function FilaEvento({
   e,
-  enCatalogo,
+  catalogo,
   onAsignar,
   onCatalogo,
 }: {
   e: EventoImportado;
-  enCatalogo: boolean;
+  catalogo: Dependencia | null;
   onAsignar: (d: Pick<EventoImportado, "dependencia" | "centroCostos" | "cuenta" | "proyecto">) => void;
   onCatalogo: () => void;
 }) {
@@ -449,7 +494,27 @@ function FilaEvento({
       <div className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1.6fr)_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,0.8fr)]">
         <div className="col-span-2 sm:col-span-1">
           {campo("dependencia", "Dependencia", "Elige o escribe")}
-          {e.dependencia && !enCatalogo && (
+          {catalogo && combinaciones(catalogo).length > 1 && (
+            <select
+              aria-label={`Combinación de ${e.evento}`}
+              value={combinaciones(catalogo).findIndex((c) => c.centroCostos === e.centroCostos && c.cuenta === e.cuenta && c.proyecto === e.proyecto)}
+              onChange={(ev) => {
+                const c = combinaciones(catalogo)[Number(ev.target.value)];
+                if (c) onAsignar({ dependencia: e.dependencia, ...c });
+              }}
+              className="mt-1.5 h-10 w-full rounded-ctl border border-border bg-surface px-2 text-[12px] sm:h-9"
+            >
+              <option value={-1} disabled>
+                Elige la combinación
+              </option>
+              {combinaciones(catalogo).map((c, n) => (
+                <option key={n} value={n}>
+                  {n === 0 ? "Principal" : "Alterna"}: proyecto {c.proyecto || "—"} · {c.centroCostos}
+                </option>
+              ))}
+            </select>
+          )}
+          {e.dependencia && !catalogo && (
             <button type="button" onClick={onCatalogo} className="mt-1 min-h-8 text-[12px] font-bold text-brand underline-offset-2 hover:underline">
               Guardar en el catálogo
             </button>
