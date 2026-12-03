@@ -1020,10 +1020,10 @@ function TablaFilas({
     <div className="mt-3">
       <p className="mb-2 text-[12px] text-muted">Toca un dato para corregirlo. Las horas y el total se recalculan solos.</p>
       <div className="max-h-[560px] overflow-auto rounded-box border border-border">
-        <table className="w-full min-w-[1180px] text-left text-[12px]">
+        <table className="w-full min-w-[760px] text-left text-[12px]">
           <thead className="sticky top-0 z-10 bg-surface text-[10px] uppercase tracking-[0.05em] text-muted">
             <tr className="border-b border-border">
-              {["Nombre", "Cédula", "Dependencia", "Fecha", "Evento", "Labor", "Llegada", "Salida", "Horas", "Valor hora", "Total", ""].map((h) => (
+              {["Nombre", "Cédula", "Labor", "Llegada", "Salida", "Horas", "Valor hora", "Total", ""].map((h) => (
                 <th key={h} className="px-2 py-2 font-bold">
                   {h}
                 </th>
@@ -1031,7 +1031,18 @@ function TablaFilas({
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
-            {filas.slice(0, limite).map((f, i) => (
+            {filas.slice(0, limite).map((f, i) => [
+              // Encabezado de cada evento (evento, fecha y dependencia van aquí, no en cada fila)
+              i === 0 || idEvento(filas[i - 1]) !== idEvento(f) ? (
+                <tr key={`ev-${i}`} className="bg-subtle/60">
+                  <td colSpan={9} className="px-3 py-2">
+                    <span className="text-[13px] font-bold">{f.evento || "Sin evento"}</span>
+                    <span className="ml-2 text-[12px] text-muted">
+                      {fechaDMA(f.fecha) || f.crudo?.fecha || "Sin fecha"} · {f.dependencia || "Sin dependencia"}
+                    </span>
+                  </td>
+                </tr>
+              ) : null,
               <tr
                 key={`${f.origen.archivo}-${f.origen.fila}-${i}`}
                 className={cx(
@@ -1040,7 +1051,7 @@ function TablaFilas({
                 title={f.lecturaDudosa}
               >
                 <td className="px-1 py-1">
-                  <Editable valor={f.nombre} etiqueta={`Nombre de la fila ${i + 1}`} ancho="w-[190px]" onListo={(v) => onCambiar(i, { nombre: v.trim() })} />
+                  <Editable valor={f.nombre} etiqueta={`Nombre de la fila ${i + 1}`} ancho="w-[200px]" onListo={(v) => onCambiar(i, { nombre: v.trim() })} />
                   {f.corregidaCon && (
                     <span
                       className="ml-2 inline-flex items-center gap-1 text-[11px] font-bold text-ok"
@@ -1060,11 +1071,8 @@ function TablaFilas({
                     onListo={(v) => onCambiar(i, { cedula: v.replace(/\D/g, "") })}
                   />
                 </td>
-                <td className="px-2 py-1.5">{f.dependencia}</td>
-                <td className="tabular px-2 py-1.5">{fechaDMA(f.fecha) || f.crudo?.fecha}</td>
-                <td className="px-2 py-1.5">{f.evento}</td>
-                <td className="min-w-[150px] px-2 py-1">
-                  <Select value={LABORES.includes(f.labor as Labor) ? f.labor : ""} onChange={(e) => onLabor(i, e.target.value as Labor)} aria-label={`Labor de ${f.nombre}`} className="h-9 w-[140px] min-w-[140px] text-[12px] sm:h-8">
+                <td className="min-w-[136px] px-2 py-1">
+                  <Select value={LABORES.includes(f.labor as Labor) ? f.labor : ""} onChange={(e) => onLabor(i, e.target.value as Labor)} aria-label={`Labor de ${f.nombre}`} className="h-9 w-[128px] min-w-[128px] text-[12px] sm:h-8">
                     {!LABORES.includes(f.labor as Labor) && <option value="">{f.labor || "—"}</option>}
                     {LABORES.map((l) => (
                       <option key={l}>{l}</option>
@@ -1072,10 +1080,10 @@ function TablaFilas({
                   </Select>
                 </td>
                 <td className="px-1 py-1">
-                  <Editable valor={f.inicio} tipo="time" etiqueta={`Llegada de ${f.nombre}`} ancho="w-[112px]" onListo={(v) => onCambiar(i, { inicio: v })} />
+                  <Editable valor={f.inicio} tipo="time" etiqueta={`Llegada de ${f.nombre}`} ancho="w-[104px]" onListo={(v) => onCambiar(i, { inicio: v })} />
                 </td>
                 <td className="px-1 py-1">
-                  <Editable valor={f.final} tipo="time" etiqueta={`Salida de ${f.nombre}`} ancho="w-[112px]" onListo={(v) => onCambiar(i, { final: v })} />
+                  <Editable valor={f.final} tipo="time" etiqueta={`Salida de ${f.nombre}`} ancho="w-[104px]" onListo={(v) => onCambiar(i, { final: v })} />
                 </td>
                 <td className="px-1 py-1 text-right">
                   <Editable
@@ -1096,8 +1104,8 @@ function TablaFilas({
                     <IconX width={13} height={13} />
                   </button>
                 </td>
-              </tr>
-            ))}
+              </tr>,
+            ])}
           </tbody>
         </table>
       </div>
