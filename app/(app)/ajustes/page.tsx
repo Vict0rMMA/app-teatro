@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { useSession } from "@/components/auth-provider";
+import { useConfirmar } from "@/components/confirmar";
 import { ThemeToggle } from "@/components/theme";
 import { FirmaField } from "@/components/firma/firma-field";
 import { filenameFrom, saveBlob, usePlaces } from "@/components/hooks";
@@ -73,6 +74,7 @@ function iniciales(nombre: string) {
 function PerfilCard() {
   const { user, profile } = useSession();
   const toast = useToast();
+  const [confirmar, ventanaConfirmacion] = useConfirmar();
   const [nombre, setNombre] = useState(profile.nombre);
   const [cedula, setCedula] = useState(profile.cedula ?? "");
   const [celular, setCelular] = useState(profile.celular ?? "");
@@ -187,6 +189,17 @@ function PerfilCard() {
         <FirmaField
           value={profile.firma ?? null}
           onSave={async (b64) => {
+            if (
+              profile.firma &&
+              b64 !== profile.firma &&
+              !(await confirmar({
+                titulo: "¿Reemplazar la firma del perfil?",
+                texto: "La nueva firma se usará en las próximas planillas.",
+                si: "Reemplazar firma",
+              }))
+            ) {
+              return;
+            }
             try {
               await setFirma(user.uid, b64);
               toast.success("Firma guardada");
@@ -200,6 +213,7 @@ function PerfilCard() {
           }}
         />
       </div>
+      {ventanaConfirmacion}
     </Card>
   );
 }
