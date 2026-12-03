@@ -2,16 +2,67 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { inflateSync } from "node:zlib";
 import PizZip from "pizzip";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fitInBox, generarPlanillas, imageSize, renderRegistro, type PlanillaInput } from "@/lib/docx/planillas";
 import { paragraphsText } from "@/lib/docx/xml";
 import { mensajeWhatsapp, nombresArchivo } from "@/lib/format";
+import { registroDeEvento, type EventoGuardado, type StaffGuardado } from "@/lib/planillas-evento";
 import { mergeRegistroRows, parseRegistro } from "@/lib/registro";
 import { calcularRegistro, prepararPersonal } from "@/lib/registro/calculo";
 import { fillRegistroDocx, type RegistroPersona } from "@/lib/registro/docx";
 
+vi.mock("server-only", () => ({}));
+
 const firma = readFileSync(path.join(__dirname, "..", "public", "logo-udem.png"));
 const fx = (n: string) => readFileSync(path.join(__dirname, "..", "samples", n));
+
+describe("registroDeEvento", () => {
+  it("regenera desde el historial con cédula y teléfono guardados", async () => {
+    const evento: EventoGuardado = {
+      uid: "usuario",
+      nombre: "Evento",
+      evento: "Red de Escuelas",
+      fecha: "2026-11-18",
+      horaCitacion: "18:00",
+      horaEvento: "19:30",
+      salida: "22:00",
+      aforo: null,
+      notaLlaves: "",
+      evaluacion: { reclamos: "", aspectosMejorar: "", aspectosPermanecer: "", sugerencias: "", notas: [] },
+      localidades: {},
+      observaciones: "",
+      objetosPerdidos: "",
+      coordinador: "Laura Gómez Restrepo",
+      firmaEvento: null,
+      whatsapp: "",
+      staffCount: 1,
+      totalHoras: 4,
+      totalPagado: 40000,
+    };
+    const staff: StaffGuardado[] = [
+      {
+        nombre: "Persona de Prueba",
+        cargo: "A",
+        llegada: "18:00",
+        salida: "22:00",
+        horas: 4,
+        valor: 40000,
+        pp: "5",
+        desempeno: "5",
+        observacion: "",
+        ubi: "",
+        cedula: "1234567890",
+        telefono: "3001234567",
+        orden: 0,
+      },
+    ];
+
+    const registro = registroDeEvento(evento, staff);
+    const generado = await parseRegistro(registro.name, registro.buffer);
+
+    expect(generado.staff[0]).toMatchObject({ cedula: "1234567890", telefono: "3001234567" });
+  });
+});
 
 const base: PlanillaInput = {
   evento: "Red de Escuelas",

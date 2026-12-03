@@ -97,6 +97,8 @@ export interface StaffDoc {
   desempeno: string;
   observacion?: string;
   ubi?: string;
+  cedula?: string;
+  telefono?: string;
 }
 
 const db = () => firestore();

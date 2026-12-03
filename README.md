@@ -20,8 +20,8 @@ npm test                     # parsers, cálculo y generación de planillas
 
 - No se usa Firebase Storage. La firma se guarda como PNG en base64 en `users/{uid}.firma` (máx. 150 KB, recortada y comprimida en el navegador).
 - El perfil puede guardar opcionalmente la cédula del coordinador en `users/{uid}.cedula`; solo el titular puede leerla y no se incluye en las planillas.
-- Los .docx no se guardan: el evento guarda sus datos (aforo, horas, notas, evaluación, personal sin cédula ni teléfono) y los archivos se regeneran al descargar.
-- El REGISTRO completo (con cédulas y teléfonos) se entrega una sola vez al generar; en el historial se regenera sin esos datos.
+- Los .docx no se guardan: el evento guarda sus datos (aforo, horas, notas, evaluación y personal, incluidas cédula y teléfono) y los archivos se regeneran al descargar.
+- El archivo original del REGISTRO no se conserva. Cédulas y teléfonos se guardan en el personal de cada evento para poder editarlo y regenerar el REGISTRO desde el historial; solo el titular de la cuenta puede leerlos.
 - Login: Google y correo/contraseña. Sin SMS.
 
 ## Firebase
@@ -88,7 +88,7 @@ En todos: la vista previa sale con fondo transparente y recortada; "Subir imagen
 
 ## Privacidad
 
-El archivo subido se procesa en memoria y no se guarda. Cédulas y teléfonos pueden mostrarse temporalmente al coordinador que subió el registro para completar el archivo descargado; nunca se almacenan en el historial, el borrador ni Firestore.
+El archivo subido se procesa en memoria y no se guarda. Al generar una planilla, las cédulas y teléfonos del personal se almacenan en los documentos de personal de ese evento en Firestore, para regenerar el REGISTRO y permitir editar desde el historial sin volver a subir el archivo. Solo el titular puede leerlos; al eliminar el evento o la cuenta se eliminan con el resto de sus datos. Los borradores locales no guardan cédulas ni teléfonos.
 En **Consolidado** (`/consolidado`, permiso explícito) los Excel y CSV se leen en el navegador y los REGISTRO en memoria del servidor
 (`/api/consolidado/importar`); las cédulas solo viven en la pantalla y en los archivos descargados. En Firestore solo queda
 `consolidado/{uid}` (tarifas, evento → dependencia y formato de copia) y `consolidadoCompartido/dependencias`

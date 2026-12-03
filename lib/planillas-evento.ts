@@ -42,6 +42,8 @@ export interface StaffGuardado {
   desempeno: string;
   observacion: string;
   ubi: string;
+  cedula?: string;
+  telefono?: string;
   orden: number;
 }
 
@@ -61,7 +63,7 @@ export function planillasDeEvento(ev: EventoGuardado, firmaPerfil: Buffer | null
   });
 }
 
-/** REGISTRO regenerado desde la plantilla, sin cédulas ni teléfonos (nunca se guardan). */
+/** REGISTRO regenerado desde la plantilla, incluidos los datos guardados con el personal. */
 export function registroDeEvento(ev: EventoGuardado, staff: StaffGuardado[]) {
   const personas: RegistroPersona[] = staff.map((s) => ({ ...s }));
   return {

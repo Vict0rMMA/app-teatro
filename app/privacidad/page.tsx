@@ -43,13 +43,13 @@ export default function PrivacidadPage() {
             <li>Tus horas: fecha, evento, lugar de trabajo, horario, horas y valor.</li>
             <li>
               Por cada evento: nombre, fecha, horarios, aforo, notas, evaluación, observaciones y la lista del personal con nombre,
-              cargo, UBI, llegada, salida, horas, valor pagado, P.P, desempeño y observación.
+              cédula, celular, cargo, UBI, llegada, salida, horas, valor pagado, P.P, desempeño y observación.
             </li>
             <li>
               Consolidado (solo cuentas con ese permiso): el catálogo de dependencias (nombre, otras formas de escribirlo, centro de costos,
               cuenta y proyecto), el valor hora de cada labor y qué dependencia corresponde a cada evento. Las filas del consolidado se arman
-              en tu equipo. Para no perder el avance se guardan en ese equipo hasta 12 horas, sin cédulas; las cédulas solo están en
-              memoria mientras trabajas y en los archivos que descargas. Nunca se guardan en nuestros servidores.
+              en tu equipo. Para no perder el avance se guardan en ese equipo hasta 12 horas, sin cédulas; en este flujo las cédulas solo
+              están en memoria mientras trabajas y en los archivos que descargas, y no se guardan en el almacenamiento de Consolidado.
               Si en Consolidado activas “Recordar nombres y cédulas” (con
               tu aceptación), se guardan, en una base compartida con las cuentas que tienen Consolidado, el nombre y la cédula de las personas (y el
               celular, solo si lo escribes) para autollenar; nunca firmas.
@@ -59,8 +59,10 @@ export default function PrivacidadPage() {
             </li>
           </ul>
           <p className="mt-3">
-            <strong>No guardamos</strong> el archivo de registro que subes, ni las cédulas ni los teléfonos del personal: se leen en memoria
-            para completar el REGISTRO, que se te entrega una sola vez y se descarta.
+            <strong>No guardamos el archivo original.</strong> Al generar la planilla, guardamos las cédulas y los celulares del personal
+            en los documentos de personal de ese evento para que puedas editarlo desde el Historial y volver a generar el REGISTRO sin
+            subir el archivo otra vez. Solo tú puedes leerlos. Se eliminan al borrar el evento o tu cuenta; los borradores locales no los
+            conservan.
           </p>
         </section>
 
@@ -86,7 +88,7 @@ export default function PrivacidadPage() {
           <h2>Dónde se almacenan</h2>
           <p>
             Los datos se guardan en Google Firebase (Authentication y Firestore) y la aplicación se ejecuta en Vercel. Los archivos de
-            Word no se almacenan: se generan de nuevo cada vez que los descargas. Ambos
+            Word y el archivo original de registro no se almacenan: los documentos se generan de nuevo cada vez que los descargas. Ambos
             proveedores actúan como encargados y pueden alojar la información fuera de Colombia, con niveles adecuados de protección. Cada
             cuenta está aislada: las reglas de seguridad impiden que un usuario lea datos de otro.
           </p>

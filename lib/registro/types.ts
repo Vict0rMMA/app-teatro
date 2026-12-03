@@ -1,6 +1,6 @@
 export type Cargo = "C" | "AC" | "S" | "A" | "";
 
-/** Fila completa del archivo. Sus datos sensibles solo viven en memoria. */
+/** Fila completa del REGISTRO, incluidas la cédula y el teléfono. */
 export interface StaffRowRaw {
   n: number;
   nombre: string;

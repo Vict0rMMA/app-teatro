@@ -93,6 +93,7 @@ export default function NuevaPlanillaPage() {
   const enviando = useRef(false);
   // Editando una planilla del historial: al generar, la reemplaza (con sus horas).
   const [editando, setEditando] = useState<{ id: string; nombre: string } | null>(null);
+  const [errorRecuperacionDatos, setErrorRecuperacionDatos] = useState(false);
   // Ya existe una planilla del mismo evento y fecha: se pregunta qué hacer.
   const [existe, setExiste] = useState<{ nombre: string } | null>(null);
   const formTop = useRef<HTMLDivElement>(null);
@@ -103,11 +104,36 @@ export default function NuevaPlanillaPage() {
   const [restaurado, setRestaurado] = useState(false);
   useEffect(() => {
     let vivo = true;
-    leerBorrador<{ draft: Draft; mine: MyHours; manualReason: string | null; firmaEvento: Blob | null; showLocs: boolean; editando?: { id: string; nombre: string } | null }>(claveBorrador).then((b) => {
+    leerBorrador<{ draft: Draft; mine: MyHours; manualReason: string | null; firmaEvento: Blob | null; showLocs: boolean; editando?: { id: string; nombre: string } | null }>(claveBorrador).then(async (b) => {
       if (!vivo) return;
-      if (b?.draft) {
+      let draftRestaurado = b?.draft;
+      if (b && draftRestaurado && b.editando?.id) {
+        try {
+          const planilla = await getPlanillaParaEditar(b.editando.id, user.uid);
+          if (!planilla) throw new Error("No se encontró la planilla original.");
+          const staff = planilla.staff.map((s, i) => ({
+            ...s,
+            n: i + 1,
+            cedula: s.cedula ?? "",
+            telefono: s.telefono ?? "",
+            ubi: s.ubi ?? "",
+            cc: "",
+            observacion: s.observacion ?? "",
+          }));
+          draftRestaurado = {
+            ...draftRestaurado,
+            personas: mergeRegistroRows(draftRestaurado.personas, staff),
+          };
+          setErrorRecuperacionDatos(false);
+        } catch (err) {
+          setErrorRecuperacionDatos(true);
+          toast.error("No se pudieron recuperar las cédulas y celulares guardados", (err as Error).message);
+        }
+      }
+      if (!vivo) return;
+      if (b && draftRestaurado) {
         // Borradores de versiones anteriores no traen los campos nuevos: se completan vacíos.
-        setDraft({ ...b.draft, personas: b.draft.personas.map((p) => ({ ...nuevaPersona(), ...p, salida: p.salida ?? "", cedula: p.cedula ?? "", telefono: p.telefono ?? "" })) });
+        setDraft({ ...draftRestaurado, personas: draftRestaurado.personas.map((p) => ({ ...nuevaPersona(), ...p, salida: p.salida ?? "", cedula: p.cedula ?? "", telefono: p.telefono ?? "" })) });
         setMine(b.mine);
         setManualReason(b.manualReason);
         setFirmaEvento(b.firmaEvento);
@@ -153,6 +179,8 @@ export default function NuevaPlanillaPage() {
       nombre: s.nombre,
       cargo: s.cargo,
       horas: s.horas != null ? duracionCampo(s.horas) : "",
+      cedula: s.cedula ?? "",
+      telefono: s.telefono ?? "",
       auto: false,
       pp: s.pp || "5",
       desempeno: s.desempeno || "5",
@@ -162,23 +190,18 @@ export default function NuevaPlanillaPage() {
       // Solo quien salió a otra hora conserva su salida propia.
       salida: s.salida && s.salida !== ev.salida ? s.salida : "",
     }));
-    const registroPrevio = leerRegistro(id);
-    let archivo = registroPrevio ? new File([registroPrevio.blob], registroPrevio.name, { type: registroPrevio.blob.type }) : null;
-    if (archivo) {
+    const tieneDatosGuardados = p.staff.some((s) => s.cedula || s.telefono);
+    const registroPrevio = tieneDatosGuardados ? null : leerRegistro(id);
+    if (registroPrevio) {
       try {
         const body = new FormData();
-        body.append("file", archivo);
+        body.append("file", new File([registroPrevio.blob], registroPrevio.name, { type: registroPrevio.blob.type }));
         const res = await apiFetch("/api/parse", { method: "POST", body });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error ?? "No se pudo recuperar el registro completo.");
         const staff = (data as Registro<StaffRowRaw>).staff;
         if (staff.some((s) => s.cedula || s.telefono)) personas = mergeRegistroRows(personas, staff);
-        else {
-          archivo = null;
-          toast.info("Faltan cédulas y celulares", "El REGISTRO de esta planilla no los contiene. Adjunta el archivo original para rellenarlos.");
-        }
       } catch (err) {
-        archivo = null;
         toast.error("No se pudieron recuperar las cédulas y celulares", (err as Error).message);
       }
     }
@@ -189,7 +212,7 @@ export default function NuevaPlanillaPage() {
     const base = horasBase(p.staff.map((s) => ({ cargo: s.cargo, llegada: s.llegada, salida: s.salida, horas: s.horas, pp: s.pp, desempeno: s.desempeno })));
     start(
       {
-        archivo,
+        archivo: null,
         evento: ev.evento,
         fecha: ev.fecha,
         horaEvento: ev.horaEvento,
@@ -412,6 +435,9 @@ export default function NuevaPlanillaPage() {
   async function submit(ev?: FormEvent, siExiste: "preguntar" | "reemplazar" | "otra" = "preguntar") {
     ev?.preventDefault();
     if (!draft || !mine || enviando.current) return;
+    if (editando && errorRecuperacionDatos) {
+      return toast.error("No se puede guardar esta edición todavía", "Vuelve al Historial y abre la planilla cuando haya conexión para recuperar sus datos.");
+    }
     const e = validate(draft);
     setErrors(e);
     if (Object.keys(e).length) return toast.error("Revisa el formulario", Object.values(e)[0]);
@@ -449,7 +475,7 @@ export default function NuevaPlanillaPage() {
         ubi: p.ubi,
         cc: p.cc,
         salida: p.salida || null,
-        // Solo se envían para incluirlos en el REGISTRO descargado; el servidor no los guarda.
+        // Se guardan con el personal para regenerar el REGISTRO desde el historial.
         cedula: p.cedula,
         telefono: p.telefono,
       })),
@@ -521,7 +547,7 @@ export default function NuevaPlanillaPage() {
         <PageHeader eyebrow="Nueva planilla" title="Sube el registro del evento" description={hoyLargo()} />
         <Dropzone onFile={onFile} onError={(m) => toast.error(m)} busy={parsing} busyLabel="Leyendo el registro…" />
         <div className="mt-5 flex flex-col gap-3 text-[13px] text-muted sm:flex-row sm:items-center sm:justify-between">
-          <p className="max-w-md">Se lee en memoria y no se guarda. Cédulas y celulares solo se usan durante esta sesión para completar el REGISTRO.</p>
+          <p className="max-w-md">El archivo original se lee en memoria y no se guarda. Al generar, las cédulas y celulares se guardan con el personal de tu historial para que puedas editar sin volver a subirlo; solo tu cuenta puede verlos.</p>
           <Button variant="secondary" className="shrink-0 self-start sm:self-auto" onClick={() => start({}, [nuevaPersona()], "", null)}>
             Llenar los datos a mano
           </Button>
@@ -534,6 +560,7 @@ export default function NuevaPlanillaPage() {
   }
 
   const autoDelArchivo = draft.personas.filter((p) => p.auto && p.delArchivo).length;
+  const tieneDatosDelPersonal = draft.personas.some((p) => p.cedula || p.telefono);
   const supuestas = mensajeSupuestas(autoDelArchivo, base, extras);
   const alertas = [...(supuestas ? [supuestas] : []), ...calc.alertas];
   const nAvisos = alertas.length + (manualReason ? 1 : draft.warnings.length) + Object.keys(errors).length;
@@ -597,6 +624,16 @@ export default function NuevaPlanillaPage() {
         </aside>
       )}
       <div ref={formTop} className="scroll-mt-28" />
+      {errorRecuperacionDatos && (
+        <Notice className="mb-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p>No se pudieron recuperar los datos personales guardados. Esta edición está bloqueada para evitar que se pierdan.</p>
+            <Button type="button" size="sm" onClick={() => router.back()} className="shrink-0">
+              Volver al Historial
+            </Button>
+          </div>
+        </Notice>
+      )}
       {editando && (
         <div className="mb-6 flex items-center justify-between gap-3 rounded-box border border-brand/30 bg-brand-soft/40 px-4 py-2.5 text-[13px]">
           <p className="font-bold">Editando «{editando.nombre}»</p>
@@ -650,14 +687,14 @@ export default function NuevaPlanillaPage() {
                     <span className="text-muted"> · leído en memoria</span>
                   </>
                 ) : (
-                  <span className="text-muted">Entrada manual, sin archivo.</span>
+                  <span className="text-muted">{editando ? "Datos recuperados del historial." : "Entrada manual, sin archivo."}</span>
                 )}
               </p>
               <button type="button" onClick={reset} className="text-[13px] text-muted underline underline-offset-2 hover:text-fg">
                 Cambiar archivo
               </button>
             </div>
-            {editando && (
+            {editando && !tieneDatosDelPersonal && (
               <div className="mt-3 flex flex-wrap items-center gap-3 text-[13px]">
                 <input
                   ref={registroOriginalInput}
@@ -675,15 +712,15 @@ export default function NuevaPlanillaPage() {
                   onClick={() => registroOriginalInput.current?.click()}
                   className="font-medium text-brand underline underline-offset-2"
                 >
-                  {parsing ? "Leyendo registro original…" : draft.archivo ? "Cambiar registro original" : "Adjuntar registro original"}
+                  {parsing ? "Leyendo registro original…" : "Adjuntar registro original"}
                 </button>
-                <span className="text-muted">Para recuperar cédulas y celulares; el archivo no se guarda.</span>
+                <span className="text-muted">Solo hace falta en planillas antiguas que no tienen estos datos guardados.</span>
               </div>
             )}
-            {editando && !draft.archivo && (
+            {editando && !tieneDatosDelPersonal && (
               <Notice className="mt-4">
-                <p>Adjunta el registro original que contiene cédulas y celulares para que se rellenen automáticamente en esta edición.</p>
-                <p className="text-muted">El archivo del historial no conserva esos datos por privacidad.</p>
+                <p>Esta planilla antigua no tiene cédulas ni celulares guardados. Adjunta el registro original una sola vez para recuperarlos.</p>
+                <p className="text-muted">Después quedarán guardados con el personal de esta planilla; el archivo original no se almacena.</p>
               </Notice>
             )}
             {manualReason && (

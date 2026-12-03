@@ -18,7 +18,7 @@ export const personaSchema = z.object({
   cc: texto(20),
   /** salida propia; null = la común */
   salida: horaOpt.optional(),
-  /** solo para personas agregadas a mano: van al REGISTRO que se descarga y no se guardan */
+  /** Se guardan con el personal de la planilla para regenerar el REGISTRO desde el historial. */
   cedula: z.string().regex(/^\d{0,15}$/, "cédula inválida").optional(),
   telefono: z.string().regex(/^\+?\d{0,15}$/, "celular inválido").optional(),
 });

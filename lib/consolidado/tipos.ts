@@ -1,6 +1,6 @@
 /**
  * Consolidado del mes: una fila por persona por evento, con las 14 columnas oficiales.
- * Cédulas y teléfonos solo viven en memoria o dentro de los archivos que la persona sube o descarga.
+ * En Consolidado, cédulas y teléfonos solo viven en memoria o en los archivos que la persona sube o descarga.
  */
 
 export const COLUMNAS = [

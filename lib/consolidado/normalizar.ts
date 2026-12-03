@@ -224,7 +224,7 @@ export function mapearColumnas(encabezados: unknown[]): Array<Campo | null> {
   });
 }
 
-/** Fila sin cédula (para el borrador del equipo: las cédulas no se guardan en ningún lado). */
+/** Quita la cédula antes de guardar una fila de Consolidado en el borrador local. */
 export function sinCedula<T extends Fila>(f: T): T {
   const crudo = f.crudo ? { ...f.crudo } : undefined;
   if (crudo) delete crudo.cedula;

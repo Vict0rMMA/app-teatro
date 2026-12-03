@@ -15,9 +15,9 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
 /**
- * Guarda el evento (datos, no archivos) y devuelve el REGISTRO completado una sola vez:
- * lleva cédulas y teléfonos y por eso no se guarda. LLAVES, COLILLAS y EVALUACIÓN se
- * regeneran al descargarlas. Multipart:
+ * Guarda los datos del evento y su personal, incluidas cédulas y teléfonos, y devuelve el
+ * REGISTRO generado. No conserva el archivo original; los documentos se regeneran al descargarlos.
+ * Multipart:
  *   payload   JSON (generateSchema)
  *   registro  archivo original .docx/.pdf (opcional, solo en memoria)
  *   firma     PNG solo para este evento (opcional)
@@ -142,6 +142,8 @@ export async function POST(req: Request) {
         desempeno: p.desempeno,
         observacion: p.observacion,
         ubi: p.ubi ?? "",
+        ...(p.cedula ? { cedula: p.cedula } : {}),
+        ...(p.telefono ? { telefono: p.telefono } : {}),
       };
       batch.set(eventRef.collection("staff").doc(String(i + 1).padStart(3, "0")), {
         ...s,

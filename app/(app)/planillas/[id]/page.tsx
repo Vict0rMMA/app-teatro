@@ -55,7 +55,7 @@ export default function PlanillaPage() {
   const [editando, setEditando] = useState(false);
   const [preview, setPreview] = useState<Key | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  // REGISTRO completo (con cédulas y teléfonos): solo existe en memoria justo después de generar.
+  // Conserva en memoria el DOCX original de esta sesión; el servidor lo regenera desde el historial.
   const [completo] = useState(() => leerRegistro(id));
 
   useEffect(() => watchEvent(id, setEvent, () => setEvent(null)), [id]);
@@ -180,6 +180,7 @@ export default function PlanillaPage() {
   }
 
   const sinFirma = completo?.sinFirma ?? event.sinFirma;
+  const tieneDatosPersonales = !!completo || (staff?.some((s) => s.cedula || s.telefono) ?? false);
   const coordinadores = staff?.filter((s) => s.cargo === "C" || s.cargo === "AC").length ?? 0;
 
   return (
@@ -257,7 +258,7 @@ export default function PlanillaPage() {
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <p className="text-lg font-bold tracking-tight">Registro</p>
-                  {completo ? <Badge tone="ok">Completo con cédulas · descárgalo ahora</Badge> : <Badge>Sin cédulas ni teléfonos</Badge>}
+                  {tieneDatosPersonales ? <Badge tone="ok">Con cédulas y teléfonos</Badge> : <Badge>Sin cédulas ni teléfonos guardados</Badge>}
                 </div>
                 <p className="mt-1 text-[13px] text-muted">Documento base con el personal, las horas y los pagos. Las otras tres planillas salen de aquí.</p>
                 <div className="mt-4 flex flex-wrap gap-2">
