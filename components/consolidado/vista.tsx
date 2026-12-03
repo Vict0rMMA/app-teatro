@@ -15,7 +15,7 @@ const PESTANAS: Array<[Pestana, string, string, typeof IconTable]> = [
   ["armar", "Armar desde planillas", "REGISTRO y Excel del mes", IconTable],
   ["revisar", "Revisar un Excel", "Informe y archivo corregido", IconCheck],
   ["dependencias", "Dependencias", "Centro de costos, cuenta, proyecto", IconUsers],
-  ["personas", "Personas", "Nombre y cédula para autollenar", IconUsers],
+  ["personas", "Personas", "Base de nombres y cédulas", IconUsers],
   ["tarifas", "Tarifas", "Valor hora por labor", IconSettings],
 ];
 

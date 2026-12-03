@@ -142,18 +142,39 @@ export function PersonasVista({ cfg, guardar }: { cfg: ConfigConsolidado; guarda
     }
   }
 
-  async function desdeExcel(f: File | undefined) {
-    if (!f) return;
-    const malo = revisarArchivo(f, /\.(xlsx|csv)$/i);
-    if (malo) return toast.error("Archivo", malo);
+  /** Uno o varios Excel (p. ej. los consolidados de dos meses): junta nombre y cédula de todos. */
+  async function desdeExcel(archivos: File[]) {
+    if (!archivos.length) return;
     setLeyendo(true);
     try {
-      const r = await leerArchivoTabla(f.name, await f.arrayBuffer());
-      const validas = r.filas.filter((x) => x.nombre && cedulaGuardable(x.cedula));
-      const a = aprender(validas, personas);
-      setImportacion({ ...a, invalidas: r.filas.length - validas.length });
-    } catch (e) {
-      toast.error("No se pudo leer", e instanceof Error ? e.message : "");
+      const filas: Array<{ nombre: string; cedula: string }> = [];
+      const malos: string[] = [];
+      for (const f of archivos.slice(0, 10)) {
+        const malo = revisarArchivo(f, /\.(xlsx|csv)$/i);
+        if (malo) {
+          malos.push(`${f.name}: ${malo}`);
+          continue;
+        }
+        try {
+          filas.push(...(await leerArchivoTabla(f.name, await f.arrayBuffer())).filas);
+        } catch (e) {
+          malos.push(`${f.name}: ${e instanceof Error ? e.message : "no se pudo leer"}`);
+        }
+      }
+      if (malos.length) toast.error("Algunos archivos no se leyeron", malos.join(" · "));
+      const validas = filas.filter((x) => x.nombre && cedulaGuardable(x.cedula));
+      // Si una misma persona viene con dos cédulas entre archivos, se toma la más repetida.
+      const porNombre = new Map<string, Map<string, { nombre: string; cedula: string; n: number }>>();
+      for (const v of validas) {
+        const k = clave(v.nombre);
+        const m = porNombre.get(k) ?? new Map();
+        const prev = m.get(v.cedula);
+        m.set(v.cedula, { nombre: prev?.nombre ?? v.nombre.trim(), cedula: v.cedula, n: (prev?.n ?? 0) + 1 });
+        porNombre.set(k, m);
+      }
+      const unicas = [...porNombre.values()].map((m) => [...m.values()].sort((a, b) => b.n - a.n)[0]);
+      const a = aprender(unicas, personas);
+      setImportacion({ ...a, invalidas: filas.length - validas.length });
     } finally {
       setLeyendo(false);
     }
@@ -270,10 +291,10 @@ export function PersonasVista({ cfg, guardar }: { cfg: ConfigConsolidado; guarda
 
       {activo && (
         <section className="border-t border-border pt-5">
-          <h3 className="text-[15px] font-bold">Subir desde un Excel</h3>
+          <h3 className="text-[15px] font-bold">Cargar desde tus consolidados</h3>
           <p className="mt-0.5 text-[13px] text-muted">Se toman las columnas NOMBRE y CÉDULA. Antes de guardar ves qué entra.</p>
           <div className="mt-3">
-            <SubidaVarios titulo={leyendo ? "Leyendo…" : "Toca o arrastra el Excel"} ayuda="Un consolidado o una lista con nombre y cédula." tipos={["Excel", "CSV"]} accept=".xlsx,.csv" multiple={false} ocupado={leyendo} onArchivos={(l) => void desdeExcel(l[0])} />
+            <SubidaVarios titulo={leyendo ? "Leyendo…" : "Toca o arrastra los Excel"} ayuda="Uno o varios consolidados (o listas con nombre y cédula). Se juntan todos." tipos={["Excel", "CSV"]} accept=".xlsx,.csv" multiple ocupado={leyendo} onArchivos={(l) => void desdeExcel(l)} />
           </div>
         </section>
       )}
