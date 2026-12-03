@@ -112,6 +112,8 @@ export function detectarHojaOpc(r: RasterPt): HojaDetectada | null {
 
 // ---- Qué escribir ----
 
+export type CampoFilaOpc = "nombre" | "llegada" | "salida" | "horas" | "valor";
+
 export interface FilaAEscribir {
   pagina: number;
   y0: number;
@@ -120,28 +122,65 @@ export interface FilaAEscribir {
   salida: string;
   horas: number | null;
   valor: number | null;
+  nombre?: string;
+  /** Si se define, solo se reemplazan estos campos; vacío permite borrar un dato mal leído. */
+  camposCorregidos?: CampoFilaOpc[];
 }
 
-/** Celdas LLEGADA…VALOR de cada persona, el total y los campos vacíos del encabezado. */
+/** Celdas de cada persona, el total y los campos vacíos del encabezado. */
 export function trazosHojaOpc(
   filas: FilaAEscribir[],
-  total: { pagina: number; celda: Rect; valor: number } | null,
+  total: { pagina: number; celda: Rect; valor: number; tapar?: boolean } | null,
   encabezado: Array<{ pagina: number; campo: CampoOpc; texto: string; corregir?: boolean; imagen?: Uint8Array }>,
 ): Trazo[] {
   const c = OPC.columnas;
   const trazos: Trazo[] = [];
   filas.forEach((f, i) => {
-    const celdas: Array<[{ x0: number; x1: number }, string]> = [
-      [c.llegada, horaOpc(f.llegada)],
-      [c.salida, horaOpc(f.salida)],
-      [c.horas, horasOpc(f.horas)],
-      [c.valor, valorOpc(f.valor)],
+    const celdas: Array<[Exclude<CampoFilaOpc, "nombre">, { x0: number; x1: number }, string]> = [
+      ["llegada", c.llegada, horaOpc(f.llegada)],
+      ["salida", c.salida, horaOpc(f.salida)],
+      ["horas", c.horas, horasOpc(f.horas)],
+      ["valor", c.valor, valorOpc(f.valor)],
     ];
-    for (const [col, texto] of celdas)
-      if (texto) trazos.push({ pagina: f.pagina, celda: { x0: col.x0 + 2, x1: col.x1 - 2, y0: f.y0 + 1, y1: f.y1 - 1 }, texto, pluma: i, escala: 0.72 });
+    for (const [campo, col, texto] of celdas) {
+      const corregido = f.camposCorregidos?.includes(campo) ?? false;
+      if ((!f.camposCorregidos && !texto) || (f.camposCorregidos && !corregido)) continue;
+      const celda = { x0: col.x0 + 2, x1: col.x1 - 2, y0: f.y0 + 1, y1: f.y1 - 1 };
+      trazos.push({
+        pagina: f.pagina,
+        celda,
+        texto,
+        pluma: i,
+        escala: 0.72,
+        tapar: corregido
+          ? { x0: col.x0 + 0.6, x1: col.x1 - 0.6, y0: f.y0 + 0.6, y1: f.y1 - 0.6 }
+          : undefined,
+      });
+    }
+    if (f.camposCorregidos?.includes("nombre")) {
+      trazos.push({
+        pagina: f.pagina,
+        celda: { x0: c.nombre.x0 + 2, x1: c.nombre.x1 - 2, y0: f.y0 + 1, y1: f.y1 - 1 },
+        texto: f.nombre ?? "",
+        pluma: i,
+        izquierda: true,
+        escala: 0.72,
+        tapar: { x0: c.nombre.x0 + 0.6, x1: c.nombre.x1 - 0.6, y0: f.y0 + 0.6, y1: f.y1 - 0.6 },
+      });
+    }
   });
-  if (total && total.valor > 0)
-    trazos.push({ pagina: total.pagina, celda: { x0: total.celda.x0 + 2, x1: total.celda.x1 - 2, y0: total.celda.y0 + 1, y1: total.celda.y1 - 1 }, texto: valorOpc(total.valor), pluma: 5000, escala: 0.72 });
+  if (total && (total.valor > 0 || total.tapar)) {
+    trazos.push({
+      pagina: total.pagina,
+      celda: { x0: total.celda.x0 + 2, x1: total.celda.x1 - 2, y0: total.celda.y0 + 1, y1: total.celda.y1 - 1 },
+      texto: total.valor > 0 ? valorOpc(total.valor) : "",
+      pluma: 5000,
+      escala: 0.72,
+      tapar: total.tapar
+        ? { x0: total.celda.x0 + 0.6, x1: total.celda.x1 - 0.6, y0: total.celda.y0 + 0.6, y1: total.celda.y1 - 0.6 }
+        : undefined,
+    });
+  }
   for (const e of encabezado) {
     const l = OPC.campos[e.campo];
     if (e.imagen) {

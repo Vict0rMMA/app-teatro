@@ -42,7 +42,7 @@ export async function escribirPdf(original: Uint8Array, trazos: Trazo[], geos: P
   for (const t of trazos) {
     const page = paginas[t.pagina];
     const geo = geos[t.pagina];
-    if (!page || !geo || (!t.texto && !t.imagen)) continue;
+    if (!page || !geo || (!t.texto && !t.imagen && !t.tapar)) continue;
     if (t.tapar) {
       // Las cuatro esquinas en coordenadas del PDF (sirve aunque la página venga rotada).
       const esquinas = [geo.aPdf(t.tapar.x0, t.tapar.y0), geo.aPdf(t.tapar.x1, t.tapar.y0), geo.aPdf(t.tapar.x0, t.tapar.y1), geo.aPdf(t.tapar.x1, t.tapar.y1)];
@@ -67,6 +67,7 @@ export async function escribirPdf(original: Uint8Array, trazos: Trazo[], geos: P
       page.drawImage(png, { x: Math.min(ax, bx), y: Math.min(ay, by), width: Math.abs(bx - ax), height: Math.abs(by - ay) });
       continue;
     }
+    if (!t.texto) continue;
     const { font, tinta } = pluma(t.pluma);
     const ancho = t.celda.x1 - t.celda.x0;
     const alto = t.celda.y1 - t.celda.y0;

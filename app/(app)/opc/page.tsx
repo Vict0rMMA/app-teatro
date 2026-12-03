@@ -42,7 +42,7 @@ import { horaLeida } from "@/lib/consolidado/opc-hoja";
 import { hora12, horasEntre } from "@/lib/consolidado/normalizar";
 import { nombreLeido } from "@/lib/consolidado/directorio";
 import { fromMin, toMin } from "@/lib/registro/calculo";
-import { trazosHojaOpc, type CampoOpc } from "@/lib/opc/hoja";
+import { trazosHojaOpc, type CampoFilaOpc, type CampoOpc } from "@/lib/opc/hoja";
 import { OPC } from "@/lib/opc/plantillas";
 import type { PaginaHoja } from "@/lib/opc/hoja-navegador";
 import type { Dependencia } from "@/lib/opc/schema";
@@ -64,6 +64,9 @@ interface Persona {
   firmaDibujada?: Uint8Array;
   /** fila de la hoja firmada donde está la persona (página y fila detectadas) */
   ref?: { pagina: number; fila: number };
+  /** fila ya llena que se pasó a edición */
+  corrige?: boolean;
+  camposCorregidos?: CampoFilaOpc[];
 }
 
 interface EventoSlya {
@@ -544,12 +547,16 @@ export default function PlanillaOpcPage() {
     ) ?? 0;
   const filasLlenas = useMemo(
     () =>
-      (paginas ?? []).flatMap((pg) =>
+      (paginas ?? []).flatMap((pg, pagina) =>
         pg.filas.flatMap((f, j) =>
-          f.conNombre && f.yaLlena
+          f.conNombre &&
+          f.yaLlena &&
+          !personal.some((p) => p.ref?.pagina === pagina && p.ref.fila === j)
             ? [
                 {
                   n: f.n,
+                  pagina,
+                  fila: j,
                   nombre: nombreLeido(pg.nombres[j] || ""),
                   ...lecturaFila(pg.celdas?.[j] ?? {}, horaCitacion, horaFin),
                 },
@@ -557,8 +564,37 @@ export default function PlanillaOpcPage() {
             : [],
         ),
       ),
-    [paginas, horaCitacion, horaFin],
+    [paginas, horaCitacion, horaFin, personal],
   );
+  /** Permite corregir las filas que ya venían completas en la hoja. */
+  function corregirFilasLlenas() {
+    setPersonal((l) => {
+      const nuevas = filasLlenas.filter(
+        (f) => !l.some((p) => p.ref?.pagina === f.pagina && p.ref.fila === f.fila),
+      );
+      if (!nuevas.length) return l;
+      return [
+        ...l,
+        ...nuevas.map((f) =>
+          nuevaPersona({
+            nombre: f.nombre,
+            ref: { pagina: f.pagina, fila: f.fila },
+            corrige: true,
+            camposCorregidos: [],
+            coord: f.crudo.coord,
+            llegada: f.crudo.llegada,
+            salida: f.crudo.salida,
+            horas: f.crudo.horas,
+            valor: f.crudo.valor ? formatMiles(f.crudo.valor) : "",
+          }),
+        ),
+      ];
+    });
+    toast.success(
+      "Filas listas para corregir",
+      "Los cambios se reflejan en la vista previa.",
+    );
+  }
   // Hoja ya llena (nada por escribir): la vista previa es la hoja tal cual.
   const [previaOriginal, setPreviaOriginal] = useState<string[] | null>(null);
   useEffect(() => {
@@ -686,14 +722,22 @@ export default function PlanillaOpcPage() {
           salida: c.salida,
           horas: c.horas,
           valor: c.valor,
+          nombre: p.nombre,
+          camposCorregidos: p.corrige ? p.camposCorregidos ?? [] : undefined,
         };
       });
     const usadas = paginas.filter((_, i) =>
       personal.some((p) => p.ref?.pagina === i),
     );
     const ultima = usadas[usadas.length - 1];
-    const total = ultima?.total
-      ? { pagina: ultima.n, celda: ultima.total, valor: totalOpc }
+    const totalAfectado = personal.some(
+      (p) =>
+        !p.corrige ||
+        p.camposCorregidos?.some((campo) => campo === "horas" || campo === "valor"),
+    );
+    const taparTotal = totalAfectado && personal.some((p) => p.corrige);
+    const total = ultima?.total && totalAfectado
+      ? { pagina: ultima.n, celda: ultima.total, valor: totalOpc, tapar: taparTotal }
       : null;
     const enc = paginas.flatMap((pg) =>
       (Object.keys(encabezado) as CampoOpc[])
@@ -1134,8 +1178,68 @@ export default function PlanillaOpcPage() {
     };
   }
 
-  const cambiarP = (id: number, patch: Partial<Persona>) =>
-    setPersonal((l) => l.map((p) => (p.id === id ? { ...p, ...patch } : p)));
+  const cambiarP = (
+    id: number,
+    patch: Partial<Persona>,
+    camposCorregidos?: CampoFilaOpc[],
+  ) =>
+    setPersonal((l) =>
+      l.map((p) =>
+        p.id === id
+          ? {
+              ...p,
+              ...patch,
+              ...(p.corrige && camposCorregidos
+                ? {
+                    camposCorregidos: [
+                      ...new Set([
+                        ...(p.camposCorregidos ?? []),
+                        ...camposCorregidos,
+                      ]),
+                    ],
+                  }
+                : {}),
+            }
+          : p,
+      ),
+    );
+  const cambiarHorario = (
+    p: Persona,
+    campo: "llegada" | "salida",
+    valor: string,
+  ) => {
+    const patch: Partial<Persona> = { [campo]: valor };
+    const campos: CampoFilaOpc[] = [campo];
+    if (p.corrige) {
+      if (!p.camposCorregidos?.includes("horas")) {
+        patch.horas = "";
+        campos.push("horas");
+      }
+      if (!p.camposCorregidos?.includes("valor")) {
+        patch.valor = "";
+        campos.push("valor");
+      }
+    }
+    cambiarP(p.id, patch, p.corrige ? campos : undefined);
+  };
+  const cambiarHoras = (p: Persona, horas: string) => {
+    const patch: Partial<Persona> = { horas };
+    const campos: CampoFilaOpc[] = ["horas"];
+    if (p.corrige && !p.camposCorregidos?.includes("valor")) {
+      patch.valor = "";
+      campos.push("valor");
+    }
+    cambiarP(p.id, patch, p.corrige ? campos : undefined);
+  };
+  const cambiarCoordinador = (p: Persona, coord: boolean) => {
+    const patch: Partial<Persona> = { coord };
+    const campos: CampoFilaOpc[] = [];
+    if (p.corrige && !p.camposCorregidos?.includes("valor")) {
+      patch.valor = "";
+      campos.push("valor");
+    }
+    cambiarP(p.id, patch, p.corrige ? campos : undefined);
+  };
   const cambiarE = (id: number, patch: Partial<EventoSlya>) =>
     setEventos((l) => l.map((e) => (e.id === id ? { ...e, ...patch } : e)));
   const yaEscrito = (c: CampoOpc): ReactNode => {
@@ -1596,7 +1700,14 @@ export default function PlanillaOpcPage() {
                       <span className="font-bold">
                         {filasLlenas.length} {filasLlenas.length === 1 ? "fila ya llena" : "filas ya llenas"} en la hoja
                       </span>
-                      <span className="text-muted"> · se dejan como están. Para pasarlas al consolidado, sube esta hoja en Consolidado.</span>
+                      <span className="text-muted"> · así se leyeron. Si algo está mal, pásalas a Personal para corregirlas.</span>
+                      <button
+                        type="button"
+                        onClick={corregirFilasLlenas}
+                        className="ml-2 inline-flex items-center rounded-full bg-brand px-3 py-1 text-[12px] font-bold text-brand-fg hover:bg-brand-hover"
+                      >
+                        Corregir filas
+                      </button>
                     </p>
                     <div className="overflow-x-auto">
                       <table className="w-full min-w-[520px] text-left text-[13px]">
@@ -1671,7 +1782,7 @@ export default function PlanillaOpcPage() {
                           className="col-span-2 sm:col-span-4 lg:col-span-1"
                         >
                           <div className="flex min-h-10 items-center gap-2">
-                            {filaHoja ? (
+                            {filaHoja && !p.corrige ? (
                               <span className="min-w-0 flex-1 truncate text-[14px]">
                                 <span className="tabular mr-2 text-muted">
                                   {filaHoja.n}.
@@ -1683,14 +1794,29 @@ export default function PlanillaOpcPage() {
                                 )}
                               </span>
                             ) : (
-                              <Input
-                                aria-label="Nombre"
-                                value={p.nombre}
-                                onChange={(e) =>
-                                  cambiarP(p.id, { nombre: e.target.value })
-                                }
-                                placeholder={`Persona ${i + 1}`}
-                              />
+                              <>
+                                {filaHoja && (
+                                  <span className="tabular shrink-0 text-muted">
+                                    {filaHoja.n}.
+                                  </span>
+                                )}
+                                <Input
+                                  aria-label="Nombre"
+                                  value={p.nombre}
+                                  onChange={(e) =>
+                                    cambiarP(
+                                      p.id,
+                                      { nombre: e.target.value },
+                                      p.corrige ? ["nombre"] : undefined,
+                                    )
+                                  }
+                                  placeholder={
+                                    filaHoja
+                                      ? "Corrige el nombre"
+                                      : `Persona ${i + 1}`
+                                  }
+                                />
+                              </>
                             )}
                             {filaHoja && !filaHoja.conFirma && (
                               <button
@@ -1718,9 +1844,7 @@ export default function PlanillaOpcPage() {
                               <input
                                 type="checkbox"
                                 checked={p.coord}
-                                onChange={(e) =>
-                                  cambiarP(p.id, { coord: e.target.checked })
-                                }
+                                onChange={(e) => cambiarCoordinador(p, e.target.checked)}
                                 className="h-4 w-4 accent-[rgb(var(--brand))]"
                               />
                               Coord.
@@ -1767,12 +1891,11 @@ export default function PlanillaOpcPage() {
                             type="time"
                             value={p.llegada || horaCitacion}
                             onChange={(e) =>
-                              cambiarP(p.id, {
-                                llegada:
-                                  e.target.value === horaCitacion
-                                    ? ""
-                                    : e.target.value,
-                              })
+                              cambiarHorario(
+                                p,
+                                "llegada",
+                                e.target.value === horaCitacion ? "" : e.target.value,
+                              )
                             }
                           />
                         </Celda>
@@ -1782,12 +1905,11 @@ export default function PlanillaOpcPage() {
                             type="time"
                             value={p.salida || horaFin}
                             onChange={(e) =>
-                              cambiarP(p.id, {
-                                salida:
-                                  e.target.value === horaFin
-                                    ? ""
-                                    : e.target.value,
-                              })
+                              cambiarHorario(
+                                p,
+                                "salida",
+                                e.target.value === horaFin ? "" : e.target.value,
+                              )
                             }
                           />
                         </Celda>
@@ -1798,9 +1920,10 @@ export default function PlanillaOpcPage() {
                             value={p.horas}
                             placeholder={horasOpc(c.horas) || "—"}
                             onChange={(e) =>
-                              cambiarP(p.id, {
-                                horas: e.target.value.replace(/[^\d,.]/g, ""),
-                              })
+                              cambiarHoras(
+                                p,
+                                e.target.value.replace(/[^\d,.]/g, ""),
+                              )
                             }
                           />
                         </Celda>
@@ -1811,9 +1934,11 @@ export default function PlanillaOpcPage() {
                             value={p.valor}
                             placeholder={valorOpc(c.valor) || "—"}
                             onChange={(e) =>
-                              cambiarP(p.id, {
-                                valor: formatMiles(e.target.value),
-                              })
+                              cambiarP(
+                                p.id,
+                                { valor: formatMiles(e.target.value) },
+                                p.corrige ? ["valor"] : undefined,
+                              )
                             }
                           />
                         </Celda>
@@ -2620,13 +2745,21 @@ function lecturaFila(c: Partial<Record<string, string>>, citacion: string, fin: 
   if (!sa && llegada && objetivo != null) sa = fromMin(toMin(llegada) + objetivo * 60);
   const salida = sa ?? fin;
   const horas = porColumna ?? (llegada && salida ? horasEntre(llegada, salida) : null);
+  const valorLeido = valorDeFila(v, horas);
   return {
     llegada: llegada ? hora12(llegada) : "—",
     salida: salida ? hora12(salida) : "—",
     llegadaSupuesta: !ll && !!citacion,
     salidaSupuesta: !sal && !(objetivo != null && llegada) && !!fin,
     horas: horas != null ? String(horas).replace(".", ",") : "—",
-    ...valorDeFila(v, horas),
+    ...valorLeido,
+    crudo: {
+      llegada: ll ?? "",
+      salida: sa ?? "",
+      horas: horas != null ? String(horas).replace(".", ",") : "",
+      valor: soloDigitos(valorLeido.valor),
+      coord: !!(v && horas && Math.abs(v - horas * 11_000) < 1),
+    },
   };
 }
 

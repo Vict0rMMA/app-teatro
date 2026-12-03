@@ -168,6 +168,59 @@ describe("Planilla OPC firmada", () => {
     expect(t.find((x) => x.texto === "80.000")).toBeTruthy();
     expect(t.some((x) => x.texto === "35010001")).toBe(true);
   });
+
+  it("reemplaza solo los campos corregidos y permite borrar una lectura", async () => {
+    const { trazosHojaOpc } = await import("@/lib/opc/hoja");
+    const filas = trazosHojaOpc(
+      [
+        {
+          pagina: 0,
+          y0: OPC.filas[0].y0,
+          y1: OPC.filas[0].y1,
+          nombre: "Nombre corregido",
+          llegada: "08:00",
+          salida: "",
+          horas: 4,
+          valor: 40000,
+          camposCorregidos: ["nombre", "salida"],
+        },
+      ],
+      { pagina: 0, celda: OPC.total, valor: 0, tapar: true },
+      [],
+    );
+    const nombre = filas.find((t) => t.texto === "Nombre corregido")!;
+    const salida = filas.find((t) => t.celda.x0 === OPC.columnas.salida.x0 + 2)!;
+
+    expect(nombre.celda.x0).toBe(OPC.columnas.nombre.x0 + 2);
+    expect(nombre.tapar).toBeDefined();
+    expect(salida.texto).toBe("");
+    expect(salida.tapar).toBeDefined();
+    expect(filas.some((t) => t.celda.x0 === OPC.columnas.llegada.x0 + 2)).toBe(false);
+    expect(filas.some((t) => t.celda.x0 === OPC.columnas.horas.x0 + 2)).toBe(false);
+
+    const { escribirPdf } = await import("@/lib/general/escribir");
+    const corregido = await escribirPdf(
+      plantilla("Plantilla_OPC.pdf"),
+      [nombre],
+      [{ pxPorPt: 1, aPdf: (x, y) => [x, 612 - y] }],
+      fuentes,
+      1,
+    );
+    expect((await texto(corregido)).replace(/\s/g, "")).toContain(
+      "Nombrecorregido",
+    );
+
+    const original = await PDFDocument.create();
+    original.addPage([792, 612]);
+    const salidaPdf = await escribirPdf(
+      new Uint8Array(await original.save()),
+      [salida],
+      [{ pxPorPt: 1, aPdf: (x, y) => [x, y] }],
+      [],
+      1,
+    );
+    expect((await PDFDocument.load(salidaPdf)).getPageCount()).toBe(1);
+  });
 });
 
 describe("Corregir el encabezado de la hoja", () => {
