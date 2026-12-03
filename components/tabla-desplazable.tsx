@@ -4,13 +4,15 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cx } from "./ui";
 
 /**
- * Tabla ancha cómoda en computador: alto máximo con su propio scroll (la barra de abajo queda siempre
- * a la vista), encabezado fijo y una segunda barra horizontal arriba, sincronizada con la de abajo.
+ * Tabla ancha cómoda en computador y tableta: alto máximo con su propio scroll (la barra de abajo queda
+ * siempre a la vista), encabezado fijo y una segunda barra horizontal arriba, sincronizada con la de abajo.
+ * En celular baja con la página y se desliza de lado con el dedo.
  */
 export function TablaDesplazable({
   children,
   className,
-  altoMax = "max-h-[70vh]",
+  // en celular la tabla baja con la página (sin un scroll dentro de otro); el alto fijo es desde tableta
+  altoMax = "sm:max-h-[70vh]",
   fondoEncabezado = "[&_thead]:bg-bg",
 }: {
   children: ReactNode;
@@ -57,7 +59,7 @@ export function TablaDesplazable({
       <div
         ref={caja}
         onScroll={() => mover(caja.current, arriba.current)}
-        className={cx("overflow-auto sm:overscroll-x-contain", altoMax, "[&_thead]:sticky [&_thead]:top-0 [&_thead]:z-10", fondoEncabezado)}
+        className={cx("overflow-x-auto sm:overflow-auto sm:overscroll-x-contain", altoMax, "[&_thead]:sticky [&_thead]:top-0 [&_thead]:z-10", fondoEncabezado)}
       >
         {children}
       </div>

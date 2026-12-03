@@ -138,7 +138,7 @@ export function Catalogo({ cfg, guardar, guardando }: { cfg: ConfigConsolidado; 
       {cfg.dependencias.length === 0 ? (
         <p className="text-[13px] text-muted">El catálogo está vacío. Crea las dependencias una por una o súbelas desde un consolidado que ya tengas.</p>
       ) : (
-        <TablaDesplazable className="rounded-box border border-border" altoMax="max-h-[520px]">
+        <TablaDesplazable className="rounded-box border border-border" altoMax="sm:max-h-[520px]">
           <table className="w-full min-w-[640px] text-left text-[13px]">
             <thead className="sticky top-0 bg-surface text-[11px] uppercase tracking-[0.05em] text-muted">
               <tr className="border-b border-border">

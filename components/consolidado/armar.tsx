@@ -1031,7 +1031,7 @@ function TablaFilas({
   return (
     <div className="mt-3">
       <p className="mb-2 text-[12px] text-muted">Toca un dato para corregirlo. Las horas y el total se recalculan solos.</p>
-      <TablaDesplazable className="rounded-box border border-border" altoMax="max-h-[560px]">
+      <TablaDesplazable className="rounded-box border border-border" altoMax="sm:max-h-[560px]">
         <table className="w-full min-w-[760px] text-left text-[12px]">
           <thead className="sticky top-0 z-10 bg-surface text-[10px] uppercase tracking-[0.05em] text-muted">
             <tr className="border-b border-border">
