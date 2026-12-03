@@ -20,6 +20,7 @@ import { calcularRegistro, fromMin, HORAS_BASE, horasBase, mensajeSupuestas, pre
 import type { Registro, StaffRowRaw } from "@/lib/registro/types";
 import { guardarRegistro, leerRegistro, base64ToBlob } from "@/lib/registro-memoria";
 import { mergeRegistroRows } from "@/lib/registro/build";
+import { validarCamposPlanilla } from "@/lib/planillas-validacion";
 import { borrarBorrador, guardarBorrador, leerBorrador } from "@/lib/borrador";
 import { withDefaults, type GenerateInput } from "@/lib/schemas";
 
@@ -306,7 +307,15 @@ export default function NuevaPlanillaPage() {
   }
 
   useEffect(() => {
-    if (mine && !mine.placeId && teatroId) setMine({ ...mine, placeId: teatroId });
+    if (mine && !mine.placeId && teatroId) {
+      setMine({ ...mine, placeId: teatroId });
+      setErrors((previous) => {
+        if (!previous.mine) return previous;
+        const next = { ...previous };
+        delete next.mine;
+        return next;
+      });
+    }
   }, [mine, teatroId]);
 
   async function onFile(file: File) {
@@ -372,8 +381,22 @@ export default function NuevaPlanillaPage() {
     setMostrarAvisoSeguidor(true);
   }
 
-  const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setDraft((d) => (d ? { ...d, [k]: v } : d));
-  const setM = (patch: Partial<MyHours>) => setMine((m) => (m ? { ...m, ...patch } : m));
+  function clearError(key: string) {
+    setErrors((previous) => {
+      if (!(key in previous)) return previous;
+      const next = { ...previous };
+      delete next[key];
+      return next;
+    });
+  }
+  const set = <K extends keyof Draft>(k: K, v: Draft[K]) => {
+    setDraft((d) => (d ? { ...d, [k]: v } : d));
+    clearError(k);
+  };
+  const setM = (patch: Partial<MyHours>) => {
+    setMine((m) => (m ? { ...m, ...patch } : m));
+    clearError("mine");
+  };
   async function adjuntarRegistroOriginal(file?: File) {
     if (!file) return;
     if (!/\.(docx|pdf)$/i.test(file.name)) return toast.error("Archivo no válido", "Elige el registro original en formato .docx o .pdf.");
@@ -419,17 +442,41 @@ export default function NuevaPlanillaPage() {
   const filaIdx = draft && mine ? draft.personas.findIndex((p) => p.key === mine.fila) : -1;
 
   function validate(d: Draft): Record<string, string> {
-    const e: Record<string, string> = {};
-    if (!d.evento.trim()) e.evento = "Escribe el nombre del evento.";
-    if (!isIsoDate(d.fecha)) e.fecha = "Elige la fecha.";
-    if (!/^\d{2}:\d{2}$/.test(d.horaCitacion)) e.horaCitacion = "Falta la hora de citación.";
-    if (!/^\d{2}:\d{2}$/.test(d.horaEvento)) e.horaEvento = "Falta la hora del evento.";
-    if (!/^\d{2}:\d{2}$/.test(salida)) e.salida = "Falta la hora de salida.";
-    if (!baseValida) e.salida = "Las horas base deben estar entre 1 y 16.";
-    if (d.aforo !== "" && !/^\d+$/.test(d.aforo)) e.aforo = "El aforo debe ser un número.";
-    if (d.personas.some((p) => !p.nombre.trim())) e.personas = "Hay filas sin nombre: complétalas o quítalas.";
-    if (mine?.guardar && !mine.placeId) e.mine = "Elige el lugar de trabajo.";
-    return e;
+    return validarCamposPlanilla({
+      evento: d.evento,
+      fecha: d.fecha,
+      horaCitacion: d.horaCitacion,
+      horaEvento: d.horaEvento,
+      salida,
+      baseValida,
+      aforo: d.aforo,
+      nombres: d.personas.map((p) => p.nombre),
+      guardarHoras: !!mine?.guardar,
+      lugarId: mine?.placeId ?? "",
+    });
+  }
+
+  function irAlPrimerCampoPendiente(issues: Record<string, string>) {
+    const first = Object.keys(issues)[0];
+    if (!first) return;
+    setErrors(issues);
+    const emptyName = first === "personas"
+      ? Array.from(document.querySelectorAll<HTMLInputElement>('[data-pending-field="persona-nombre"]')).find((input) => !input.value.trim())
+      : null;
+    const ids: Record<string, string> = {
+      evento: "field-evento",
+      fecha: "field-fecha",
+      horaCitacion: "field-hora-citacion",
+      horaEvento: "field-hora-evento",
+      salida: "field-salida",
+      base: "field-horas-base",
+      aforo: "field-aforo",
+      personas: "field-personas",
+      mine: "field-lugar-trabajo",
+    };
+    const target = emptyName ?? document.getElementById(ids[first]);
+    target?.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (target instanceof HTMLElement) target.focus({ preventScroll: true });
   }
 
   async function submit(ev?: FormEvent, siExiste: "preguntar" | "reemplazar" | "otra" = "preguntar") {
@@ -440,7 +487,10 @@ export default function NuevaPlanillaPage() {
     }
     const e = validate(draft);
     setErrors(e);
-    if (Object.keys(e).length) return toast.error("Revisa el formulario", Object.values(e)[0]);
+    if (Object.keys(e).length) {
+      irAlPrimerCampoPendiente(e);
+      return toast.error("Revisa el formulario", Object.values(e)[0]);
+    }
 
     const localidades: GenerateInput["localidades"] = {};
     for (const { key } of LOCS) {
@@ -563,10 +613,11 @@ export default function NuevaPlanillaPage() {
   const tieneDatosDelPersonal = draft.personas.some((p) => p.cedula || p.telefono);
   const supuestas = mensajeSupuestas(autoDelArchivo, base, extras);
   const alertas = [...(supuestas ? [supuestas] : []), ...calc.alertas];
-  const nAvisos = alertas.length + (manualReason ? 1 : draft.warnings.length) + Object.keys(errors).length;
+  const camposPendientes = validate(draft);
+  const nPendientes = Object.keys(camposPendientes).length;
   const hechos = [
     true,
-    !!draft.evento.trim() && isIsoDate(draft.fecha) && /^\d{2}:\d{2}$/.test(draft.horaCitacion) && /^\d{2}:\d{2}$/.test(draft.horaEvento),
+    !!draft.evento.trim() && isIsoDate(draft.fecha) && /^\d{2}:\d{2}$/.test(draft.horaCitacion) && /^\d{2}:\d{2}$/.test(draft.horaEvento) && !!draft.aforo.trim() && /^\d+$/.test(draft.aforo),
     draft.personas.length > 0 && draft.personas.every((p) => p.nombre.trim()) && /^\d{2}:\d{2}$/.test(salida) && baseValida,
     !!(firmaEvento || profile.firma),
   ];
@@ -588,9 +639,15 @@ export default function NuevaPlanillaPage() {
         <dd className="tabular mt-0.5 font-bold tracking-tight text-2xl">{formatCOP(calc.totalValor)}</dd>
       </div>
       <div>
-        <dt className="eyebrow">Advertencias</dt>
+        <dt className="eyebrow">Campos pendientes</dt>
         <dd className="mt-1">
-          {nAvisos ? <Badge tone="warn">{nAvisos === 1 ? "1 por revisar" : `${nAvisos} por revisar`}</Badge> : <Badge tone="ok">Sin pendientes</Badge>}
+          {nPendientes ? (
+            <button type="button" onClick={() => irAlPrimerCampoPendiente(camposPendientes)} aria-label={`Ir al primer campo pendiente. Hay ${nPendientes}.`}>
+              <Badge tone="warn">{nPendientes === 1 ? "1 campo pendiente" : `${nPendientes} campos pendientes`}</Badge>
+            </button>
+          ) : (
+            <Badge tone="ok">Sin campos pendientes</Badge>
+          )}
         </dd>
       </div>
     </dl>
@@ -741,20 +798,20 @@ export default function NuevaPlanillaPage() {
           {/* 2 · Evento */}
           <Paso id="paso-evento" n={2} title="Evento" description="Sale en el encabezado de las cuatro planillas.">
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Field label="Nombre del evento" error={errors.evento} className="sm:col-span-2 lg:col-span-4">
+              <Field id="field-evento" label="Nombre del evento" error={errors.evento} className="sm:col-span-2 lg:col-span-4">
                 {(id) => <Input id={id} value={draft.evento} onChange={(e) => set("evento", e.target.value)} placeholder="RED DE ESCUELAS" />}
               </Field>
-              <Field label="Fecha" error={errors.fecha}>
+              <Field id="field-fecha" label="Fecha" error={errors.fecha}>
                 {(id) => <Input id={id} type="date" value={draft.fecha} onChange={(e) => set("fecha", e.target.value)} />}
               </Field>
-              <Field label="Citación" error={errors.horaCitacion}>
+              <Field id="field-hora-citacion" label="Citación" error={errors.horaCitacion}>
                 {(id) => <Input id={id} type="time" value={draft.horaCitacion} onChange={(e) => set("horaCitacion", e.target.value)} />}
               </Field>
-              <Field label="Hora del evento" error={errors.horaEvento}>
+              <Field id="field-hora-evento" label="Hora del evento" error={errors.horaEvento}>
                 {(id) => <Input id={id} type="time" value={draft.horaEvento} onChange={(e) => set("horaEvento", e.target.value)} />}
               </Field>
-              <Field label="Aforo" hint="Opcional" error={errors.aforo}>
-                {(id) => <Input id={id} inputMode="numeric" value={formatMiles(draft.aforo)} onChange={(e) => set("aforo", e.target.value.replace(/\D/g, ""))} placeholder="1.600" />}
+              <Field id="field-aforo" label="Aforo" hint="Obligatorio; escribe 0 si no hubo público" error={errors.aforo}>
+                {(id) => <Input id={id} inputMode="numeric" required aria-invalid={!!errors.aforo} value={formatMiles(draft.aforo)} onChange={(e) => set("aforo", e.target.value.replace(/\D/g, ""))} placeholder="1.600" />}
               </Field>
             </div>
           </Paso>
@@ -767,20 +824,35 @@ export default function NuevaPlanillaPage() {
             description={`Escribe la llegada o las horas de cada persona; lo demás se calcula. A = base · AC = base + ${extras.ac} · S (seguidor) = base + 1 · C = base + ${extras.c} · ${formatCOP(defaults.valorHora)} la hora.`}
           >
             <div className="mb-4 flex flex-wrap items-start gap-4">
-              <Field className="w-28" label="Horas base" hint={baseValida ? `AC +${extras.ac} · S +1 · C +${extras.c}` : undefined} error={baseValida ? null : "Entre 1 y 16"}>
+              <Field id="field-horas-base" className="w-28" label="Horas base" hint={baseValida ? `AC +${extras.ac} · S +1 · C +${extras.c}` : undefined} error={errors.base ?? (baseValida ? null : "Entre 1 y 16")}>
                 {(id) => (
                   <Input id={id} inputMode="decimal" className="tabular" value={draft.base} onChange={(e) => set("base", e.target.value.replace(/[^\d.,:hm ]/gi, ""))} placeholder="4" />
                 )}
               </Field>
-              <Field className="w-36" label="Salida de todos" error={errors.salida}>
+              <Field id="field-salida" className="w-36" label="Salida de todos" error={errors.salida}>
                 {(id) => (
-                  <Input id={id} type="time" value={salida} onChange={(e) => setDraft((d) => (d ? { ...d, salida: e.target.value, salidaEditada: true } : d))} />
+                  <Input
+                    id={id}
+                    type="time"
+                    value={salida}
+                    onChange={(e) => {
+                      setDraft((d) => (d ? { ...d, salida: e.target.value, salidaEditada: true } : d));
+                      clearError("salida");
+                    }}
+                  />
                 )}
               </Field>
               {draft.salidaEditada && sugerida && sugerida !== salida && (
                 <p className="max-w-xs pt-6 text-xs text-muted">
                   Sugerida: {hora12(sugerida)} ({draft.salidaArchivo ? "la del registro" : `citación + ${base} h`}).{" "}
-                  <button type="button" className="font-medium text-fg underline underline-offset-2" onClick={() => setDraft((d) => (d ? { ...d, salidaEditada: false } : d))}>
+                  <button
+                    type="button"
+                    className="font-medium text-fg underline underline-offset-2"
+                    onClick={() => {
+                      setDraft((d) => (d ? { ...d, salidaEditada: false } : d));
+                      clearError("salida");
+                    }}
+                  >
                     Usar la sugerida
                   </button>
                 </p>
@@ -793,19 +865,21 @@ export default function NuevaPlanillaPage() {
                 ))}
               </Notice>
             )}
-            <Card className="px-0 py-1 sm:px-2">
-              <RegistroTable
-                rows={draft.personas}
-                filas={calc.filas}
-                totals={{ horas: calc.totalHoras, valor: calc.totalValor }}
-                onChange={(rows) => set("personas", rows)}
-                highlight={mine.fila}
-                base={base}
-                extras={extras}
-                ubicaciones={defaults.ubicaciones}
-                salida={salida || null}
-              />
-            </Card>
+            <div id="field-personas" tabIndex={-1} className="scroll-mt-24">
+              <Card className="px-0 py-1 sm:px-2">
+                <RegistroTable
+                  rows={draft.personas}
+                  filas={calc.filas}
+                  totals={{ horas: calc.totalHoras, valor: calc.totalValor }}
+                  onChange={(rows) => set("personas", rows)}
+                  highlight={mine.fila}
+                  base={base}
+                  extras={extras}
+                  ubicaciones={defaults.ubicaciones}
+                  salida={salida || null}
+                />
+              </Card>
+            </div>
             {errors.personas && <p className="mt-2 text-xs text-danger">{errors.personas}</p>}
           </Paso>
 
@@ -903,7 +977,7 @@ export default function NuevaPlanillaPage() {
               <Sub title="WhatsApp">
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Field label="Observaciones">{(id) => <Textarea id={id} rows={2} value={draft.observaciones} onChange={(e) => set("observaciones", e.target.value)} />}</Field>
-                  <Field label="Objetos perdidos">{(id) => <Textarea id={id} rows={2} value={draft.objetosPerdidos} onChange={(e) => set("objetosPerdidos", e.target.value)} />}</Field>
+                  <Field label="Objetos perdidos" hint="Si no hubo, deja “ninguno”.">{(id) => <Textarea id={id} rows={2} value={draft.objetosPerdidos} onChange={(e) => set("objetosPerdidos", e.target.value)} />}</Field>
                 </div>
               </Sub>
 
@@ -981,7 +1055,7 @@ export default function NuevaPlanillaPage() {
                         )}
                       </Field>
                     )}
-                    <Field label="Lugar de trabajo" error={errors.mine}>
+                    <Field id="field-lugar-trabajo" label="Lugar de trabajo" error={errors.mine}>
                       {(id) => (
                         <Select id={id} value={mine.placeId} onChange={(e) => setM({ placeId: e.target.value })} disabled={!places}>
                           {!places && <option>Cargando…</option>}
@@ -1035,8 +1109,13 @@ export default function NuevaPlanillaPage() {
           <div className="min-w-0">
             <p className="tabular truncate font-bold tracking-tight text-lg leading-tight">{formatCOP(calc.totalValor)}</p>
             <p className="tabular truncate text-[12px] text-muted">
-              {formatDuracion(calc.totalHoras)} · {draft.personas.length} personas{nAvisos ? ` · ${nAvisos} por revisar` : ""}
+              {formatDuracion(calc.totalHoras)} · {draft.personas.length} personas{nPendientes ? ` · ${nPendientes} ${nPendientes === 1 ? "campo pendiente" : "campos pendientes"}` : ""}
             </p>
+            {nPendientes > 0 && (
+              <button type="button" className="mt-1 text-[12px] font-medium text-warn underline underline-offset-2" onClick={() => irAlPrimerCampoPendiente(camposPendientes)}>
+                Ir al primer pendiente
+              </button>
+            )}
           </div>
           <Button type="submit" variant="primary" size="lg" loading={generating} className="shrink-0">
             {generating ? "Generando…" : "Generar planillas"}

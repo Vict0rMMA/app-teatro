@@ -19,7 +19,7 @@ export interface PersonaDraft {
   cc: string;
   /** salida propia (HH:mm); vacío = la salida común */
   salida: string;
-  /** solo personas agregadas a mano: van al REGISTRO descargado, nunca se guardan */
+  /** Cédula y teléfono de la fila, incluidos al generar y guardar la planilla. */
   cedula: string;
   telefono: string;
   /** viene del archivo: nombre, cargo y UBI no se editan */
@@ -120,7 +120,7 @@ export function RegistroTable({
                       {r.delArchivo ? (
                         <span className="block whitespace-normal break-words px-2 leading-snug">{r.nombre}</span>
                       ) : (
-                        <Input className={cell} value={r.nombre} placeholder="Nombre completo" onChange={(e) => update(r.key, { nombre: e.target.value })} aria-label={`Nombre fila ${i + 1}`} />
+                        <Input className={cell} value={r.nombre} placeholder="Nombre completo" onChange={(e) => update(r.key, { nombre: e.target.value })} aria-label={`Nombre fila ${i + 1}`} data-pending-field="persona-nombre" />
                       )}
                       {r.delArchivo ? (
                         <div className="grid grid-cols-2 gap-1 px-2 text-[13px] tabular">

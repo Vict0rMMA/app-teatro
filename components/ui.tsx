@@ -104,19 +104,22 @@ export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSel
 });
 
 export function Field({
+  id: providedId,
   label,
   hint,
   error,
   children,
   className,
 }: {
+  id?: string;
   label: string;
   hint?: ReactNode;
   error?: string | null;
   children: (id: string) => ReactNode;
   className?: string;
 }) {
-  const id = useId();
+  const generatedId = useId();
+  const id = providedId ?? generatedId;
   return (
     <div className={cx("min-w-0 space-y-1.5", className)}>
       <label htmlFor={id} className="block text-[12px] font-bold uppercase tracking-[0.05em] text-fg/80">
