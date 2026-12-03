@@ -87,6 +87,7 @@ export function RegistroTable({
 
   return (
     <div>
+      <p className="mb-2 text-[12px] text-muted sm:hidden">Desliza la tabla hacia los lados para ver y editar todas las columnas.</p>
       <TablaDesplazable className="-mx-4 sm:mx-0">
         <table className="w-full min-w-[980px] border-collapse text-[13px]">
           <thead>
@@ -221,15 +222,15 @@ export function RegistroTable({
                       }}
                     />
                   </td>
-                  <td className="tabular py-1 pr-1 text-right">{formatCOP(f?.valor)}</td>
-                  <td className="py-1 pl-3 pr-1">
-                    <Input className={cell} value={r.pp} maxLength={4} onChange={(e) => update(r.key, { pp: e.target.value })} aria-label="P.P" />
+                  <td className="tabular whitespace-nowrap py-1 pr-2 text-right">{formatCOP(f?.valor)}</td>
+                  <td className="min-w-[64px] py-1 pl-2 pr-1">
+                    <Input className={cx(cell, "min-w-[56px] text-center tabular")} value={r.pp} maxLength={4} onChange={(e) => update(r.key, { pp: e.target.value })} aria-label="P.P" />
                   </td>
                   <td className="py-1 pr-1">
-                    <Input className={cell} value={r.desempeno} maxLength={4} onChange={(e) => update(r.key, { desempeno: e.target.value })} aria-label="Desempeño" />
+                    <Input className={cx(cell, "min-w-[64px] text-center tabular")} value={r.desempeno} maxLength={4} onChange={(e) => update(r.key, { desempeno: e.target.value })} aria-label="Desempeño" />
                   </td>
                   <td className="py-1 pr-1">
-                    <Input className={cell} value={r.observacion} maxLength={200} onChange={(e) => update(r.key, { observacion: e.target.value })} aria-label="Observación" />
+                    <Input className={cx(cell, "min-w-[160px]")} value={r.observacion} maxLength={200} onChange={(e) => update(r.key, { observacion: e.target.value })} aria-label="Observación" />
                   </td>
                   <td className="py-1 pr-2">
                     <button
