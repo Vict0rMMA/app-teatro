@@ -1,5 +1,6 @@
 "use client";
 
+import { TablaDesplazable } from "@/components/tabla-desplazable";
 import { useEffect, useMemo, useState } from "react";
 import { Paso } from "@/components/pasos";
 import { IconCopy, IconDownload, IconPlus, IconTrash, IconX } from "@/components/icons";
@@ -1030,7 +1031,7 @@ function TablaFilas({
   return (
     <div className="mt-3">
       <p className="mb-2 text-[12px] text-muted">Toca un dato para corregirlo. Las horas y el total se recalculan solos.</p>
-      <div className="max-h-[560px] overflow-auto rounded-box border border-border">
+      <TablaDesplazable className="rounded-box border border-border" altoMax="max-h-[560px]">
         <table className="w-full min-w-[760px] text-left text-[12px]">
           <thead className="sticky top-0 z-10 bg-surface text-[10px] uppercase tracking-[0.05em] text-muted">
             <tr className="border-b border-border">
@@ -1119,7 +1120,7 @@ function TablaFilas({
             ])}
           </tbody>
         </table>
-      </div>
+      </TablaDesplazable>
       {filas.length > limite && (
         <button type="button" onClick={() => setLimite((l) => l + 300)} className="mt-2 min-h-10 text-[13px] font-bold text-brand">
           Ver más ({filas.length - limite})

@@ -1,5 +1,6 @@
 "use client";
 
+import { TablaDesplazable } from "@/components/tabla-desplazable";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
@@ -743,7 +744,7 @@ export default function NuevaPlanillaPage() {
                     Agregar boletas y valor por localidad (opcional)
                   </button>
                 ) : (
-                  <div className="-mx-4 overflow-x-auto sm:mx-0">
+                  <TablaDesplazable className="-mx-4 sm:mx-0">
                     <table className="w-full min-w-[560px] text-[13px]">
                       <thead>
                         <tr className="border-b border-border text-left">
@@ -778,7 +779,7 @@ export default function NuevaPlanillaPage() {
                         })}
                       </tbody>
                     </table>
-                  </div>
+                  </TablaDesplazable>
                 )}
               </Sub>
 

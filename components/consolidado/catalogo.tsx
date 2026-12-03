@@ -1,5 +1,6 @@
 "use client";
 
+import { TablaDesplazable } from "@/components/tabla-desplazable";
 import { useState } from "react";
 import { useConfirmar } from "@/components/confirmar";
 import { IconPencil, IconPlus, IconTrash, IconX } from "@/components/icons";
@@ -137,7 +138,7 @@ export function Catalogo({ cfg, guardar, guardando }: { cfg: ConfigConsolidado; 
       {cfg.dependencias.length === 0 ? (
         <p className="text-[13px] text-muted">El catálogo está vacío. Crea las dependencias una por una o súbelas desde un consolidado que ya tengas.</p>
       ) : (
-        <div className="max-h-[520px] overflow-auto rounded-box border border-border">
+        <TablaDesplazable className="rounded-box border border-border" altoMax="max-h-[520px]">
           <table className="w-full min-w-[640px] text-left text-[13px]">
             <thead className="sticky top-0 bg-surface text-[11px] uppercase tracking-[0.05em] text-muted">
               <tr className="border-b border-border">
@@ -179,7 +180,7 @@ export function Catalogo({ cfg, guardar, guardando }: { cfg: ConfigConsolidado; 
               ))}
             </tbody>
           </table>
-        </div>
+        </TablaDesplazable>
       )}
 
       <section className="border-t border-border pt-6">

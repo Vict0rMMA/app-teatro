@@ -1,5 +1,6 @@
 "use client";
 
+import { TablaDesplazable } from "@/components/tabla-desplazable";
 import { useCallback, useEffect, useMemo, useState, type ClipboardEvent } from "react";
 import { useSession } from "@/components/auth-provider";
 import { saveBlob } from "@/components/hooks";
@@ -733,7 +734,7 @@ export default function CuentaCobro({ registros, pdfDisponible }: { registros: R
               )}
             </div>
 
-            <div className="mt-5 hidden overflow-x-auto rounded-box border border-border bg-surface md:block">
+            <TablaDesplazable className="mt-5 hidden rounded-box border border-border bg-surface md:block" fondoEncabezado="[&_thead]:bg-surface">
               <table className="w-full min-w-[1260px] text-[13px]">
                 <thead>
                   <tr className="border-b border-border text-left">
@@ -785,7 +786,7 @@ export default function CuentaCobro({ registros, pdfDisponible }: { registros: R
                   </tr>
                 </tfoot>
               </table>
-            </div>
+            </TablaDesplazable>
 
             <div className="mt-5 space-y-3 md:hidden">
               {res.datos.filas.map((f, indice) => (
@@ -840,7 +841,7 @@ export default function CuentaCobro({ registros, pdfDisponible }: { registros: R
                     Algunos días tu registro tiene más horas que el consolidado: guárdalo como respaldo para reclamar.
                   </Notice>
                 )}
-                <div className="mt-4 overflow-x-auto">
+                <TablaDesplazable className="mt-4">
                   <table className="w-full min-w-[640px] text-[13px]">
                     <thead>
                       <tr className="border-b border-border text-left">
@@ -868,7 +869,7 @@ export default function CuentaCobro({ registros, pdfDisponible }: { registros: R
                     </tbody>
                   </table>
                   {resumenComp.coincide > 0 && <p className="mt-2 text-[12px] text-muted">Los {resumenComp.coincide} días que coinciden no se listan.</p>}
-                </div>
+                </TablaDesplazable>
               </>
             )}
           </section>
