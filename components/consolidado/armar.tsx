@@ -101,6 +101,13 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
   }
 
   const ctx = useMemo(() => ({ tarifas: cfg.tarifas, dependencias: cfg.dependencias, personas: directorioActivo ? personas : [] }), [cfg, directorioActivo, personas]);
+
+  // Cuando llega la base de Personas, lo escrito a mano se vuelve a cruzar con ella (nombres y cédulas exactos).
+  const nPersonas = personas.length;
+  useEffect(() => {
+    if (nPersonas && archivos.some((x) => x.tipo === "opc" || x.tipo === "slya")) rearmar(archivos);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nPersonas]);
   const hallazgos = useMemo(() => validar(filas, ctx), [filas, ctx]);
   const eventos = useMemo(() => eventosDe(filas), [filas]);
   const incompletos = eventos.filter((e) => !e.dependencia || !e.centroCostos);
@@ -149,7 +156,9 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
     const hayExistente = ok.some((a) => a.existente);
     // Lo escrito a mano (planilla OPC) toma nombre y cédula exactos de los REGISTRO y Excel subidos.
     const aMano = (t: Leido["tipo"]) => t === "opc" || t === "slya";
-    const conocidas = ok.filter((a) => !aMano(a.tipo)).flatMap((a) => a.filas);
+    // ...y de la base de Personas (nombre y cédula guardados), si está encendida.
+    const deLaBase = personas.map((p) => ({ nombre: p.nombre, cedula: p.cedula }) as Fila);
+    const conocidas = [...ok.filter((a) => !aMano(a.tipo)).flatMap((a) => a.filas), ...deLaBase];
     let corregidasMano = 0;
     const fuentes = ok.map((a) => {
       if (!aMano(a.tipo) || !conocidas.length) return a;
