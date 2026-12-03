@@ -1,5 +1,6 @@
 "use client";
 
+import { TablaDesplazable } from "@/components/tabla-desplazable";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -313,7 +314,7 @@ export default function PlanillaPage() {
             ) : staff.length === 0 ? (
               <p className="border-y border-border px-5 py-8 text-center text-[13px] text-muted">Esta planilla se generó sin lista de personal.</p>
             ) : (
-              <div className="overflow-x-auto rounded-box border border-border bg-surface">
+              <TablaDesplazable className="rounded-box border border-border bg-surface" fondoEncabezado="[&_thead]:bg-surface">
                 <table className="w-full min-w-[660px] text-[13px]">
                   <thead>
                     <tr className="border-b border-border text-left text-[11px] font-medium uppercase tracking-[0.06em] text-muted">
@@ -363,7 +364,7 @@ export default function PlanillaPage() {
                     </tr>
                   </tfoot>
                 </table>
-              </div>
+              </TablaDesplazable>
             )}
           </section>
         </div>

@@ -1,5 +1,6 @@
 "use client";
 
+import { TablaDesplazable } from "./tabla-desplazable";
 import { useEffect, useState } from "react";
 import { formatCOP, hora12, duracionCampo, formatDuracion, parseDuracion, diffHoras } from "@/lib/format";
 import { horasPorCargo, type Extras, type FilaCalculada } from "@/lib/registro/calculo";
@@ -86,7 +87,7 @@ export function RegistroTable({
 
   return (
     <div>
-      <div className="-mx-4 overflow-x-auto sm:mx-0">
+      <TablaDesplazable className="-mx-4 sm:mx-0">
         <table className="w-full min-w-[980px] border-collapse text-[13px]">
           <thead>
             <tr className="border-b border-border text-left text-[11px] uppercase tracking-[0.06em] text-muted">
@@ -258,7 +259,7 @@ export function RegistroTable({
             </tfoot>
           )}
         </table>
-      </div>
+      </TablaDesplazable>
       <Button type="button" size="sm" variant="ghost" icon={<IconPlus />} className="mt-2" onClick={() => onChange([...rows, nuevaPersona()])}>
         Agregar persona
       </Button>
