@@ -51,7 +51,7 @@ export function horasDe(p: PersonaDraft, base: number, extras: Extras): number |
   return parseDuracion(p.horas);
 }
 
-const cell = "h-9 rounded-ctl border-transparent bg-transparent px-2 text-[14px] hover:border-border focus:border-fg/30 focus:bg-surface";
+const cell = "h-11 rounded-ctl border-transparent bg-transparent px-2 text-[15px] hover:border-border focus:border-fg/30 focus:bg-surface sm:h-9 sm:text-[14px]";
 
 /**
  * Tabla editable del registro. Horas, P.P, DESEMP y observación se editan; llegada,
@@ -87,9 +87,9 @@ export function RegistroTable({
 
   return (
     <div>
-      <p className="mb-2 text-[13px] text-muted sm:hidden">Desliza la tabla hacia los lados para ver y editar todas las columnas.</p>
+      <p className="mb-2 text-[13px] text-muted sm:hidden">Desliza la tabla hacia los lados. Toca una hora para reemplazar el cálculo automático.</p>
       <TablaDesplazable className="-mx-4 sm:mx-0">
-        <table className="w-full min-w-[980px] border-collapse text-[14px]">
+        <table className="w-full min-w-[980px] border-collapse text-[15px] sm:text-[14px]">
           <thead>
             <tr className="border-b border-border text-left text-[12px] uppercase tracking-[0.06em] text-muted">
               <th className="w-8 py-2 pl-4 font-medium sm:pl-2">N°</th>
@@ -130,7 +130,7 @@ export function RegistroTable({
                       ) : (
                         <div className="grid grid-cols-2 gap-1">
                           <Input
-                            className={cx(cell, "tabular h-8 text-[13px]")}
+                            className={cx(cell, "tabular h-10 text-[14px] sm:h-8 sm:text-[13px]")}
                             inputMode="numeric"
                             value={r.cedula}
                             maxLength={15}
@@ -139,7 +139,7 @@ export function RegistroTable({
                             aria-label={`Cédula de ${r.nombre || `la fila ${i + 1}`}`}
                           />
                           <Input
-                            className={cx(cell, "tabular h-8 text-[13px]")}
+                            className={cx(cell, "tabular h-10 text-[14px] sm:h-8 sm:text-[13px]")}
                             inputMode="tel"
                             value={r.telefono}
                             maxLength={16}
@@ -172,28 +172,27 @@ export function RegistroTable({
                       <Input className={cell} value={r.ubi} maxLength={10} title={ubiNombre} onChange={(e) => update(r.key, { ubi: e.target.value.toUpperCase() })} aria-label="UBI" />
                     )}
                   </td>
-                  <td className="relative py-1 pr-1">
+                  <td className="py-1 pr-1">
                     <Input
                       inputMode="decimal"
                       className={cx(
                         cell,
-                        "tabular",
+                        "h-11 min-w-[88px] tabular sm:h-9",
                         sinHoras && escribiendo !== r.key && "border-warn/60 bg-warn/5",
-                        r.auto && "pr-10 text-muted",
+                        r.auto && "text-fg",
                       )}
                       value={r.auto ? duracionCampo(h) : r.horas}
-                      onFocus={() => setEscribiendo(r.key)}
+                      onFocus={(e) => {
+                        setEscribiendo(r.key);
+                        e.currentTarget.select();
+                      }}
                       onBlur={() => setEscribiendo(null)}
                       placeholder="5:30"
                       onChange={(e) => update(r.key, { horas: e.target.value.replace(/[^\d.,:hm ]/gi, "") })}
                       aria-label={`Horas de ${r.nombre || `la fila ${i + 1}`}`}
                       title={r.auto ? "Automático según cargo y horas base. Escribe para fijarlas a mano (ej. 5:30)." : "Escritas a mano. Escribe 5 o 5:30."}
                     />
-                    {r.auto && (
-                      <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded bg-subtle px-1 py-px text-[9px] font-bold uppercase leading-none text-faint">
-                        auto
-                      </span>
-                    )}
+                    {r.auto && <span className="block px-2 text-[10px] font-medium text-faint">Automático</span>}
                   </td>
                   <td className="py-1 pr-1">
                     <HoraInput
