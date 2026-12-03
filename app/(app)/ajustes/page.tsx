@@ -18,18 +18,56 @@ import { withDefaults, type Defaults } from "@/lib/schemas";
 export default function AjustesPage() {
   return (
     <>
-      <PageHeader title="Ajustes" description="Tu perfil, los valores que se llenan solos y tus lugares de trabajo." />
-      <div className="space-y-5">
+      <PageHeader title="Ajustes" description="Tu perfil, lo que se llena solo y tus datos." />
+      {/* Atajos a cada parte */}
+      <nav aria-label="Partes de Ajustes" className="-mx-4 mb-5 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
+        {[
+          ["perfil", "Perfil"],
+          ["valores", "Valores"],
+          ["ubicaciones", "Ubicaciones"],
+          ["coordinadores", "Coordinadores"],
+          ["lugares", "Lugares"],
+          ["datos", "Tus datos"],
+        ].map(([id, t]) => (
+          <a
+            key={id}
+            href={`#${id}`}
+            className="inline-flex h-10 shrink-0 items-center rounded-full border border-border bg-surface px-4 text-[13px] font-bold text-fg/80 transition-colors hover:border-brand/40 hover:text-brand sm:h-9"
+          >
+            {t}
+          </a>
+        ))}
+      </nav>
+      <div className="space-y-5 [&>[id]]:scroll-mt-24">
         <CuentaMovil />
-        <PerfilCard />
-        <DefaultsCard />
-        <UbicacionesCard />
-        <CoordinadoresCard />
-        <LugaresCard />
-        <DatosCard />
+        <section id="perfil">
+          <PerfilCard />
+        </section>
+        <section id="valores">
+          <DefaultsCard />
+        </section>
+        <section id="ubicaciones">
+          <UbicacionesCard />
+        </section>
+        <section id="coordinadores">
+          <CoordinadoresCard />
+        </section>
+        <section id="lugares">
+          <LugaresCard />
+        </section>
+        <section id="datos">
+          <DatosCard />
+        </section>
       </div>
     </>
   );
+}
+
+/** Iniciales para el círculo del perfil: nombre y primer apellido. */
+function iniciales(nombre: string) {
+  const p = nombre.trim().split(/\s+/);
+  const dos = p.length >= 4 ? [p[0], p[2]] : p.slice(0, 2);
+  return dos.map((w) => w[0] ?? "").join("").toUpperCase();
 }
 
 function PerfilCard() {
@@ -37,20 +75,24 @@ function PerfilCard() {
   const toast = useToast();
   const [nombre, setNombre] = useState(profile.nombre);
   const [cedula, setCedula] = useState(profile.cedula ?? "");
+  const [celular, setCelular] = useState(profile.celular ?? "");
   const [saving, setSaving] = useState(false);
-  const perfilSinCambios = nombre.trim() === profile.nombre && cedula.trim() === (profile.cedula ?? "");
+  const perfilSinCambios =
+    nombre.trim() === profile.nombre && cedula.trim() === (profile.cedula ?? "") && celular.trim() === (profile.celular ?? "");
 
   async function save(e: FormEvent) {
     e.preventDefault();
     if (nombre.trim().split(/\s+/).length < 2) return toast.error("Escribe tu nombre y al menos un apellido.");
     const cedulaLimpia = cedula.trim();
+    const celularLimpio = celular.replace(/\D/g, "");
     if (cedulaLimpia && !/^\d{5,15}$/.test(cedulaLimpia)) return toast.error("La cédula debe tener entre 5 y 15 dígitos.");
+    if (celularLimpio && !/^\d{7,12}$/.test(celularLimpio)) return toast.error("El celular debe tener entre 7 y 12 dígitos.");
     setSaving(true);
     try {
-      await updateProfile(user.uid, { nombre: nombre.trim(), cedula: cedulaLimpia || null });
+      await updateProfile(user.uid, { nombre: nombre.trim(), cedula: cedulaLimpia || null, celular: celularLimpio || null });
       toast.success("Perfil actualizado");
     } catch {
-      toast.error("No se pudo guardar el perfil");
+      toast.error("No se pudo guardar el perfil", "Si acabas de agregar el celular, falta publicar las reglas nuevas de Firebase.");
     } finally {
       setSaving(false);
     }
@@ -80,61 +122,83 @@ function PerfilCard() {
     }
   }
 
+  /** Campo con botón de copiar dentro (a la derecha). */
+  const campo = (opts: { etiqueta: string; ayuda: string; valor: string; set: (v: string) => void; numerico?: boolean; max: number; ph: string; auto?: string }) => (
+    <Field label={opts.etiqueta} hint={opts.ayuda}>
+      {(id) => (
+        <div className="relative">
+          <Input
+            id={id}
+            className="pr-11"
+            inputMode={opts.numerico ? "numeric" : undefined}
+            autoComplete={opts.auto ?? "off"}
+            maxLength={opts.max}
+            value={opts.valor}
+            placeholder={opts.ph}
+            onChange={(e) => opts.set(opts.numerico ? e.target.value.replace(/\D/g, "") : e.target.value)}
+          />
+          <button
+            type="button"
+            aria-label={`Copiar ${opts.etiqueta.toLowerCase()}`}
+            title="Copiar"
+            disabled={!opts.valor.trim()}
+            onClick={() => void copiarDato(opts.valor.trim(), opts.etiqueta)}
+            className="absolute inset-y-0 right-0 grid w-10 place-items-center rounded-r-ctl text-muted hover:text-brand disabled:opacity-30"
+          >
+            <IconCopy width={15} height={15} />
+          </button>
+        </div>
+      )}
+    </Field>
+  );
+
   return (
     <Card>
-      <CardHeader title="Perfil" description="Tu nombre y tu firma aparecen en LLAVES, COLILLAS y EVALUACIÓN. La cédula queda guardada solo en tu perfil." />
-      <div className="grid gap-5 p-4 sm:p-5">
-        <form onSubmit={save} className="flex flex-col gap-3 sm:flex-row sm:items-end">
-          <Field label="Nombre completo" hint="Igual que en los registros de personal, para encontrar tu fila automáticamente." className="flex-1">
-            {(id) => (
-              <div className="flex gap-2">
-                <Input id={id} autoComplete="name" maxLength={120} value={nombre} onChange={(e) => setNombre(e.target.value)} />
-                <Button type="button" size="sm" icon={<IconCopy />} disabled={!nombre.trim()} onClick={() => void copiarDato(nombre.trim(), "Nombre")}>
-                  Copiar
-                </Button>
-              </div>
-            )}
-          </Field>
-          <Field label="Cédula" hint="Solo se guarda en tu perfil; no aparece en las planillas." className="flex-1">
-            {(id) => (
-              <div className="flex gap-2">
-                <Input
-                  id={id}
-                  inputMode="numeric"
-                  autoComplete="off"
-                  maxLength={15}
-                  value={cedula}
-                  onChange={(e) => setCedula(e.target.value)}
-                  placeholder="Número de cédula"
-                />
-                <Button type="button" size="sm" icon={<IconCopy />} disabled={!cedula.trim()} onClick={() => void copiarDato(cedula.trim(), "Cédula")}>
-                  Copiar
-                </Button>
-              </div>
-            )}
-          </Field>
-          <Button type="submit" variant="primary" loading={saving} disabled={perfilSinCambios}>
-            Guardar
-          </Button>
-        </form>
-        <div className="space-y-1.5">
-          <p className="text-[13px] font-medium">Firma</p>
-          <FirmaField
-            value={profile.firma ?? null}
-            onSave={async (b64) => {
-              try {
-                await setFirma(user.uid, b64);
-                toast.success("Firma guardada");
-              } catch {
-                toast.error("No se pudo guardar la firma");
-              }
-            }}
-            onRemove={async () => {
-              await setFirma(user.uid, null);
-              toast.success("Firma eliminada", "Las próximas planillas saldrán con el espacio en blanco.");
-            }}
-          />
+      {/* Encabezado con la persona */}
+      <div className="flex items-center gap-4 border-b border-border px-4 py-4 sm:px-5">
+        <span aria-hidden className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-brand text-[16px] font-bold text-brand-fg">
+          {iniciales(profile.nombre)}
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-[17px] font-bold leading-tight">{profile.nombre}</h2>
+          <p className="truncate text-[13px] text-muted">{user.email}</p>
         </div>
+      </div>
+
+      <form onSubmit={save} className="space-y-4 p-4 sm:p-5">
+        <p className="text-[13px] text-muted">Tu nombre y tu firma salen en LLAVES, COLILLAS y EVALUACIÓN. Cédula y celular solo quedan en tu perfil, para copiarlos rápido.</p>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="sm:col-span-2 lg:col-span-1">
+            {campo({ etiqueta: "Nombre completo", ayuda: "Igual que en los registros de personal.", valor: nombre, set: setNombre, max: 120, ph: "Nombre y apellidos", auto: "name" })}
+          </div>
+          {campo({ etiqueta: "Cédula", ayuda: "No aparece en las planillas.", valor: cedula, set: setCedula, numerico: true, max: 15, ph: "Número de cédula" })}
+          {campo({ etiqueta: "Celular", ayuda: "No aparece en las planillas.", valor: celular, set: setCelular, numerico: true, max: 12, ph: "Número de celular", auto: "tel" })}
+        </div>
+        <div className="flex justify-end">
+          <Button type="submit" variant="primary" loading={saving} disabled={perfilSinCambios}>
+            Guardar perfil
+          </Button>
+        </div>
+      </form>
+
+      <div className="border-t border-border p-4 sm:p-5">
+        <p className="text-[12px] font-bold uppercase tracking-[0.05em] text-fg/80">Firma</p>
+        <p className="mb-3 mt-0.5 text-[12px] text-muted">Va en tus planillas como coordinador.</p>
+        <FirmaField
+          value={profile.firma ?? null}
+          onSave={async (b64) => {
+            try {
+              await setFirma(user.uid, b64);
+              toast.success("Firma guardada");
+            } catch {
+              toast.error("No se pudo guardar la firma");
+            }
+          }}
+          onRemove={async () => {
+            await setFirma(user.uid, null);
+            toast.success("Firma eliminada", "Las próximas planillas saldrán con el espacio en blanco.");
+          }}
+        />
       </div>
     </Card>
   );
