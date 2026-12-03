@@ -78,6 +78,8 @@ export interface Fila {
   sinMeridiano?: boolean;
   /** al leer una planilla escrita a mano algo no se leyó claro (se dice qué) */
   lecturaDudosa?: string;
+  /** nombre/cédula corregidos con esta fuente ("Personas" o el nombre del archivo) y lo que se había leído */
+  corregidaCon?: { fuente: string; nombre: string; cedula: string };
 }
 
 export type Gravedad = "error" | "aviso";

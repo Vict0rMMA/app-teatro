@@ -91,6 +91,15 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
   // Deshacer el último cambio en lote (autollenar, quitar fila)
   const [deshacer, setDeshacer] = useState<{ filas: Fila[]; texto: string } | null>(null);
   const autollenables = useMemo(() => (directorioActivo ? autollenarExactas(filas, personas) : []), [directorioActivo, filas, personas]);
+  // Autocorregir con Personas: filas cuyo nombre o cédula no coinciden con la base (se ve antes de aplicar).
+  const autocorregidas = useMemo(() => {
+    if (!directorioActivo || !personas.length || !filas.length) return null;
+    const base = personas.map((p) => ({ nombre: p.nombre, cedula: p.cedula, origen: { archivo: "Personas", fila: 0 } }) as Fila);
+    const r = corregirConConocidas(filas, base);
+    const cambios = r.filas.filter((f, i) => f.nombre !== filas[i].nombre || f.cedula !== filas[i].cedula).length;
+    // filas sin coincidencia no se marcan aquí (eso lo dice la revisión)
+    return cambios ? { filas: r.filas.map((f, i) => (f.nombre !== filas[i].nombre || f.cedula !== filas[i].cedula ? f : filas[i])), cambios } : null;
+  }, [directorioActivo, personas, filas]);
 
   /** Guarda en el directorio las parejas nombre–cédula válidas; si hay otra cédula guardada, se pregunta. */
   function aprenderDe(cuales: Fila[]) {
@@ -157,7 +166,7 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
     // Lo escrito a mano (planilla OPC) toma nombre y cédula exactos de los REGISTRO y Excel subidos.
     const aMano = (t: Leido["tipo"]) => t === "opc" || t === "slya";
     // ...y de la base de Personas (nombre y cédula guardados), si está encendida.
-    const deLaBase = personas.map((p) => ({ nombre: p.nombre, cedula: p.cedula }) as Fila);
+    const deLaBase = personas.map((p) => ({ nombre: p.nombre, cedula: p.cedula, origen: { archivo: "Personas", fila: 0 } }) as Fila);
     const conocidas = [...ok.filter((a) => !aMano(a.tipo)).flatMap((a) => a.filas), ...deLaBase];
     let corregidasMano = 0;
     const fuentes = ok.map((a) => {
@@ -395,7 +404,7 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
                 <option key={d.nombre} value={d.nombre} />
               ))}
             </datalist>
-            <ul className="mt-4 max-h-[640px] divide-y divide-border overflow-y-auto rounded-box border border-border">
+            <ul className="mt-4 divide-y divide-border rounded-box border border-border">
               {visibles.map((e) => (
                 <FilaEvento
                   key={e.id}
@@ -477,6 +486,17 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
             <div className="mt-6 flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-[15px] font-bold">Filas ({filas.length})</h3>
               <div className="flex flex-wrap gap-2">
+                {autocorregidas && (
+                  <Button
+                    variant="primary"
+                    onClick={() => {
+                      setDeshacer({ filas, texto: `Se corrigieron ${autocorregidas.cambios} nombre${autocorregidas.cambios === 1 ? "" : "s"} o cédula${autocorregidas.cambios === 1 ? "" : "s"} con Personas.` });
+                      setFilas(autocorregidas.filas);
+                    }}
+                  >
+                    Autocorregir con Personas ({autocorregidas.cambios})
+                  </Button>
+                )}
                 {autollenables.length > 0 && (
                   <Button variant="primary" onClick={() => setVistaAutollenar(autollenables)}>
                     Autollenar cédulas guardadas ({autollenables.length})
@@ -705,7 +725,24 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
   );
 }
 
-/** Buscador de dependencias guardadas: al elegir una se llenan centro de costos, cuenta y proyecto. */
+/** Parte que coincide con lo escrito, en negrita roja. */
+function Resaltar({ texto, busca }: { texto: string; busca: string }) {
+  const k = clave(busca);
+  const i = k ? clave(texto).indexOf(k) : -1;
+  if (i < 0) return <>{texto}</>;
+  return (
+    <>
+      {texto.slice(0, i)}
+      <mark className="bg-transparent font-bold text-brand">{texto.slice(i, i + busca.trim().length)}</mark>
+      {texto.slice(i + busca.trim().length)}
+    </>
+  );
+}
+
+/**
+ * Buscador de dependencias guardadas: la lista se abre DENTRO de la tarjeta (no flota ni se corta).
+ * Al elegir una se llenan centro de costos, cuenta y proyecto. Flechas ↑ ↓ y Enter para elegir.
+ */
 function ElegirDependencia({
   valor,
   dependencias,
@@ -722,64 +759,84 @@ function ElegirDependencia({
   onSalir: () => void;
 }) {
   const [abierta, setAbierta] = useState(false);
+  const [activa, setActiva] = useState(0);
   const k = clave(valor);
-  const opciones = dependencias
-    .filter((d) => !k || clave(`${d.nombre} ${d.alias.join(" ")}`).includes(k))
-    .slice(0, 8);
+  const exacta = dependencias.find((d) => clave(d.nombre) === k);
+  const opciones = dependencias.filter((d) => !k || clave(`${d.nombre} ${d.alias.join(" ")}`).includes(k)).slice(0, 30);
+  const mostrar = abierta && opciones.length > 0 && !(exacta && opciones.length === 1);
+  const elegir = (d: Dependencia) => {
+    onElegir(d);
+    setAbierta(false);
+  };
   return (
-    <div className="relative">
+    <div>
       <Input
         value={valor}
         placeholder="Busca o escribe la dependencia"
         aria-label={etiqueta}
         role="combobox"
-        aria-expanded={abierta}
+        aria-expanded={mostrar}
         autoComplete="off"
-        className={cx("pr-8", !valor && "border-danger/50")}
-        onFocus={() => setAbierta(true)}
+        className={cx(!valor && "border-danger/50")}
+        onFocus={() => {
+          setAbierta(true);
+          setActiva(0);
+        }}
         onChange={(ev) => {
           onEscribir(ev.target.value);
           setAbierta(true);
+          setActiva(0);
         }}
         onBlur={() => {
-          // deja tocar una opción antes de cerrar
           window.setTimeout(() => setAbierta(false), 150);
           onSalir();
         }}
         onKeyDown={(ev) => {
-          if (ev.key === "Enter" && opciones[0] && abierta) {
+          if (!mostrar) return;
+          if (ev.key === "ArrowDown") {
             ev.preventDefault();
-            onElegir(opciones[0]);
-            setAbierta(false);
-          }
-          if (ev.key === "Escape") setAbierta(false);
+            setActiva((a) => Math.min(a + 1, opciones.length - 1));
+          } else if (ev.key === "ArrowUp") {
+            ev.preventDefault();
+            setActiva((a) => Math.max(a - 1, 0));
+          } else if (ev.key === "Enter") {
+            ev.preventDefault();
+            elegir(opciones[activa] ?? opciones[0]);
+          } else if (ev.key === "Escape") setAbierta(false);
         }}
       />
-      {abierta && opciones.length > 0 && (
-        <ul role="listbox" className="absolute inset-x-0 top-full z-20 mt-1 max-h-64 overflow-y-auto rounded-box border border-border bg-surface py-1 shadow-lg">
-          {opciones.map((d) => (
+      {mostrar && (
+        <ul role="listbox" className="mt-1.5 max-h-72 overflow-y-auto rounded-box border border-border bg-bg p-1 shadow-sm">
+          {opciones.map((d, n) => (
             <li key={d.nombre}>
               <button
                 type="button"
                 role="option"
-                aria-selected={clave(d.nombre) === k}
+                aria-selected={n === activa}
                 onMouseDown={(ev) => ev.preventDefault()}
-                onClick={() => {
-                  onElegir(d);
-                  setAbierta(false);
-                }}
-                className="flex min-h-10 w-full flex-col items-start px-3 py-1.5 text-left hover:bg-subtle"
+                onMouseEnter={() => setActiva(n)}
+                onClick={() => elegir(d)}
+                className={cx(
+                  "flex min-h-11 w-full items-center gap-3 rounded-ctl px-3 py-2 text-left transition-colors duration-75",
+                  n === activa ? "bg-brand/[0.07]" : "hover:bg-subtle",
+                )}
               >
-                <span className="text-[13px] font-bold leading-snug">{d.nombre}</span>
-                <span className="tabular text-[11px] text-muted">
-                  {d.centroCostos} · {d.cuenta || "sin cuenta"} · {d.proyecto || "sin proyecto"}
-                  {d.variantes?.length ? ` · +${d.variantes.length} alterna${d.variantes.length === 1 ? "" : "s"}` : ""}
+                <span className={cx("h-2 w-2 shrink-0 rounded-full", n === activa ? "bg-brand" : "bg-border")} aria-hidden />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[13px] font-bold leading-snug">
+                    <Resaltar texto={d.nombre} busca={valor} />
+                  </span>
+                  <span className="tabular block truncate text-[11px] text-muted">
+                    Centro {d.centroCostos} · Cuenta {d.cuenta || "—"} · Proyecto {d.proyecto || "—"}
+                    {d.variantes?.length ? ` · +${d.variantes.length} alterna${d.variantes.length === 1 ? "" : "s"}` : ""}
+                  </span>
                 </span>
               </button>
             </li>
           ))}
         </ul>
       )}
+      {abierta && valor && !opciones.length && <p className="mt-1.5 px-1 text-[12px] text-muted">No está guardada: escribe sus datos abajo y guárdala.</p>}
     </div>
   );
 }
@@ -977,11 +1034,21 @@ function TablaFilas({
             {filas.slice(0, limite).map((f, i) => (
               <tr
                 key={`${f.origen.archivo}-${f.origen.fila}-${i}`}
-                className={cx(f.lecturaDudosa ? "bg-warn/[0.07]" : f.corregida ? "bg-brand/[0.05]" : f.nueva && "bg-sky-500/[0.07]")}
+                className={cx(
+                  f.lecturaDudosa ? "bg-warn/[0.07]" : f.corregidaCon ? "bg-ok/[0.07]" : f.corregida ? "bg-brand/[0.05]" : f.nueva && "bg-sky-500/[0.07]",
+                )}
                 title={f.lecturaDudosa}
               >
                 <td className="px-1 py-1">
                   <Editable valor={f.nombre} etiqueta={`Nombre de la fila ${i + 1}`} ancho="w-[190px]" onListo={(v) => onCambiar(i, { nombre: v.trim() })} />
+                  {f.corregidaCon && (
+                    <span
+                      className="ml-2 inline-flex items-center gap-1 text-[11px] font-bold text-ok"
+                      title={`Se había leído: ${f.corregidaCon.nombre || "—"} · cédula ${f.corregidaCon.cedula ? `•••••${f.corregidaCon.cedula.slice(-4)}` : "vacía"}`}
+                    >
+                      ✓ {f.corregidaCon.fuente === "Personas" ? "Personas" : "Archivo"}
+                    </span>
+                  )}
                 </td>
                 <td className="px-1 py-1">
                   <Editable
@@ -1041,6 +1108,7 @@ function TablaFilas({
       )}
       <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
         <Badge tone="warn">Revisar contra la planilla</Badge>
+        <Badge tone="ok">Nombre y cédula de Personas</Badge>
         <Badge tone="brand">Corregida</Badge>
         <Badge tone="neutral">Nueva (azul en el Excel)</Badge>
       </div>

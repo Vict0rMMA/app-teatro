@@ -518,7 +518,7 @@ describe("nombres y cédulas de lo escrito a mano", () => {
       ["Persona Que No Está", "1234567"],
     ]);
     expect(r.corregidas).toBe(3);
-    expect(r.filas[3].lecturaDudosa).toContain("No encontré");
+    expect(r.filas[3].lecturaDudosa).toContain("No está en Personas");
   });
 });
 
@@ -595,6 +595,27 @@ describe("labor y cédulas con dos lecturas", () => {
       ["Logístico", 80000],
     ]);
     expect(r[0].lecturaDudosa ?? "").not.toContain("total escrito");
+  });
+
+  it("reconoce a la persona guardada aunque el primer nombre o una cifra se lean mal", async () => {
+    const { corregirConConocidas } = await import("@/lib/consolidado/directorio");
+    const conocidas = [fila({ nombre: "Duvan Esteban Mora Quiroz", cedula: "1122334455" }), fila({ nombre: "Lina Mora Quiroz", cedula: "1000000222" })];
+    const r = corregirConConocidas(
+      [
+        fila({ nombre: "Dobin Esteban Mora Quiroz", cedula: "112233445" }), // primer nombre y una cifra perdida
+        fila({ nombre: "Duvan Estevan Mora Quiros", cedula: "" }), // sin cédula, letras cambiadas
+      ],
+      conocidas,
+    );
+    expect(r.filas.map((f) => [f.nombre, f.cedula])).toEqual([
+      ["Duvan Esteban Mora Quiroz", "1122334455"],
+      ["Duvan Esteban Mora Quiroz", "1122334455"],
+    ]);
+    // queda marcado de dónde salió y qué se había leído
+    expect(r.filas[0].corregidaCon).toEqual({ fuente: "prueba.xlsx", nombre: "Dobin Esteban Mora Quiroz", cedula: "112233445" });
+    // con los mismos apellidos pero otra persona (otro nombre y otra cédula) no se confunde
+    const otra = corregirConConocidas([fila({ nombre: "Pedro Mora Quiroz", cedula: "1999999999" })], conocidas);
+    expect(otra.filas[0].nombre).toBe("Pedro Mora Quiroz");
   });
 
   it("si dos lecturas dan otra cédula, la fila queda marcada con las dos", async () => {
