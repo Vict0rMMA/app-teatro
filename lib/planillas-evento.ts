@@ -33,7 +33,7 @@ export interface EventoGuardado {
 
 export interface StaffGuardado {
   nombre: string;
-  cargo: "C" | "AC" | "A" | "";
+  cargo: "C" | "AC" | "S" | "A" | "";
   llegada: string | null;
   salida: string | null;
   horas: number | null;

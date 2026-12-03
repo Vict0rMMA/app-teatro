@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { calcularRegistro, horasPorCargo, prepararPersonal } from "@/lib/registro/calculo";
 
-const leido = (cargo: "C" | "AC" | "A", extra: object = {}) => ({
+const leido = (cargo: "C" | "AC" | "S" | "A", extra: object = {}) => ({
   nombre: "x",
   cargo,
   llegada: null as string | null,
@@ -13,13 +13,13 @@ const leido = (cargo: "C" | "AC" | "A", extra: object = {}) => ({
 });
 
 describe("prepararPersonal", () => {
-  it("sin horas: base 4 → A 4, AC 5, C 6 y salida = citación + base", () => {
-    const r = prepararPersonal([leido("C"), leido("AC"), leido("A"), leido("A"), leido("A")], "18:30");
+  it("sin horas: base 4 → A 4, AC y S 5, C 6 y salida = citación + base", () => {
+    const r = prepararPersonal([leido("C"), leido("AC"), leido("S"), leido("A"), leido("A"), leido("A")], "18:30");
     expect(r.base).toBe(4);
-    expect(r.rows.map((x) => x.horas)).toEqual([6, 5, 4, 4, 4]);
+    expect(r.rows.map((x) => x.horas)).toEqual([6, 5, 5, 4, 4, 4]);
     expect(r.rows.every((x) => x.auto && x.pp === "5" && x.desempeno === "5")).toBe(true);
     expect(r.salida).toBe("22:30");
-    expect(r.supuestos).toEqual(["5 personas no traían horas: base 4 h, AC +1 h y C +2 h."]);
+    expect(r.supuestos).toEqual(["6 personas no traían horas: base 4 h, AC +1 h, S +1 h y C +2 h."]);
   });
 
   it("la base sale de las horas de los acomodadores del archivo: base 6 → AC 7, C 8", () => {
@@ -28,14 +28,14 @@ describe("prepararPersonal", () => {
     expect(r.rows.map((x) => x.horas)).toEqual([8, 7, 6, 6, 5]);
     expect(r.rows.map((x) => x.auto)).toEqual([true, true, false, false, false]);
     expect(r.salida).toBe("23:00");
-    expect(r.supuestos).toEqual(["2 personas no traían horas: base 6 h, AC +1 h y C +2 h."]);
+    expect(r.supuestos).toEqual(["2 personas no traían horas: base 6 h, AC +1 h, S +1 h y C +2 h."]);
   });
 
   it("no sobrescribe horas escritas y respeta los extras configurados", () => {
     const r = prepararPersonal([leido("C", { horas: 7, pp: "4" }), leido("AC"), leido("A", { llegada: "18:00", salida: "22:00" })], "18:00", { ac: 2, c: 3 });
     expect(r.rows.map((x) => x.horas)).toEqual([7, 6, 4]);
     expect(r.rows[0].pp).toBe("4");
-    expect(r.supuestos).toEqual(["1 persona no traía horas: base 4 h, AC +2 h y C +3 h."]);
+    expect(r.supuestos).toEqual(["1 persona no traía horas: base 4 h, AC +2 h, S +1 h y C +3 h."]);
   });
 
   it("usa la salida escrita más común del archivo", () => {
@@ -46,9 +46,13 @@ describe("prepararPersonal", () => {
 });
 
 describe("horasPorCargo", () => {
-  it("A = base, AC = base + 1, C = base + 2", () => {
-    expect([horasPorCargo("A", 4), horasPorCargo("AC", 4), horasPorCargo("C", 4)]).toEqual([4, 5, 6]);
-    expect([horasPorCargo("A", 6), horasPorCargo("AC", 6), horasPorCargo("C", 6)]).toEqual([6, 7, 8]);
+  it("A = base, AC y S = base + 1, C = base + 2", () => {
+    expect([horasPorCargo("A", 4), horasPorCargo("AC", 4), horasPorCargo("S", 4), horasPorCargo("C", 4)]).toEqual([4, 5, 5, 6]);
+    expect([horasPorCargo("A", 6), horasPorCargo("AC", 6), horasPorCargo("S", 6), horasPorCargo("C", 6)]).toEqual([6, 7, 7, 8]);
+  });
+
+  it("S suma una hora fija sin depender del extra configurable de AC", () => {
+    expect(horasPorCargo("S", 4, { ac: 2, c: 3 })).toBe(5);
   });
 });
 

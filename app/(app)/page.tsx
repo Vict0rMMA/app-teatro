@@ -647,10 +647,10 @@ export default function NuevaPlanillaPage() {
             id="paso-personal"
             n={3}
             title="Personal"
-            description={`Escribe la llegada o las horas de cada persona; lo demás se calcula. A = base · AC = base + ${extras.ac} · C = base + ${extras.c} · ${formatCOP(defaults.valorHora)} la hora.`}
+            description={`Escribe la llegada o las horas de cada persona; lo demás se calcula. A = base · AC = base + ${extras.ac} · S (seguidor) = base + 1 · C = base + ${extras.c} · ${formatCOP(defaults.valorHora)} la hora.`}
           >
             <div className="mb-4 flex flex-wrap items-start gap-4">
-              <Field className="w-28" label="Horas base" hint={baseValida ? `AC +${extras.ac} · C +${extras.c}` : undefined} error={baseValida ? null : "Entre 1 y 16"}>
+              <Field className="w-28" label="Horas base" hint={baseValida ? `AC +${extras.ac} · S +1 · C +${extras.c}` : undefined} error={baseValida ? null : "Entre 1 y 16"}>
                 {(id) => (
                   <Input id={id} inputMode="decimal" className="tabular" value={draft.base} onChange={(e) => set("base", e.target.value.replace(/[^\d.,:hm ]/gi, ""))} placeholder="4" />
                 )}

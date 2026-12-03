@@ -62,13 +62,13 @@ node scripts/build-templates.mjs ruta/a/originales   # LLAVES, COLILLAS, EVALUAC
 
 ## Reglas del registro
 
-- Cargos: **A** = acomodador, **AC** = apoyo, **C** = coordinador.
+- Cargos: **A** = acomodador, **AC** = apoyo, **S** = seguidor, **C** = coordinador.
 - **Horas base** = horas de los acomodadores (las más repetidas en el archivo; si no hay, 4). Editable arriba de la tabla.
-- AC = base + 1 y C = base + 2 (configurables en Ajustes). Ej.: base 4 → 4 / 5 / 6; base 6 → 6 / 7 / 8.
+- AC = base + 1 y C = base + 2 (configurables en Ajustes); S (seguidor) = base + 1. Ej.: base 4 → 4 / 5 / 5 / 6; base 6 → 6 / 7 / 7 / 8.
 - La regla solo aplica a quien no trae horas en el archivo. Si se escriben horas a mano en una fila, se respetan.
 - SALIDA igual para todos = la escrita en el registro o citación + horas base (editable). LLEGADA = SALIDA − horas.
 - VALOR = horas × valor por hora (Ajustes, por defecto $10.000). P.P y DESEMP = 5 por defecto.
-- UBI: letra → ubicación en Ajustes (S = Seguidores). Solo informa; no cambia horas ni pagos.
+- UBI: letra → ubicación en Ajustes (por ejemplo, UBI S = Seguidores). Solo informa; no cambia horas ni pagos. No confundir la UBI S con el cargo S de seguidor, que suma una hora.
 - Nombre, cédula, teléfono, UBI y cargo del archivo no se modifican.
 
 ## Pruebas manuales del lienzo de firma

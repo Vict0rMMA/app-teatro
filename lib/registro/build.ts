@@ -26,7 +26,8 @@ export function columnFor(header: string): Column | null {
 
 function toCargo(v: string): Cargo {
   const t = v.toUpperCase().replace(/[^A-Z]/g, "");
-  if (t === "C" || t === "AC" || t === "A") return t;
+  if (t === "C" || t === "AC" || t === "S" || t === "A") return t;
+  if (t.startsWith("SEGUIDOR")) return "S";
   if (t.startsWith("COORD")) return "C";
   return "";
 }

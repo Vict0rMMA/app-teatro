@@ -9,7 +9,7 @@ const entero = (max: number) => z.number().int().min(0).max(max);
 /** Persona de la tabla editable. Llegada, salida y valor los recalcula el servidor. */
 export const personaSchema = z.object({
   nombre: texto(120).min(1, "falta el nombre"),
-  cargo: z.enum(["C", "AC", "A", ""]),
+  cargo: z.enum(["C", "AC", "S", "A", ""]),
   horas: z.number().min(0).max(24).nullable(),
   pp: texto(10),
   desempeno: texto(10),
@@ -71,7 +71,7 @@ export interface Defaults {
   reclamos: string;
   sugerencias: string;
   valorHora: number;
-  /** horas extra sobre la base: AC = base + extraAC, C = base + extraC */
+  /** horas extra sobre la base por cargo */
   extraAC: number;
   extraC: number;
   /** significado de la columna UBI (letra → nombre). Solo informativo. */

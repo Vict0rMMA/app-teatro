@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseRegistro, RegistroError, sanitizeRegistro } from "@/lib/registro";
-import { parseHeader } from "@/lib/registro/build";
+import { buildRow, parseHeader } from "@/lib/registro/build";
 
 const fx = (n: string) => readFileSync(path.join(__dirname, "..", "samples", n));
 
@@ -69,6 +69,13 @@ describe("parseHeader", () => {
       horaCitacion: "08:30",
       horaEvento: "10:00",
     });
+  });
+});
+
+describe("cargo seguidor", () => {
+  it("reconoce S y el nombre completo del cargo", () => {
+    expect(buildRow({ nombre: "Seguidor Uno", cargo: "S" }, 1)?.cargo).toBe("S");
+    expect(buildRow({ nombre: "Seguidor Dos", cargo: "Seguidor" }, 2)?.cargo).toBe("S");
   });
 });
 

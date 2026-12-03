@@ -1,16 +1,19 @@
 import { diffHoras, hora12, formatDuracion } from "../format";
+import type { Cargo } from "./types";
 
 export const VALOR_HORA = 10_000;
 export const HORAS_BASE = 4;
-/** Horas extra por cargo sobre las horas base (configurables en Ajustes). */
+/** Extras configurables de AC y C; el cargo S suma una hora fija. */
 export const EXTRAS = { ac: 1, c: 2 };
 
-type Cargo = "C" | "AC" | "A" | "";
 export type Extras = { ac: number; c: number };
 
-/** A = base · AC (apoyo) = base + extra AC · C (coordinador) = base + extra C. */
+/** A = base · AC = base + extra AC · S = base + 1 · C = base + extra C. */
 export function horasPorCargo(cargo: Cargo, base: number, extras: Extras = EXTRAS): number {
-  return cargo === "C" ? base + extras.c : cargo === "AC" ? base + extras.ac : base;
+  if (cargo === "C") return base + extras.c;
+  if (cargo === "AC") return base + extras.ac;
+  if (cargo === "S") return base + 1;
+  return base;
 }
 
 export function toMin(hhmm: string) {
@@ -57,13 +60,13 @@ export function horasBase(rows: Leido[]): number {
 export function mensajeSupuestas(n: number, base: number, extras: Extras = EXTRAS) {
   if (!n) return null;
   const quien = n === 1 ? "1 persona no traía horas" : `${n} personas no traían horas`;
-  return `${quien}: base ${formatDuracion(base)}, AC +${formatDuracion(extras.ac)} y C +${formatDuracion(extras.c)}.`;
+  return `${quien}: base ${formatDuracion(base)}, AC +${formatDuracion(extras.ac)}, S +1 h y C +${formatDuracion(extras.c)}.`;
 }
 
 /**
  * Prepara el personal leído del archivo para la tabla editable:
  * - Quien trae horas (o llegada y salida) las conserva.
- * - Quien no trae horas queda en modo automático: A = base, AC = base + 1, C = base + 2.
+ * - Quien no trae horas queda en modo automático: A = base, AC = base + 1, S = base + 1, C = base + 2.
  * - P.P y DESEMP: 5 si vienen vacíos.
  * - Salida sugerida: la más escrita en el archivo o, si no hay, citación + horas base.
  */

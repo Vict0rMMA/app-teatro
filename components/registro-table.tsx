@@ -10,7 +10,7 @@ import { Button, Input, Select, cx } from "./ui";
 export interface PersonaDraft {
   key: string;
   nombre: string;
-  cargo: "C" | "AC" | "A" | "";
+  cargo: "C" | "AC" | "S" | "A" | "";
   horas: string;
   pp: string;
   desempeno: string;
@@ -24,7 +24,7 @@ export interface PersonaDraft {
   telefono: string;
   /** viene del archivo: nombre, cargo y UBI no se editan */
   delArchivo: boolean;
-  /** sin horas propias: sigue la regla (A = base, AC = base + 1, C = base + 2) */
+  /** sin horas propias: sigue la regla (A = base, AC/S = base + 1, C = base + 2) */
   auto: boolean;
 }
 
@@ -151,6 +151,7 @@ export function RegistroTable({
                       <Select className={cell} value={r.cargo} onChange={(e) => update(r.key, { cargo: e.target.value as PersonaDraft["cargo"] })} aria-label="Cargo">
                         <option value="C">C</option>
                         <option value="AC">AC</option>
+                        <option value="S">S</option>
                         <option value="A">A</option>
                       </Select>
                     )}

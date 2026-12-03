@@ -1,4 +1,4 @@
-export type Cargo = "C" | "AC" | "A" | "";
+export type Cargo = "C" | "AC" | "S" | "A" | "";
 
 /** Fila completa tal como se lee del archivo. Solo vive en memoria del servidor. */
 export interface StaffRowRaw {
