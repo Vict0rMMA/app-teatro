@@ -51,7 +51,7 @@ export function horasDe(p: PersonaDraft, base: number, extras: Extras): number |
   return parseDuracion(p.horas);
 }
 
-const cell = "h-8 rounded-ctl border-transparent bg-transparent px-2 text-[13px] hover:border-border focus:border-fg/30 focus:bg-surface";
+const cell = "h-9 rounded-ctl border-transparent bg-transparent px-2 text-[14px] hover:border-border focus:border-fg/30 focus:bg-surface";
 
 /**
  * Tabla editable del registro. Horas, P.P, DESEMP y observación se editan; llegada,
@@ -87,11 +87,11 @@ export function RegistroTable({
 
   return (
     <div>
-      <p className="mb-2 text-[12px] text-muted sm:hidden">Desliza la tabla hacia los lados para ver y editar todas las columnas.</p>
+      <p className="mb-2 text-[13px] text-muted sm:hidden">Desliza la tabla hacia los lados para ver y editar todas las columnas.</p>
       <TablaDesplazable className="-mx-4 sm:mx-0">
-        <table className="w-full min-w-[980px] border-collapse text-[13px]">
+        <table className="w-full min-w-[980px] border-collapse text-[14px]">
           <thead>
-            <tr className="border-b border-border text-left text-[11px] uppercase tracking-[0.06em] text-muted">
+            <tr className="border-b border-border text-left text-[12px] uppercase tracking-[0.06em] text-muted">
               <th className="w-8 py-2 pl-4 font-medium sm:pl-2">N°</th>
               <th className="py-2 font-medium">Nombre</th>
               <th className="w-16 py-2 font-medium">Cargo</th>
@@ -123,7 +123,7 @@ export function RegistroTable({
                         <Input className={cell} value={r.nombre} placeholder="Nombre completo" onChange={(e) => update(r.key, { nombre: e.target.value })} aria-label={`Nombre fila ${i + 1}`} />
                         <div className="grid grid-cols-2 gap-1">
                           <Input
-                            className={cx(cell, "tabular h-7 text-[12px]")}
+                            className={cx(cell, "tabular h-8 text-[13px]")}
                             inputMode="numeric"
                             value={r.cedula}
                             maxLength={15}
@@ -132,7 +132,7 @@ export function RegistroTable({
                             aria-label={`Cédula de ${r.nombre || `la fila ${i + 1}`}`}
                           />
                           <Input
-                            className={cx(cell, "tabular h-7 text-[12px]")}
+                            className={cx(cell, "tabular h-8 text-[13px]")}
                             inputMode="tel"
                             value={r.telefono}
                             maxLength={16}
