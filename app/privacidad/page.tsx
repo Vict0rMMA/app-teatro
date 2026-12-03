@@ -39,7 +39,7 @@ export default function PrivacidadPage() {
               administrar el acceso a la aplicación. También ve totales generales de uso (por ejemplo, cuántas planillas se generaron en el mes), nunca el
               contenido de las planillas, el personal, las horas ni los pagos de nadie.
             </li>
-            <li>Tu perfil: nombre completo, firma (imagen, opcional) y textos por defecto.</li>
+            <li>Tu perfil: nombre completo, cédula (opcional), firma (imagen, opcional) y textos por defecto. La cédula del perfil solo es visible para ti y no se incluye en las planillas.</li>
             <li>Tus horas: fecha, evento, lugar de trabajo, horario, horas y valor.</li>
             <li>
               Por cada evento: nombre, fecha, horarios, aforo, notas, evaluación, observaciones y la lista del personal con nombre,

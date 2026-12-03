@@ -7,7 +7,7 @@ import { useSession } from "@/components/auth-provider";
 import { ThemeToggle } from "@/components/theme";
 import { FirmaField } from "@/components/firma/firma-field";
 import { filenameFrom, saveBlob, usePlaces } from "@/components/hooks";
-import { IconCheck, IconDownload, IconLogout, IconPencil, IconPlus, IconTrash, IconX } from "@/components/icons";
+import { IconCheck, IconCopy, IconDownload, IconLogout, IconPencil, IconPlus, IconTrash, IconX } from "@/components/icons";
 import { useToast } from "@/components/toast";
 import { Button, Card, CardHeader, Field, Input, Modal, PageHeader, Textarea } from "@/components/ui";
 import { addPlace, deletePlace, placeInUse, renamePlace, setFirma, updateProfile } from "@/lib/data";
@@ -36,14 +36,18 @@ function PerfilCard() {
   const { user, profile } = useSession();
   const toast = useToast();
   const [nombre, setNombre] = useState(profile.nombre);
+  const [cedula, setCedula] = useState(profile.cedula ?? "");
   const [saving, setSaving] = useState(false);
+  const perfilSinCambios = nombre.trim() === profile.nombre && cedula.trim() === (profile.cedula ?? "");
 
   async function save(e: FormEvent) {
     e.preventDefault();
     if (nombre.trim().split(/\s+/).length < 2) return toast.error("Escribe tu nombre y al menos un apellido.");
+    const cedulaLimpia = cedula.trim();
+    if (cedulaLimpia && !/^\d{5,15}$/.test(cedulaLimpia)) return toast.error("La cédula debe tener entre 5 y 15 dígitos.");
     setSaving(true);
     try {
-      await updateProfile(user.uid, { nombre: nombre.trim() });
+      await updateProfile(user.uid, { nombre: nombre.trim(), cedula: cedulaLimpia || null });
       toast.success("Perfil actualizado");
     } catch {
       toast.error("No se pudo guardar el perfil");
@@ -52,15 +56,64 @@ function PerfilCard() {
     }
   }
 
+  async function copiarDato(valor: string, dato: string) {
+    try {
+      let copiado = false;
+      try {
+        await navigator.clipboard.writeText(valor);
+        copiado = true;
+      } catch {
+        const area = document.createElement("textarea");
+        area.value = valor;
+        try {
+          document.body.appendChild(area);
+          area.select();
+          copiado = document.execCommand("copy");
+        } finally {
+          area.remove();
+        }
+      }
+      if (!copiado) throw new Error("El navegador no permitió copiar.");
+      toast.success(`${dato} copiado`);
+    } catch {
+      toast.error(`No se pudo copiar ${dato.toLowerCase()}`, "Revisa los permisos del portapapeles del navegador.");
+    }
+  }
+
   return (
     <Card>
-      <CardHeader title="Perfil" description="Tu nombre y tu firma aparecen en LLAVES, COLILLAS y EVALUACIÓN." />
+      <CardHeader title="Perfil" description="Tu nombre y tu firma aparecen en LLAVES, COLILLAS y EVALUACIÓN. La cédula queda guardada solo en tu perfil." />
       <div className="grid gap-5 p-4 sm:p-5">
         <form onSubmit={save} className="flex flex-col gap-3 sm:flex-row sm:items-end">
           <Field label="Nombre completo" hint="Igual que en los registros de personal, para encontrar tu fila automáticamente." className="flex-1">
-            {(id) => <Input id={id} value={nombre} onChange={(e) => setNombre(e.target.value)} />}
+            {(id) => (
+              <div className="flex gap-2">
+                <Input id={id} autoComplete="name" maxLength={120} value={nombre} onChange={(e) => setNombre(e.target.value)} />
+                <Button type="button" size="sm" icon={<IconCopy />} disabled={!nombre.trim()} onClick={() => void copiarDato(nombre.trim(), "Nombre")}>
+                  Copiar
+                </Button>
+              </div>
+            )}
           </Field>
-          <Button type="submit" variant="primary" loading={saving} disabled={nombre.trim() === profile.nombre}>
+          <Field label="Cédula" hint="Solo se guarda en tu perfil; no aparece en las planillas." className="flex-1">
+            {(id) => (
+              <div className="flex gap-2">
+                <Input
+                  id={id}
+                  inputMode="numeric"
+                  autoComplete="off"
+                  maxLength={15}
+                  value={cedula}
+                  onChange={(e) => setCedula(e.target.value)}
+                  placeholder="Número de cédula"
+                />
+                <Button type="button" size="sm" icon={<IconCopy />} disabled={!cedula.trim()} onClick={() => void copiarDato(cedula.trim(), "Cédula")}>
+                  Copiar
+                </Button>
+              </div>
+            )}
+          </Field>
+          <Button type="submit" variant="primary" loading={saving} disabled={perfilSinCambios}>
             Guardar
           </Button>
         </form>

@@ -46,8 +46,9 @@ service cloud.firestore {
     }
     // Firma: PNG en base64 (máx. 150 KB ≈ 205.000 caracteres).
     function validProfile(d) {
-      return d.keys().hasOnly(['nombre', 'firma', 'defaults', 'privacidadAceptadaEn', 'createdAt', 'updatedAt'])
+      return d.keys().hasOnly(['nombre', 'cedula', 'firma', 'defaults', 'privacidadAceptadaEn', 'createdAt', 'updatedAt'])
         && d.nombre is string && d.nombre.size() > 0 && d.nombre.size() <= 120
+        && (!('cedula' in d) || d.cedula == null || (d.cedula is string && d.cedula.matches('^[0-9]{5,15}$')))
         && (!('firma' in d) || d.firma == null || (d.firma is string && d.firma.size() <= 205000))
         && (!('defaults' in d) || d.defaults is map);
     }

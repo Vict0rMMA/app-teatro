@@ -19,6 +19,7 @@ npm test                     # parsers, cálculo y generación de planillas
 ## Costo cero (Spark)
 
 - No se usa Firebase Storage. La firma se guarda como PNG en base64 en `users/{uid}.firma` (máx. 150 KB, recortada y comprimida en el navegador).
+- El perfil puede guardar opcionalmente la cédula del coordinador en `users/{uid}.cedula`; solo el titular puede leerla y no se incluye en las planillas.
 - Los .docx no se guardan: el evento guarda sus datos (aforo, horas, notas, evaluación, personal sin cédula ni teléfono) y los archivos se regeneran al descargar.
 - El REGISTRO completo (con cédulas y teléfonos) se entrega una sola vez al generar; en el historial se regenera sin esos datos.
 - Login: Google y correo/contraseña. Sin SMS.

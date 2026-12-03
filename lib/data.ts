@@ -24,6 +24,7 @@ import { DEFAULTS, LUGARES_INICIALES, type Defaults, type GenerateInput } from "
 
 export interface Profile {
   nombre: string;
+  cedula?: string | null;
   /** PNG en base64 (máx. 150 KB) */
   firma: string | null;
   defaults?: Partial<Defaults>;
