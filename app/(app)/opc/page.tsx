@@ -38,6 +38,10 @@ import { diffHoras, formatMiles, normalize, parseHora } from "@/lib/format";
 import type { PaginaGeo, Trazo } from "@/lib/general/completar";
 import { similitud } from "@/lib/general/emparejar";
 import { fechaOpc, horaOpc, horasOpc, valorOpc, fechaLeida } from "@/lib/opc/formato";
+import { horaLeida } from "@/lib/consolidado/opc-hoja";
+import { hora12, horasEntre } from "@/lib/consolidado/normalizar";
+import { nombreLeido } from "@/lib/consolidado/directorio";
+import { fromMin, toMin } from "@/lib/registro/calculo";
 import { trazosHojaOpc, type CampoOpc } from "@/lib/opc/hoja";
 import { OPC } from "@/lib/opc/plantillas";
 import type { PaginaHoja } from "@/lib/opc/hoja-navegador";
@@ -508,10 +512,7 @@ export default function PlanillaOpcPage() {
       // El coordinador primero en la lista (en la hoja queda donde lo escribieron).
       setPersonal(personas);
       setSemilla(Math.floor(Math.random() * 2 ** 31));
-      if (!personas.length)
-        setError(
-          "La hoja no tiene filas por llenar: o está vacía o todas ya traen horas.",
-        );
+      // Hoja ya llena: no es un error; abajo se ven sus filas y la hoja tal cual.
     } catch (e) {
       setHoja(null);
       setPaginas(null);
@@ -541,6 +542,37 @@ export default function PlanillaOpcPage() {
       (a, p) => a + p.filas.filter((f) => f.conNombre && f.yaLlena).length,
       0,
     ) ?? 0;
+  const filasLlenas = useMemo(
+    () =>
+      (paginas ?? []).flatMap((pg) =>
+        pg.filas.flatMap((f, j) =>
+          f.conNombre && f.yaLlena
+            ? [
+                {
+                  n: f.n,
+                  nombre: nombreLeido(pg.nombres[j] || ""),
+                  ...lecturaFila(pg.celdas?.[j] ?? {}, horaCitacion, horaFin),
+                },
+              ]
+            : [],
+        ),
+      ),
+    [paginas, horaCitacion, horaFin],
+  );
+  // Hoja ya llena (nada por escribir): la vista previa es la hoja tal cual.
+  const [previaOriginal, setPreviaOriginal] = useState<string[] | null>(null);
+  useEffect(() => {
+    setPreviaOriginal(null);
+    if (!hoja || !paginas || personal.length > 0) return;
+    let vigente = true;
+    void import("@/lib/general/navegador")
+      .then(({ vistaPrevia }) => vistaPrevia(hoja.bytes))
+      .then((imgs) => vigente && setPreviaOriginal(imgs))
+      .catch(() => undefined);
+    return () => {
+      vigente = false;
+    };
+  }, [hoja, paginas, personal.length]);
   const sinFirma = conHoja
     ? personal.filter(
         (p) =>
@@ -1558,9 +1590,51 @@ export default function PlanillaOpcPage() {
                     ? "Solo cambia el horario de quien llegó o se fue a otra hora."
                     : "Horas y valor se calculan solos. Marca «Coord.» en tu fila."}
                 </p>
+                {conHoja && filasLlenas.length > 0 && (
+                  <div className="mt-4 rounded-box border border-border bg-surface">
+                    <p className="border-b border-border px-4 py-2.5 text-[13px]">
+                      <span className="font-bold">
+                        {filasLlenas.length} {filasLlenas.length === 1 ? "fila ya llena" : "filas ya llenas"} en la hoja
+                      </span>
+                      <span className="text-muted"> · se dejan como están. Para pasarlas al consolidado, sube esta hoja en Consolidado.</span>
+                    </p>
+                    <div className="overflow-x-auto">
+                      <table className="w-full min-w-[520px] text-left text-[13px]">
+                        <thead className="text-[11px] uppercase tracking-[0.05em] text-muted">
+                          <tr>
+                            {["N°", "Nombre", "Llegada", "Salida", "Horas", "Valor"].map((h) => (
+                              <th key={h} className="px-3 py-2 font-bold">
+                                {h}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border">
+                          {filasLlenas.map((f) => (
+                            <tr key={`${f.n}-${f.nombre}`}>
+                              <td className="tabular px-3 py-2 text-faint">{f.n}</td>
+                              <td className="px-3 py-2 font-bold">{f.nombre || <span className="font-normal text-muted">(sin leer)</span>}</td>
+                              <td className={cx("tabular px-3 py-2", f.llegadaSupuesta && "text-muted")} title={f.llegadaSupuesta ? "No se leyó: es la citación" : undefined}>
+                                {f.llegada}
+                              </td>
+                              <td className={cx("tabular px-3 py-2", f.salidaSupuesta && "text-muted")} title={f.salidaSupuesta ? "No se leyó: es la finalización" : undefined}>
+                                {f.salida}
+                              </td>
+                              <td className="tabular px-3 py-2">{f.horas}</td>
+                              <td className={cx("tabular px-3 py-2", f.valorSupuesto && "text-muted")} title={f.valorSupuesto ? "Calculado con las horas (lo escrito no se leyó bien)" : undefined}>
+                                {f.valor}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
                 <div
                   className={cx(
                     "mt-4 hidden gap-2 px-0.5 text-[11px] font-bold uppercase tracking-[0.05em] text-muted lg:grid",
+                    conHoja && !personal.length && "!hidden",
                     conHoja
                       ? "grid-cols-[1.9fr_1.2fr_1.2fr_0.5fr_0.8fr]"
                       : "grid-cols-[1.7fr_1.1fr_1.1fr_0.95fr_0.95fr_0.6fr_0.9fr_36px]",
@@ -1884,10 +1958,25 @@ export default function PlanillaOpcPage() {
               <h2 className="hidden text-[17px] font-bold lg:block">
                 Vista previa
               </h2>
-              {!(conHoja && personal.length > 0) && (
+              {!conHoja && (
                 <p className="mt-1 hidden text-[13px] text-muted lg:block">
                   Aparece cuando subas la hoja firmada.
                 </p>
+              )}
+              {conHoja && personal.length === 0 && (
+                <div className="mt-3">
+                  <p className="mb-2 text-[13px] text-muted">La hoja tal como está (no hay filas por llenar).</p>
+                  {previaOriginal ? (
+                    <div className="space-y-3">
+                      {previaOriginal.map((src, i) => (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img key={i} src={src} alt={`Hoja ${i + 1}`} className="w-full rounded-box border border-border bg-white" />
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-[13px] text-muted">Cargando la hoja…</p>
+                  )}
+                </div>
               )}
               {conHoja && personal.length > 0 && (
                 <div className="mt-6 lg:mt-3">
@@ -2507,4 +2596,44 @@ function Celda({
       {children}
     </div>
   );
+}
+
+/**
+ * Lo que dice una fila ya llena, en limpio: horas como "8:00 AM", horas en número y valor en pesos. Lo que
+ * Goodnotes no leyó se muestra con el horario del encabezado (en gris) o "—".
+ */
+function lecturaFila(c: Partial<Record<string, string>>, citacion: string, fin: string) {
+  const ll = horaLeida(c.llegada)?.hhmm;
+  const llegada = ll ?? citacion;
+  const escritas = Number((c.horas ?? "").replace(",", ".").replace(/[^\d.]/g, ""));
+  const porColumna = escritas > 0 && escritas <= 16 ? escritas : null;
+  const digitos = (c.valor ?? "").replace(/\D/g, "");
+  // valor pagado → horas (a 10.000 o 11.000 la hora)
+  const v = digitos.length >= 4 ? Number(digitos) : null;
+  const porValor = v ? [10_000, 11_000].map((t) => v / t).find((h) => h > 0 && h <= 16 && Math.abs(h * 2 - Math.round(h * 2)) < 0.02) ?? null : null;
+  // Salida: de sus lecturas posibles ("/1:00 PM" puede ser 11 o 12), la que da un turno razonable y cuadra con las horas
+  const sal = horaLeida(c.salida);
+  const objetivo = porColumna ?? porValor;
+  const ops = sal && llegada ? sal.opciones.filter((o) => horasEntre(llegada, o) <= 12) : [];
+  let sa = (objetivo != null ? ops.find((o) => Math.abs(horasEntre(llegada, o) - objetivo) < 0.01) : undefined) ?? ops[0] ?? sal?.hhmm;
+  // Sin salida leída pero con horas: llegada + horas
+  if (!sa && llegada && objetivo != null) sa = fromMin(toMin(llegada) + objetivo * 60);
+  const salida = sa ?? fin;
+  const horas = porColumna ?? (llegada && salida ? horasEntre(llegada, salida) : null);
+  return {
+    llegada: llegada ? hora12(llegada) : "—",
+    salida: salida ? hora12(salida) : "—",
+    llegadaSupuesta: !ll && !!citacion,
+    salidaSupuesta: !sal && !(objetivo != null && llegada) && !!fin,
+    horas: horas != null ? String(horas).replace(".", ",") : "—",
+    ...valorDeFila(v, horas),
+  };
+}
+
+/** Valor leído si cuadra con las horas (a 10.000 u 11.000); si no, el de las horas a 10.000, marcado como calculado. */
+function valorDeFila(v: number | null, horas: number | null) {
+  const pesos = (n: number) => `$${n.toLocaleString("es-CO")}`;
+  if (horas == null) return { valor: v ? pesos(v) : "—", valorSupuesto: false };
+  if (v && [10_000, 11_000].some((t) => Math.abs(v - horas * t) < 1)) return { valor: pesos(v), valorSupuesto: false };
+  return { valor: pesos(Math.round(horas * 10_000)), valorSupuesto: true };
 }
