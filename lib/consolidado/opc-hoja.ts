@@ -110,6 +110,8 @@ export function filasDeHojaOpc(
   const cuenta = cat?.cuenta ?? "";
 
   const out: Fila[] = [];
+  // filas que quedaron de coordinador solo por el valor leído (un 80.000 mal leído como 88.000 las vuelve coordinador)
+  const coordPorValor = new Set<number>();
   const alternativas = new Map<number, number>();
   paginas.forEach((pg, p) =>
     pg.filas.forEach((f, i) => {
@@ -156,7 +158,9 @@ export function filasDeHojaOpc(
       // Si las horas salieron de la columna o del valor, la salida es llegada + horas.
       if (horas != null && inicio && (!igual(horas, porHorario) || !sa)) final = fromMin(toMin(inicio) + horas * 60);
       // Coordinador: quien firma como coordinador, o le pagaron a tarifa de coordinador.
-      const labor: Labor = (coordinador && similitud(nombre, coordinador) >= 0.6) || valor?.coordinador ? "Coordinador" : "Logístico";
+      const firmaComoCoordinador = !!coordinador && similitud(nombre, coordinador) >= 0.6;
+      const labor: Labor = firmaComoCoordinador || valor?.coordinador ? "Coordinador" : "Logístico";
+      if (!firmaComoCoordinador && valor?.coordinador) coordPorValor.add(out.length);
       const valorHora = tarifas[labor];
       out.push({
         nombre,
@@ -181,7 +185,7 @@ export function filasDeHojaOpc(
       if (otra != null) alternativas.set(out.length - 1, otra);
     }),
   );
-  return cuadrarConTotal(out, alternativas, paginas);
+  return ajustarLaborConTotal(cuadrarConTotal(out, alternativas, paginas), coordPorValor, paginas, tarifas);
 }
 
 const pesos = (n: number) => `$${Math.round(n).toLocaleString("es-CO")}`;
@@ -225,4 +229,31 @@ function cuadrarConTotal(filas: Fila[], alternativas: Map<number, number>, pagin
     out[0] = { ...out[0], lecturaDudosa: [out[0].lecturaDudosa, nota].filter(Boolean).join(" ") };
   }
   return out;
+}
+
+/**
+ * Si la suma no da con el total escrito, prueba pasar a logístico a quienes quedaron de coordinador solo
+ * por el valor leído; si alguna combinación cuadra exacto, se usa y se quita el aviso de la suma.
+ */
+function ajustarLaborConTotal(filas: Fila[], coordPorValor: Set<number>, paginas: HojaOpcLeida[], tarifas: Tarifas): Fila[] {
+  const escritos = paginas.map((p) => (p.totalEscrito ?? "").replace(/\D/g, "")).filter((d) => d.length >= 4);
+  if (!escritos.length || !coordPorValor.size || tarifas.Coordinador === tarifas.Logístico) return filas;
+  const total = escritos.reduce((s, d) => s + Number(d), 0);
+  const suma = (fs: Fila[]) => fs.reduce((s, f) => s + (f.total ?? 0), 0);
+  if (suma(filas) === total) return filas;
+  const candidatas = [...coordPorValor].slice(0, 12);
+  for (let m = 1; m < 1 << candidatas.length; m++) {
+    const prueba = filas.map((f, i) => {
+      const k = candidatas.indexOf(i);
+      if (k < 0 || !(m & (1 << k)) || f.horas == null) return f;
+      return { ...f, labor: "Logístico", valorHora: tarifas.Logístico, total: Math.round(f.horas * tarifas.Logístico) };
+    });
+    if (suma(prueba) === total) {
+      // cuadra: se quita el aviso de "la suma no da" de la primera fila
+      const nota = (prueba[0].lecturaDudosa ?? "").replace(/La suma de esta planilla da[^.]*\.[^.]*\./, "").trim();
+      prueba[0] = { ...prueba[0], lecturaDudosa: nota || undefined };
+      return prueba;
+    }
+  }
+  return filas;
 }

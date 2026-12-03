@@ -66,3 +66,23 @@ export function corregirConConocidas(leidas: Fila[], conocidas: Fila[]): { filas
   });
   return { filas, corregidas };
 }
+
+/**
+ * Dos lecturas de la misma hoja (Gemini y Goodnotes): para cada persona, si las cédulas no coinciden se
+ * deja la primera y se marca la fila con las dos opciones. Si una lectura no trae cédula, se usa la otra.
+ */
+export function contrastarCedulas(filas: Fila[], otras: Fila[]): Fila[] {
+  return filas.map((f) => {
+    let mejor: { o: Fila; s: number } | null = null;
+    for (const o of otras) {
+      const s = similitud(f.nombre, o.nombre);
+      if (!mejor || s > mejor.s) mejor = { o, s };
+    }
+    if (!mejor || mejor.s < 0.6) return f;
+    const otra = mejor.o.cedula;
+    if (!f.cedula && otra && !cedulaDudosa(otra)) return { ...f, cedula: otra };
+    if (!otra || otra === f.cedula || cedulaDudosa(otra)) return f;
+    const nota = `La cédula se lee como ${f.cedula} o ${otra}: confírmala con la planilla.`;
+    return { ...f, lecturaDudosa: [f.lecturaDudosa, nota].filter(Boolean).join(" ") };
+  });
+}

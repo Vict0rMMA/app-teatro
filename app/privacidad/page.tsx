@@ -49,7 +49,9 @@ export default function PrivacidadPage() {
               Consolidado (solo cuentas con ese permiso): el catálogo de dependencias (nombre, otras formas de escribirlo, centro de costos,
               cuenta y proyecto), el valor hora de cada labor y qué dependencia corresponde a cada evento. Las filas del consolidado se arman
               en tu equipo. Para no perder el avance se guardan en ese equipo hasta 12 horas, sin cédulas; las cédulas solo están en
-              memoria mientras trabajas y en los archivos que descargas. Nunca van a nuestros servidores.
+              memoria mientras trabajas y en los archivos que descargas. Nunca se guardan en nuestros servidores.
+              Las planillas OPC y SLYA escritas a mano que subes ahí se leen con Gemini (Google) para reconocer la letra: se envía la
+              imagen de la hoja solo para esa lectura y no se guarda.
             </li>
           </ul>
           <p className="mt-3">

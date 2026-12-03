@@ -532,6 +532,82 @@ describe("borrador del equipo", () => {
   });
 });
 
+describe("lectura de planillas (Gemini)", () => {
+  it("normaliza el JSON y arma la OPC con las mismas reglas", async () => {
+    const { normalizarLectura, filasDeLectura } = await import("@/lib/consolidado/lectura");
+    const l = normalizarLectura(
+      "```json\n" +
+        JSON.stringify({
+          tipo: "opc",
+          encabezado: { evento: "Feria de Prueba", dependencia: "Coordinación de Prueba Uno", fecha: "0710912026", horaCitacion: "8:00 AM", horaFin: "4:00 PM", coordinador: "Ana Prueba Uno" },
+          filas: [
+            { nombre: "Ana Prueba Uno", cedula: "1000000001", llegada: "8:00 AM", salida: "4:00 PM", horas: "8", valor: "88000" },
+            { nombre: "Beto Prueba Dos", cedula: "1000000002", llegada: "8:00 AM", salida: "12:00 PM", horas: "4", valor: "40000" },
+          ],
+          total: "128000",
+        }) +
+        "\n```",
+    )!;
+    const r = filasDeLectura(l, "Feria de Prueba.pdf", tarifas);
+    expect(r.map((f) => [f.nombre, f.cedula, f.labor, f.horas, f.total])).toEqual([
+      ["Ana Prueba Uno", "1000000001", "Coordinador", 8, 88000],
+      ["Beto Prueba Dos", "1000000002", "Logístico", 4, 40000],
+    ]);
+    expect(r[0].fecha).toBe("2026-09-07");
+    expect(normalizarLectura("no es json")).toBeNull();
+  });
+
+  it("SLYA: una fila por evento del coordinador", async () => {
+    const { filasDeLectura } = await import("@/lib/consolidado/lectura");
+    const r = filasDeLectura(
+      {
+        tipo: "slya",
+        encabezado: { dependencia: "Coordinación de Prueba Uno", proyecto: "9999999", centroCostos: "23035000", coordinador: "ana prueba uno", cedulaCoordinador: "" },
+        filas: [{ evento: "Evento de prueba", fecha: "23/11/2026", llegada: "4:30 PM", salida: "11:30 PM", horas: "7", valor: "77.000" }],
+      },
+      "SLYA.pdf",
+      tarifas,
+    );
+    expect(r).toHaveLength(1);
+    expect(r[0]).toMatchObject({ nombre: "Ana Prueba Uno", labor: "Coordinador", fecha: "2026-11-23", inicio: "16:30", final: "23:30", horas: 7, total: 77000, evento: "Evento de prueba" });
+    expect(r[0].lecturaDudosa).toContain("cédula del coordinador");
+  });
+});
+
+describe("labor y cédulas con dos lecturas", () => {
+  it("el total escrito corrige un valor mal leído que volvía coordinador a un logístico", async () => {
+    const { filasDeHojaOpc } = await import("@/lib/consolidado/opc-hoja");
+    const hoja = {
+      filas: [{ conNombre: true }, { conNombre: true }, { conNombre: true }],
+      nombres: ["Ana Prueba Uno", "Beto Prueba Dos", "Caro Prueba Tres"],
+      celdas: [
+        { llegada: "8:00 AM", salida: "12:00 PM", horas: "4", valor: "44000" }, // coordinadora de verdad
+        { llegada: "8:00 AM", salida: "4:00 PM", horas: "8", valor: "88000" }, // dice 80.000: mal leído
+        { llegada: "8:00 AM", salida: "4:00 PM", horas: "8", valor: "80000" },
+      ],
+      textosEncabezado: { horaCitacion: "8:00 AM", horaFin: "4:00 PM", fecha: "07/09/2026" },
+      totalEscrito: "204000",
+    };
+    const r = filasDeHojaOpc([hoja], "x.pdf", tarifas);
+    expect(r.map((f) => [f.labor, f.total])).toEqual([
+      ["Coordinador", 44000],
+      ["Logístico", 80000],
+      ["Logístico", 80000],
+    ]);
+    expect(r[0].lecturaDudosa ?? "").not.toContain("total escrito");
+  });
+
+  it("si dos lecturas dan otra cédula, la fila queda marcada con las dos", async () => {
+    const { contrastarCedulas } = await import("@/lib/consolidado/directorio");
+    const r = contrastarCedulas([fila({ nombre: "Ana Prueba Uno", cedula: "1000000741" }), fila({ nombre: "Beto Prueba Dos", cedula: "" })], [
+      fila({ nombre: "Ana Prueba Uno", cedula: "1000000761" }),
+      fila({ nombre: "Beto Prueba Dos", cedula: "1000000002" }),
+    ]);
+    expect(r[0].lecturaDudosa).toContain("1000000741 o 1000000761");
+    expect(r[1].cedula).toBe("1000000002");
+  });
+});
+
 describe("plantilla", () => {
   it("14 columnas, lista en LABOR y formatos", async () => {
     const wb = new ExcelJS.Workbook();
