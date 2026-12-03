@@ -5,7 +5,7 @@ import { isPng, renderRegistro } from "@/lib/docx/planillas";
 import { adminDb } from "@/lib/firebase/admin";
 import { mensajeWhatsapp, nombresArchivo, normalize, titleCase } from "@/lib/format";
 import type { EventoGuardado, StaffGuardado } from "@/lib/planillas-evento";
-import { MAX_UPLOAD_BYTES, parseRegistro, RegistroError } from "@/lib/registro";
+import { MAX_UPLOAD_BYTES, mergeRegistroRows, parseRegistro, RegistroError } from "@/lib/registro";
 import { calcularRegistro } from "@/lib/registro/calculo";
 import { fillRegistroDocx, type RegistroPersona } from "@/lib/registro/docx";
 import { FIRMA_MAX_BYTES, generateSchema, withDefaults } from "@/lib/schemas";
@@ -86,12 +86,7 @@ export async function POST(req: Request) {
         } else {
           // PDF: cédulas y teléfonos se leen en memoria para pasarlos al registro nuevo.
           const leido = await parseRegistro(original.name, buf);
-          const pool = leido.staff.map((s) => ({ s, used: false }));
-          const conDatos = personas.map((p) => {
-            const m = pool.find((x) => !x.used && normalize(x.s.nombre) === normalize(p.nombre));
-            if (m) m.used = true;
-            return m ? { ...p, cedula: m.s.cedula, telefono: m.s.telefono, ubi: p.ubi || m.s.ubi, cc: p.cc || m.s.cc } : p;
-          });
+          const conDatos = mergeRegistroRows(personas, leido.staff);
           registro = renderRegistro({ ...datosRegistro, personas: conDatos });
         }
       } catch (err) {

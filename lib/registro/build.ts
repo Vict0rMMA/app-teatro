@@ -99,3 +99,23 @@ export function sanitizeRegistro(r: Registro): Registro<StaffRow> {
     staff: r.staff.map(({ cedula: _c, telefono: _t, ...rest }) => rest),
   };
 }
+
+/** Reincorpora los datos sensibles leídos del archivo, usando los ingresados para reemplazarlos si existen. */
+export function mergeRegistroRows<T extends { nombre: string; cedula?: string; telefono?: string; ubi?: string; cc?: string }>(
+  personas: T[],
+  staff: StaffRowRaw[],
+): T[] {
+  const pool = staff.map((s) => ({ s, used: false }));
+  return personas.map((p) => {
+    const match = pool.find((x) => !x.used && normalize(x.s.nombre) === normalize(p.nombre));
+    if (!match) return p;
+    match.used = true;
+    return {
+      ...p,
+      cedula: p.cedula || match.s.cedula,
+      telefono: p.telefono || match.s.telefono,
+      ubi: p.ubi || match.s.ubi,
+      cc: p.cc || match.s.cc,
+    };
+  });
+}

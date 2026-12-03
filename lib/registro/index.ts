@@ -15,4 +15,4 @@ export async function parseRegistro(fileName: string, buffer: Buffer): Promise<R
 }
 
 export * from "./types";
-export { sanitizeRegistro } from "./build";
+export { mergeRegistroRows, sanitizeRegistro } from "./build";

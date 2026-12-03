@@ -18,7 +18,7 @@ import { getPlanillaParaEditar } from "@/lib/data";
 import { diffHoras, duracionCampo, fechaWhatsapp, findBestNameMatch, formatCOP, formatMiles, hora12, isIsoDate, parseDuracion, formatDuracion } from "@/lib/format";
 import { calcularRegistro, fromMin, HORAS_BASE, horasBase, mensajeSupuestas, prepararPersonal, salidaSugerida, toMin } from "@/lib/registro/calculo";
 import type { Registro, StaffRow } from "@/lib/registro/types";
-import { guardarRegistro, base64ToBlob } from "@/lib/registro-memoria";
+import { guardarRegistro, leerRegistro, base64ToBlob } from "@/lib/registro-memoria";
 import { borrarBorrador, guardarBorrador, leerBorrador } from "@/lib/borrador";
 import { withDefaults, type GenerateInput } from "@/lib/schemas";
 
@@ -95,6 +95,7 @@ export default function NuevaPlanillaPage() {
   // Ya existe una planilla del mismo evento y fecha: se pregunta qué hacer.
   const [existe, setExiste] = useState<{ nombre: string } | null>(null);
   const formTop = useRef<HTMLDivElement>(null);
+  const registroOriginalInput = useRef<HTMLInputElement>(null);
 
   // ---- Borrador: lo que se está llenando sobrevive a recargar o cerrar la pestaña ----
   const claveBorrador = `nueva-planilla:${user.uid}`;
@@ -145,6 +146,8 @@ export default function NuevaPlanillaPage() {
     const p = await getPlanillaParaEditar(id, user.uid).catch(() => null);
     if (!p) return toast.error("No se pudo abrir la planilla", "Puede que ya no exista. Revisa el Historial.");
     const ev = p.evento;
+    const registroPrevio = leerRegistro(id);
+    const archivo = registroPrevio ? new File([registroPrevio.blob], registroPrevio.name, { type: registroPrevio.blob.type }) : null;
     const personas: PersonaDraft[] = p.staff.map((s) => ({
       ...nuevaPersona(),
       nombre: s.nombre,
@@ -165,6 +168,7 @@ export default function NuevaPlanillaPage() {
     const base = horasBase(p.staff.map((s) => ({ cargo: s.cargo, llegada: s.llegada, salida: s.salida, horas: s.horas, pp: s.pp, desempeno: s.desempeno })));
     start(
       {
+        archivo,
         evento: ev.evento,
         fecha: ev.fecha,
         horaEvento: ev.horaEvento,
@@ -326,6 +330,13 @@ export default function NuevaPlanillaPage() {
 
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setDraft((d) => (d ? { ...d, [k]: v } : d));
   const setM = (patch: Partial<MyHours>) => setMine((m) => (m ? { ...m, ...patch } : m));
+  function adjuntarRegistroOriginal(file?: File) {
+    if (!file) return;
+    if (!/\.(docx|pdf)$/i.test(file.name)) return toast.error("Archivo no válido", "Elige el registro original en formato .docx o .pdf.");
+    if (!file.size || file.size > 10 * 1024 * 1024) return toast.error("Archivo no válido", "El registro debe pesar entre 1 byte y 10 MB.");
+    set("archivo", file);
+    toast.success("Registro original adjuntado", "Sus cédulas y celulares se usarán al generar, sin guardarse.");
+  }
 
   // Horas base: las filas en automático siguen A = base, AC = base + 1, C = base + 2.
   const baseNum = draft ? parseDuracion(draft.base) ?? 0 : HORAS_BASE;
@@ -399,8 +410,9 @@ export default function NuevaPlanillaPage() {
         ubi: p.ubi,
         cc: p.cc,
         salida: p.salida || null,
-        // Cédula y celular solo de quien se agregó a mano: van al REGISTRO descargado y no se guardan.
-        ...(p.delArchivo ? {} : { cedula: p.cedula ?? "", telefono: p.telefono ?? "" }),
+        // Solo se envían para incluirlos en el REGISTRO descargado; el servidor no los guarda.
+        cedula: p.cedula,
+        telefono: p.telefono,
       })),
       workLog: mine.guardar
         ? filaIdx >= 0
@@ -606,6 +618,28 @@ export default function NuevaPlanillaPage() {
                 Cambiar archivo
               </button>
             </div>
+            {editando && (
+              <div className="mt-3 flex flex-wrap items-center gap-3 text-[13px]">
+                <input
+                  ref={registroOriginalInput}
+                  type="file"
+                  accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                  className="hidden"
+                  onChange={(e) => {
+                    adjuntarRegistroOriginal(e.target.files?.[0]);
+                    e.target.value = "";
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => registroOriginalInput.current?.click()}
+                  className="font-medium text-brand underline underline-offset-2"
+                >
+                  {draft.archivo ? "Cambiar registro original" : "Adjuntar registro original"}
+                </button>
+                <span className="text-muted">Para recuperar cédulas y celulares; el archivo no se guarda.</span>
+              </div>
+            )}
             {manualReason && (
               <Notice className="mt-4">
                 <p className="font-medium">No se pudo leer el archivo automáticamente.</p>

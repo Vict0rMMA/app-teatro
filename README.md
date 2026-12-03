@@ -69,7 +69,7 @@ node scripts/build-templates.mjs ruta/a/originales   # LLAVES, COLILLAS, EVALUAC
 - SALIDA igual para todos = la escrita en el registro o citación + horas base (editable). LLEGADA = SALIDA − horas.
 - VALOR = horas × valor por hora (Ajustes, por defecto $10.000). P.P y DESEMP = 5 por defecto.
 - UBI: letra → ubicación en Ajustes (por ejemplo, UBI S = Seguidores). Solo informa; no cambia horas ni pagos. No confundir la UBI S con el cargo S de seguidor, que suma una hora.
-- Nombre, cédula, teléfono, UBI y cargo del archivo no se modifican.
+- Nombre, UBI y cargo del archivo no se modifican. Puedes completar la cédula y el teléfono para el REGISTRO descargado; esos datos no se guardan en la app.
 
 ## Pruebas manuales del lienzo de firma
 

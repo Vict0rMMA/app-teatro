@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { fitInBox, generarPlanillas, imageSize, renderRegistro, type PlanillaInput } from "@/lib/docx/planillas";
 import { paragraphsText } from "@/lib/docx/xml";
 import { mensajeWhatsapp, nombresArchivo } from "@/lib/format";
-import { parseRegistro } from "@/lib/registro";
+import { mergeRegistroRows, parseRegistro } from "@/lib/registro";
 import { calcularRegistro, prepararPersonal } from "@/lib/registro/calculo";
 import { fillRegistroDocx, type RegistroPersona } from "@/lib/registro/docx";
 
@@ -191,6 +191,15 @@ describe("REGISTRO", () => {
     void totals;
   });
 
+  it("aplica cédula y teléfono ingresados a las filas existentes", async () => {
+    const { personas, totals } = await personasDesde("registro-red-de-escuelas.docx");
+    const editadas = personas.map((p, i) => (i === 0 ? { ...p, cedula: "9999999999", telefono: "3112223344" } : p));
+    const out = fillRegistroDocx(fx("registro-red-de-escuelas.docx"), editadas, totals);
+    const again = await parseRegistro("r.docx", out);
+    expect(again.staff[0]).toMatchObject({ cedula: "9999999999", telefono: "3112223344" });
+    expect(again.staff[1]).toMatchObject({ cedula: personas[1].cedula, telefono: personas[1].telefono });
+  });
+
   it("un registro ya completo y sin cambios queda idéntico", async () => {
     const { personas, totals } = await personasDesde("registro-red-de-escuelas.docx");
     const out = fillRegistroDocx(fx("registro-red-de-escuelas.docx"), personas, totals);
@@ -206,6 +215,16 @@ describe("REGISTRO", () => {
     expect(again.staff).toHaveLength(23);
     expect(again.staff[0]).toMatchObject({ nombre: "Coordinador Ejemplo", cedula: "1000000001", telefono: "3000000001", horas: 6, valor: 60000 });
     expect(paragraphsText(new PizZip(out).file("word/document.xml")!.asText())).not.toMatch(/\{\{/);
+  });
+
+  it("usa cédula y teléfono ingresados y recupera los demás desde el PDF original", async () => {
+    const { r, personas, totals } = await personasDesde("registro-ejemplo.pdf");
+    const editadas = personas.map((p, i) => (i === 0 ? { ...p, cedula: "9999999999", telefono: "3112223344" } : p));
+    const conDatos = mergeRegistroRows(editadas, r.staff);
+    const out = renderRegistro({ evento: r.evento, fecha: r.fecha!, horaCitacion: r.horaCitacion!, horaEvento: r.horaEvento!, personas: conDatos, totals });
+    const again = await parseRegistro("r.docx", out);
+    expect(again.staff[0]).toMatchObject({ cedula: "9999999999", telefono: "3112223344" });
+    expect(again.staff[1]).toMatchObject({ cedula: r.staff[1].cedula, telefono: r.staff[1].telefono });
   });
 });
 

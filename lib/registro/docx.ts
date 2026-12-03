@@ -164,7 +164,7 @@ function display(col: Column, r: RegistroPersona, n: number): string | null {
   }
 }
 
-/** Columnas que el coordinador puede cambiar; las demás (nombre, cédula, teléfono, UBI, cargo, C.C) se respetan. */
+/** Columnas editables; cédula y teléfono solo se escriben si se ingresaron para esta descarga. */
 const EDITABLES: Column[] = ["n", "llegada", "salida", "horas", "valor", "pp", "desempeno", "observacion"];
 
 function rewriteRow(tr: string, colMap: Map<number, Column>, r: RegistroPersona, n: number, cols: Column[]): string {
@@ -224,7 +224,10 @@ export function fillRegistroDocx(
     const match = dataRows.find((d) => !used.has(d.i) && d.key === key);
     if (match) {
       used.add(match.i);
-      return rewriteRow(match.xml, colMap, p, idx + 1, EDITABLES);
+      const cols = [...EDITABLES];
+      if (p.cedula) cols.push("cedula");
+      if (p.telefono) cols.push("telefono");
+      return rewriteRow(match.xml, colMap, p, idx + 1, cols);
     }
     // Persona nueva: copia de la primera fila con todas las celdas reescritas.
     return rewriteRow(dataRows[0].xml, colMap, p, idx + 1, allCols);
