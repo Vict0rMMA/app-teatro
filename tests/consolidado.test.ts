@@ -227,6 +227,51 @@ describe("armar e importar", () => {
     a.forEach((f, i) => expect(f.labor).toBe(cargos[i] === "A" || !cargos[i] ? "Logístico" : "Coordinador"));
   });
 
+  it("REGISTRO sin cargos: la coordinación se deduce por las horas y se marca", () => {
+    const persona = (nombre: string, horas: number) => ({
+      n: 0,
+      nombre,
+      cedula: "",
+      telefono: "",
+      ubi: "",
+      llegada: null,
+      salida: "22:30",
+      horas,
+      valor: null,
+      cargo: "" as const,
+      pp: "",
+      desempeno: "",
+      cc: "",
+      observacion: "",
+    });
+    const reg = {
+      evento: "Evento Prueba",
+      fecha: "2026-10-06",
+      fechaTexto: "",
+      horaCitacion: "18:30",
+      horaEvento: "19:00",
+      staff: [persona("Ana Coordina", 6), persona("Beto Apoyo", 5), persona("Caro Uno", 4), persona("Dora Dos", 4), persona("Eva Tres", 4)],
+      warnings: [],
+    };
+    const r = filasDeRegistro(reg, "r.docx", tarifas);
+    expect(r.map((f) => [f.labor, f.valorHora, f.inicio])).toEqual([
+      ["Coordinador", 11000, "16:30"],
+      ["Coordinador", 11000, "17:30"],
+      ["Logístico", 10000, "18:30"],
+      ["Logístico", 10000, "18:30"],
+      ["Logístico", 10000, "18:30"],
+    ]);
+    expect(r[0].lecturaDudosa).toContain("no trae el cargo");
+    expect(r[2].lecturaDudosa).toBeUndefined();
+  });
+
+  it("el nombre mal leído se corrige con los apellidos de la persona guardada", async () => {
+    const { corregirConConocidas } = await import("@/lib/consolidado/directorio");
+    const base = [{ ...fila({ nombre: "Duvan Esteban Mora Quiroz", cedula: "1122334455" }), origen: { archivo: "Personas", fila: 0 } }];
+    const r = corregirConConocidas([fila({ nombre: "Dahin Estebar Mora Quiroz", cedula: "" })], base);
+    expect(r.filas[0]).toMatchObject({ nombre: "Duvan Esteban Mora Quiroz", cedula: "1122334455", corregidaCon: { fuente: "Personas" } });
+  });
+
   it("importación mixta: paquetes, plantilla sin _meta, columnas renombradas y registros", async () => {
     const docx = filasDeRegistro(await parseRegistro("registro-congreso.docx", muestra("registro-congreso.docx")), "registro-congreso.docx", tarifas);
     const pdf = filasDeRegistro(await parseRegistro("registro-red-de-escuelas.pdf", muestra("registro-red-de-escuelas.pdf")), "registro-red-de-escuelas.pdf", tarifas);

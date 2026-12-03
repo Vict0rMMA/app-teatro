@@ -82,6 +82,8 @@ export function corregirConConocidas(leidas: Fila[], conocidas: Fila[]): { filas
   const lista = [...personas.values()];
   let corregidas = 0;
   const filas = leidas.map((f) => {
+    // Única persona guardada con esos dos apellidos: se reconoce aunque el nombre se lea muy distinto (y se pide confirmar).
+    const porApellidos = lista.filter((p) => mismosApellidos(f.nombre, p.nombre));
     let mejor: { p: (typeof lista)[number]; s: number } | null = null;
     for (const p of lista) {
       const s = similitud(f.nombre, p.nombre);
@@ -90,13 +92,24 @@ export function corregirConConocidas(leidas: Fila[], conocidas: Fila[]): { filas
       // la cédula manda: igual o con 1–2 cifras mal leídas (o una de más o de menos), y un nombre que se parezca algo;
       // con los dos apellidos iguales basta que el primer nombre o la cédula se parezcan
       const puntaje =
-        d === 0 ? 2 + s : d <= 2 && (s >= 0.45 || apellidos) ? 1.5 + s : apellidos && (mismoPrimerNombre(f.nombre, p.nombre) || d <= 3) ? 1.2 + s : s;
+        d === 0
+          ? 2 + s
+          : d <= 2 && (s >= 0.45 || apellidos)
+            ? 1.5 + s
+            : apellidos && (mismoPrimerNombre(f.nombre, p.nombre) || d <= 3)
+              ? 1.2 + s
+              : apellidos && porApellidos.length === 1 && (!f.cedula || d <= 3)
+                ? 1 + s
+                : s;
       if (!mejor || puntaje > mejor.s) mejor = { p, s: puntaje };
     }
     if (mejor && mejor.s >= 0.72) {
       const cambio = mejor.p.nombre !== f.nombre || (!!mejor.p.cedula && mejor.p.cedula !== f.cedula);
       if (cambio) corregidas++;
-      const otraNota = (f.lecturaDudosa ?? "").replace(/La cédula no se leyó bien\.\s*/, "").trim();
+      const soloApellidos = mejor.s < 1.2 && mejor.s >= 1 && diferencia(f.cedula, mejor.p.cedula) > 0;
+      const otraNota = [(f.lecturaDudosa ?? "").replace(/La cédula no se leyó bien\.\s*/, "").trim(), soloApellidos ? `Reconocido por los apellidos (se leyó "${f.nombre}"): confírmalo.` : ""]
+        .filter(Boolean)
+        .join(" ");
       return {
         ...f,
         nombre: mejor.p.nombre,

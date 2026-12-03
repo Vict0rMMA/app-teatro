@@ -11,11 +11,16 @@ import type { ConfigConsolidado, Dependencia, Fila, Labor, Tarifas } from "./tip
 /** Un REGISTRO → filas del consolidado (cédula incluida: solo en memoria). */
 export function filasDeRegistro(reg: Registro<StaffRowRaw>, archivo: string, tarifas: Tarifas): Fila[] {
   const { rows } = prepararPersonal(reg.staff, reg.horaCitacion);
-  const salidaComun = salidaSugerida(reg.staff, reg.horaCitacion, horasBase(reg.staff));
+  const base = horasBase(reg.staff);
+  const salidaComun = salidaSugerida(reg.staff, reg.horaCitacion, base);
+  // Si el REGISTRO no trae el cargo de nadie, se deduce por la regla de horas: base = A (logístico),
+  // base + 1 = AC y base + 2 = C (coordinación). Se marca para revisar.
+  const sinCargos = reg.staff.every((r) => !r.cargo);
   return rows
     .filter((r) => limpiar(r.nombre))
     .map((r, i) => {
-      const labor = laborDeCargo(r.cargo);
+      const deducido = sinCargos && r.horas != null && r.horas >= base + 1;
+      const labor = deducido ? "Coordinador" : laborDeCargo(r.cargo);
       const horas = r.horas ?? null;
       const final = r.salida ?? salidaComun ?? "";
       const inicio = r.llegada ?? (final && horas ? fromMin(toMin(final) - horas * 60) : "");
@@ -36,6 +41,7 @@ export function filasDeRegistro(reg: Registro<StaffRowRaw>, archivo: string, tar
         cuenta: "",
         proyecto: "",
         origen: { archivo, fila: i + 1 },
+        ...(deducido ? { lecturaDudosa: `El REGISTRO no trae el cargo: por sus ${r.horas} h (base ${base} h) se tomó como coordinación. Cámbialo si no es así.` } : {}),
       } satisfies Fila;
     });
 }
