@@ -98,7 +98,7 @@ export function VistaConsolidado({
               <Catalogo cfg={cfg} guardar={guardar} guardando={guardando} />
             </div>
             <div hidden={vista !== "personas"}>
-              <PersonasVista cfg={cfg} guardar={guardar} />
+              <PersonasVista cfg={cfg} guardar={guardar} esAdmin={soloAdmin} />
             </div>
             <div hidden={vista !== "tarifas"}>
               <TarifasForm key={JSON.stringify(cfg.tarifas)} cfg={cfg} guardar={guardar} guardando={guardando} />

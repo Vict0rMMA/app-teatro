@@ -113,7 +113,7 @@ export function ElegirConflictos({ conflictos, onListo }: { conflictos: Conflict
   );
 }
 
-export function PersonasVista({ cfg, guardar }: { cfg: ConfigConsolidado; guardar: Guardar }) {
+export function PersonasVista({ cfg, guardar, esAdmin }: { cfg: ConfigConsolidado; guardar: Guardar; esAdmin: boolean }) {
   const toast = useToast();
   const [confirmar, ventana] = useConfirmar();
   const aceptado = !!cfg.directorio?.aceptadoEn;
@@ -198,14 +198,15 @@ export function PersonasVista({ cfg, guardar }: { cfg: ConfigConsolidado; guarda
       <div className="max-w-xl">
         <h3 className="text-[17px] font-bold">Recordar nombres y cédulas</h3>
         <p className="mt-2 text-[13px] leading-relaxed text-muted">
-          La app recordará el <span className="font-bold text-fg">nombre y la cédula</span> de las personas (y el{" "}
+          La app recordará, en una base <span className="font-bold text-fg">compartida con las cuentas que tienen Consolidado</span>, el{" "}
+          <span className="font-bold text-fg">nombre y la cédula</span> de las personas (y el{" "}
           <span className="font-bold text-fg">celular</span>, solo si lo escribes) para autollenar el consolidado y corregir lo que se lea mal. Nunca guarda
           firmas. Úsalo solo con datos que ya manejas y con la autorización de tratamiento de datos de la universidad (Ley 1581 de 2012). Lo ves, editas y
           borras en esta pestaña; puedes apagarlo o borrar todo cuando quieras, y se borra al eliminar tu cuenta.
         </p>
         <label className="mt-4 flex cursor-pointer items-start gap-2.5 text-[13px]">
           <input type="checkbox" checked={acepta} onChange={(e) => setAcepta(e.target.checked)} className="mt-0.5 h-4 w-4 accent-[#C8201A]" />
-          <span>Entiendo y acepto que se guarden nombres, cédulas y, si los escribo, celulares en mi cuenta, con autorización de las personas.</span>
+          <span>Entiendo y acepto que se guarden nombres, cédulas y, si los escribo, celulares en la base compartida, con autorización de las personas.</span>
         </label>
         <Button variant="primary" className="mt-4" disabled={!acepta} onClick={() => void cambiarDirectorio(true)}>
           Activar
@@ -224,7 +225,7 @@ export function PersonasVista({ cfg, guardar }: { cfg: ConfigConsolidado; guarda
           <span className="font-bold">Recordar nombres y cédulas</span>
         </button>
         <Badge tone="neutral">
-          {personas.length} persona{personas.length === 1 ? "" : "s"}
+          {personas.length} persona{personas.length === 1 ? "" : "s"} · base compartida
         </Badge>
       </div>
       {!activo && <Notice>Está apagado: no se guarda nada nuevo ni se autollena. Lo guardado sigue aquí hasta que lo borres.</Notice>}
@@ -299,14 +300,14 @@ export function PersonasVista({ cfg, guardar }: { cfg: ConfigConsolidado; guarda
         </section>
       )}
 
-      {personas.length > 0 && (
+      {esAdmin && personas.length > 0 && (
         <section className="border-t border-border pt-5">
           <Button
             variant="ghost"
             className="text-danger"
             icon={<IconTrash width={14} height={14} />}
             onClick={async () => {
-              if (!(await confirmar({ titulo: "Borrar todo el directorio", texto: `Se borran las ${personas.length} personas guardadas.`, si: "Continuar", peligro: true }))) return;
+              if (!(await confirmar({ titulo: "Borrar todo el directorio", texto: `Se borran las ${personas.length} personas guardadas, para todas las cuentas.`, si: "Continuar", peligro: true }))) return;
               if (!(await confirmar({ titulo: "¿Seguro?", texto: "No se puede deshacer.", si: "Borrar todo", peligro: true }))) return;
               await borrar({ todo: true })
                 .then(() => toast.success("Directorio borrado"))
