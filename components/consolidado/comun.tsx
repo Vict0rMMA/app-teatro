@@ -145,12 +145,20 @@ async function leerPlanillaOpc(file: File, opts: { tarifas: Tarifas; coordinador
       : `${filas[0]?.evento || "Evento"} · ${filas.length} persona${filas.length === 1 ? "" : "s"}`;
 
   if (foto?.imagenes.length) {
-    const lectura = await leerConGemini(foto.imagenes);
+    // Gemini y Goodnotes leen al mismo tiempo (no uno después del otro).
+    const [lectura, segunda] = await Promise.all([
+      leerConGemini(foto.imagenes),
+      foto.tipo === "opc" ? lecturaGoodnotes(bytes, file.name, opts) : Promise.resolve(null),
+    ]);
     if (lectura) {
       let filas = filasDeLectura({ ...lectura, tipo: foto.tipo }, file.name, opts.tarifas, opts);
-      if (filas.length && foto.tipo === "opc") filas = await contrastarConGoodnotes(filas, bytes, file.name, opts);
+      if (filas.length && segunda?.length) {
+        const { contrastarCedulas } = await import("@/lib/consolidado/directorio");
+        filas = contrastarCedulas(filas, segunda);
+      }
       if (filas.length) return { filas, tipo: foto.tipo, detalle: detalle(filas, foto.tipo) };
     }
+    if (foto.tipo === "opc" && segunda?.length) return { filas: segunda, tipo: "opc" as const, detalle: detalle(segunda, "opc") };
   }
   // Sin Gemini (sin cupo, sin conexión, lento): lo de siempre, sin avisar.
   if (foto?.tipo === "slya") {
@@ -172,15 +180,13 @@ async function leerPlanillaOpc(file: File, opts: { tarifas: Tarifas; coordinador
  * Segunda lectura (la de Goodnotes) para la misma OPC: si para una persona las cédulas no coinciden, la fila
  * queda marcada con las dos opciones para que se corrija en la tabla.
  */
-async function contrastarConGoodnotes(filas: Fila[], bytes: Uint8Array, archivo: string, opts: { tarifas: Tarifas; coordinador?: string; dependencias?: Dependencia[] }) {
+async function lecturaGoodnotes(bytes: Uint8Array, archivo: string, opts: { tarifas: Tarifas; coordinador?: string; dependencias?: Dependencia[] }): Promise<Fila[] | null> {
   try {
     const { analizarHojaOpc } = await import("@/lib/opc/hoja-navegador");
     const { filasDeHojaOpc } = await import("@/lib/consolidado/opc-hoja");
-    const { contrastarCedulas } = await import("@/lib/consolidado/directorio");
-    const otras = filasDeHojaOpc(await analizarHojaOpc(bytes), archivo, opts.tarifas, opts);
-    return contrastarCedulas(filas, otras);
+    return filasDeHojaOpc(await analizarHojaOpc(bytes), archivo, opts.tarifas, opts);
   } catch {
-    return filas;
+    return null;
   }
 }
 
@@ -189,10 +195,12 @@ async function leerConGemini(imagenes: Array<{ base64: string; mediaType: "image
   try {
     const partes: LecturaHoja[] = [];
     for (let i = 0; i < imagenes.length; i += 2) {
+      // Si Gemini no responde en 30 s, se sigue con lo de Goodnotes.
       const res = await apiFetch("/api/consolidado/leer-hoja", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ paginas: imagenes.slice(i, i + 2) }),
+        signal: AbortSignal.timeout(30_000),
       });
       if (!res.ok) return null;
       const { lectura } = (await res.json()) as { lectura?: LecturaHoja };

@@ -12,9 +12,11 @@ export const maxDuration = 60;
  * la app aplica las reglas. Nada se guarda ni se registra (las cédulas no van a los logs). Si Gemini no
  * responde, la pantalla sigue con lo que reconoció Goodnotes, sin mostrar error.
  */
-const MODELOS = [...new Set([process.env.GEMINI_MODEL, "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.5-flash"].filter(Boolean) as string[])];
-const PRESUPUESTO_MS = 50_000;
-const MINIMO_MS = 8_000;
+// Solo modelos rápidos: una planilla se lee en ~4 s; el modelo grande tarda hasta 80 s y no lee mejor la letra.
+const MODELOS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"];
+const PRESUPUESTO_MS = 36_000;
+const POR_MODELO_MS = 18_000;
+const MINIMO_MS = 6_000;
 const MAX_IMAGEN_B64 = 3_000_000; // ~2,2 MB por página
 const MAX_PAGINAS = 2;
 
@@ -38,7 +40,7 @@ export async function POST(req: Request) {
     if (!apiKey) throw new HttpError(503, "Lectura con IA no disponible.", "SIN_IA");
     const ai = new GoogleGenAI({ apiKey });
     for (const model of MODELOS) {
-      const queda = PRESUPUESTO_MS - (Date.now() - inicio);
+      const queda = Math.min(POR_MODELO_MS, PRESUPUESTO_MS - (Date.now() - inicio));
       if (queda < MINIMO_MS) break;
       try {
         const res = await ai.models.generateContent({
