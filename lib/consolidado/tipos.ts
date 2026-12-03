@@ -120,6 +120,8 @@ export interface ConfigConsolidado {
   tarifas: Tarifas;
   /** evento normalizado → nombre de la dependencia */
   eventoDependencia: Record<string, string>;
+  /** directorio de personas (nombre + cédula): encendido y fecha en que se aceptó */
+  directorio?: { activo: boolean; aceptadoEn: number };
   /** versión del catálogo común que se leyó (para juntar cambios de dos personas a la vez) */
   versionCatalogo?: number;
   /** cómo se copian horas y plata para pegar en el Excel (solo el estilo) */

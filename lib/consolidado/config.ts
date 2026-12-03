@@ -26,6 +26,7 @@ export const configSchema = z.object({
   tarifas: z.object({ Coordinador: tarifa, Logístico: tarifa }),
   eventoDependencia: z.record(texto(200), texto(120)).refine((m) => Object.keys(m).length <= 3000, "Demasiados eventos guardados."),
   formato: z.object({ hora: z.enum(["a.m.", "AM"]), dinero: z.enum(["coma", "punto", "simple"]) }).optional(),
+  directorio: z.object({ activo: z.boolean(), aceptadoEn: z.number().int().positive() }).optional(),
 });
 
 export const CONFIG_VACIA: ConfigConsolidado = { dependencias: [], tarifas: TARIFAS_POR_DEFECTO, eventoDependencia: {} };
@@ -47,5 +48,6 @@ export function leerConfig(data: unknown): ConfigConsolidado {
     tarifas: tarifas.success ? tarifas.data : TARIFAS_POR_DEFECTO,
     eventoDependencia: mapa.success ? mapa.data : {},
     ...(configSchema.shape.formato.safeParse(d.formato).success && d.formato ? { formato: d.formato } : {}),
+    ...(configSchema.shape.directorio.safeParse(d.directorio).success && d.directorio ? { directorio: d.directorio } : {}),
   };
 }

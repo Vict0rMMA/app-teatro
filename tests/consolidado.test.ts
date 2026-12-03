@@ -608,6 +608,44 @@ describe("labor y cédulas con dos lecturas", () => {
   });
 });
 
+describe("directorio de personas", () => {
+  const personas = [
+    { id: "a", nombre: "María Isabel Prueba Ríos", cedula: "1000001930" },
+    { id: "b", nombre: "Elkin Ochoa Pérez", cedula: "1000000789" },
+  ];
+  it("busca exacto (sin tildes ni espacios invisibles) y por parecido alto", async () => {
+    const { buscarPersona, enmascarar } = await import("@/lib/consolidado/personas");
+    expect(buscarPersona(`maria isabel  prueba rios${NBSP}`, personas)?.tipo).toBe("exacta");
+    expect(buscarPersona("Mana Isabel Prueba Ríos", personas)).toMatchObject({ tipo: "parecida", persona: { cedula: "1000001930" } });
+    expect(buscarPersona("Otra Persona Distinta", personas)).toBeNull();
+    expect(enmascarar("1000001930")).toBe("•••••1930");
+  });
+  it("aprender no sobrescribe: los nombres con otra cédula son conflicto", async () => {
+    const { aprender } = await import("@/lib/consolidado/personas");
+    const r = aprender(
+      [fila({ nombre: "Elkin Ochoa Pérez", cedula: "1000000780" }), fila({ nombre: "Nueva Persona Uno", cedula: "1000000111" }), fila({ nombre: "Sin Cédula Válida", cedula: "12AB" })],
+      personas,
+    );
+    expect(r.nuevas).toEqual([{ nombre: "Nueva Persona Uno", cedula: "1000000111" }]);
+    expect(r.conflictos).toEqual([{ nombre: "Elkin Ochoa Pérez", guardada: "1000000789", nueva: "1000000780" }]);
+  });
+  it("autollena coincidencias exactas y la revisión ofrece la cédula guardada", async () => {
+    const { autollenarExactas } = await import("@/lib/consolidado/personas");
+    const filas = [fila({ nombre: "Elkin Ochoa Pérez", cedula: "" }), fila({ nombre: "Alguien Más", cedula: "" }, 2)];
+    expect(autollenarExactas(filas, personas)).toEqual([{ indice: 0, nombre: "Elkin Ochoa Pérez", cedula: "1000000789" }]);
+    const h = validar(filas, { ...ctx, personas });
+    const g = h.find((x) => x.regla === "cedula-guardada");
+    expect(g).toMatchObject({ indice: 0, gravedad: "error", segura: false, sugerencia: { cedula: "1000000789" } });
+    expect(g?.problema).not.toContain("1000000789"); // enmascarada
+    expect(seguras(h).some((x) => x.regla === "cedula-guardada")).toBe(false);
+  });
+  it("cédula distinta a la guardada: aviso para elegir; nombre parecido: sugerencia", () => {
+    const h = validar([fila({ nombre: "Elkin Ochoa Pérez", cedula: "1000000780" }), fila({ nombre: "Mana Isabel Prueba Ríos", cedula: "1000001930" }, 2)], { ...ctx, personas });
+    expect(h.find((x) => x.regla === "cedula-guardada")?.gravedad).toBe("aviso");
+    expect(h.find((x) => x.regla === "nombre-guardado")?.sugerencia).toEqual({ nombre: "María Isabel Prueba Ríos" });
+  });
+});
+
 describe("plantilla", () => {
   it("14 columnas, lista en LABOR y formatos", async () => {
     const wb = new ExcelJS.Workbook();

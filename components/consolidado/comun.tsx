@@ -338,6 +338,8 @@ const NOMBRE_REGLA: Record<string, string> = {
   cruce: "Horarios que se cruzan",
   "fuera-de-lugar": "Fila fuera de lugar",
   "lectura-dudosa": "Revisar contra la planilla",
+  "cedula-guardada": "Cédula guardada",
+  "nombre-guardado": "Nombre guardado",
 };
 export const nombreRegla = (r: string) => NOMBRE_REGLA[r] ?? r;
 
@@ -451,7 +453,7 @@ export function ListaHallazgos({
                   {f?.nombre && h.regla !== "cruce" && <span className="font-bold">{f.nombre.trim()}: </span>}
                   {h.problema}
                 </p>
-                {h.sugerencia && <p className="mt-0.5 text-[12px] text-muted">Queda: {describirSugerencia(h.sugerencia)}</p>}
+                {h.sugerencia && <p className="mt-0.5 text-[12px] text-muted">Queda: {describirSugerencia(h.sugerencia, { enmascarar: true })}</p>}
               </div>
               <div className="flex shrink-0 gap-2">
                 {(h.sugerencia || quitar) && !ign && (

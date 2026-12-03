@@ -90,4 +90,6 @@ En todos: la vista previa sale con fondo transparente y recortada; "Subir imagen
 El archivo subido se procesa en memoria y no se guarda. Cédulas y teléfonos nunca se almacenan.
 En **Consolidado** (`/consolidado`, permiso explícito) los Excel y CSV se leen en el navegador y los REGISTRO en memoria del servidor
 (`/api/consolidado/importar`); las cédulas solo viven en la pantalla y en los archivos descargados. En Firestore solo queda
-`consolidado/{uid}` (catálogo de dependencias, tarifas y evento → dependencia), que solo lee y escribe el servidor. Cada usuario puede exportar todos sus datos (JSON) o eliminar su cuenta desde Ajustes (Ley 1581 de 2012).
+`consolidado/{uid}` (tarifas, evento → dependencia y formato de copia) y `consolidadoCompartido/dependencias`
+(catálogo común), que solo lee y escribe el servidor. Con el directorio activado (consentimiento en la pestaña Personas) se
+guardan nombre, cédula y, si se escribe, celular en `users/{uid}/personas` (solo servidor; nunca firmas; se borra con la cuenta). Cada usuario puede exportar todos sus datos (JSON) o eliminar su cuenta desde Ajustes (Ley 1581 de 2012).

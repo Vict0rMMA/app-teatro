@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Paso } from "@/components/pasos";
-import { IconCopy, IconDownload, IconTrash, IconX } from "@/components/icons";
+import { IconCopy, IconDownload, IconPlus, IconTrash, IconX } from "@/components/icons";
 import { useSession } from "@/components/auth-provider";
 import { useConfirmar } from "@/components/confirmar";
 import { useToast } from "@/components/toast";
@@ -11,12 +11,14 @@ import { agruparDependencias, asignarEvento, cambiarLabor, completarConCatalogo,
 import { excelGeneral, excelPorDependencia, mesDe, tablaHtml, tsv, zipPorDependencia } from "@/lib/consolidado/exportar";
 import { detectarFormato, dineroEnFormato, FORMATO_POR_DEFECTO, horaEnFormato, type FormatoCopia } from "@/lib/consolidado/formato";
 import { corregirConConocidas } from "@/lib/consolidado/directorio";
+import { aprender, autollenarExactas, enmascarar, type Conflicto as ConflictoPersona } from "@/lib/consolidado/personas";
 import { elegirOtra, fusionar, type Conflicto } from "@/lib/consolidado/fusionar";
 import { clave, fechaDMA, formatoCentro, hora12, horasEntre } from "@/lib/consolidado/normalizar";
 import { fromMin, toMin } from "@/lib/registro/calculo";
 import { excelPlantilla } from "@/lib/consolidado/plantilla";
 import { LABORES, type ConfigConsolidado, type Dependencia, type Fila, type Hallazgo, type Labor } from "@/lib/consolidado/tipos";
 import { aplicar, buscarDependencia, combinaciones, seguras, validar } from "@/lib/consolidado/validar";
+import { ElegirConflictos, usePersonas } from "./personas";
 import { claveHallazgo, descargar, leerArchivo, ListaHallazgos, MAX_ARCHIVOS, Progreso, revisarArchivo, sinCedula, SubidaVarios, useBorradorLocal, type Leido } from "./comun";
 
 const pesos = (n: number) => `$${Math.round(n).toLocaleString("es-CO")}`;
@@ -81,7 +83,24 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
 
   const formato = cfg.formato ?? FORMATO_POR_DEFECTO;
   const [editandoFormato, setEditandoFormato] = useState(false);
-  const ctx = useMemo(() => ({ tarifas: cfg.tarifas, dependencias: cfg.dependencias }), [cfg]);
+  // Directorio de personas (nombre + cédula), si está encendido con consentimiento.
+  const directorioActivo = !!cfg.directorio?.activo && !!cfg.directorio?.aceptadoEn;
+  const { personas, guardarVarias } = usePersonas(directorioActivo);
+  const [conflictosDir, setConflictosDir] = useState<ConflictoPersona[] | null>(null);
+  const [vistaAutollenar, setVistaAutollenar] = useState<ReturnType<typeof autollenarExactas> | null>(null);
+  // Deshacer el último cambio en lote (autollenar, quitar fila)
+  const [deshacer, setDeshacer] = useState<{ filas: Fila[]; texto: string } | null>(null);
+  const autollenables = useMemo(() => (directorioActivo ? autollenarExactas(filas, personas) : []), [directorioActivo, filas, personas]);
+
+  /** Guarda en el directorio las parejas nombre–cédula válidas; si hay otra cédula guardada, se pregunta. */
+  function aprenderDe(cuales: Fila[]) {
+    if (!directorioActivo) return;
+    const a = aprender(cuales, personas);
+    if (a.nuevas.length) void guardarVarias(a.nuevas, { origen: "confirmada" }).catch(() => undefined);
+    if (a.conflictos.length) setConflictosDir(a.conflictos);
+  }
+
+  const ctx = useMemo(() => ({ tarifas: cfg.tarifas, dependencias: cfg.dependencias, personas: directorioActivo ? personas : [] }), [cfg, directorioActivo, personas]);
   const hallazgos = useMemo(() => validar(filas, ctx), [filas, ctx]);
   const eventos = useMemo(() => eventosDe(filas), [filas]);
   const incompletos = eventos.filter((e) => !e.dependencia || !e.centroCostos);
@@ -191,6 +210,7 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
   async function exportar(tipo: "general" | "dependencias" | "zip") {
     if (incompletos.length) return toast.error("Faltan datos", "Completa la dependencia y el centro de costos de todos los eventos.");
     setExportando(tipo);
+    aprenderDe(filas);
     try {
       const mes = mesDe(filas) || "SIN MES";
       if (tipo === "general") descargar(await excelGeneral(filas), `CONSOLIDADO ${mes}.xlsx`);
@@ -206,6 +226,7 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
   /** Copia filas (todas o las de un evento) para pegarlas en el Excel con Ctrl + V. */
   async function copiar(cuales: Fila[] = filas, de?: string) {
     try {
+      aprenderDe(cuales);
       const texto = tsv(cuales, formato);
       const html = tablaHtml(cuales, formato);
       // Como tabla (Excel la reparte en columnas, con fecha y cédula en su formato) y como texto.
@@ -444,15 +465,113 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
                 onAplicarSeguras={aplicarSeguras}
               />
             </div>
-            <button type="button" onClick={() => setVerFilas((v) => !v)} className="mt-4 min-h-10 text-[13px] font-bold text-brand underline-offset-2 hover:underline">
-              {verFilas ? "Ocultar" : "Ver"} las {filas.length} filas
-            </button>
+            <div className="mt-6 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-[15px] font-bold">Filas ({filas.length})</h3>
+              <div className="flex flex-wrap gap-2">
+                {autollenables.length > 0 && (
+                  <Button variant="primary" onClick={() => setVistaAutollenar(autollenables)}>
+                    Autollenar cédulas guardadas ({autollenables.length})
+                  </Button>
+                )}
+                <Button
+                  icon={<IconPlus width={14} height={14} />}
+                  onClick={() => {
+                    const base = filas[filas.length - 1];
+                    setFilas((f) => [
+                      ...f,
+                      {
+                        nombre: "",
+                        cedula: "",
+                        dependencia: base?.dependencia ?? "",
+                        fecha: base?.fecha ?? "",
+                        evento: base?.evento ?? "",
+                        labor: "Logístico",
+                        inicio: base?.inicio ?? "",
+                        final: base?.final ?? "",
+                        horas: base?.horas ?? null,
+                        valorHora: cfg.tarifas.Logístico,
+                        total: base?.horas != null ? Math.round(base.horas * cfg.tarifas.Logístico) : null,
+                        centroCostos: base?.centroCostos ?? "",
+                        cuenta: base?.cuenta ?? "",
+                        proyecto: base?.proyecto ?? "",
+                        origen: { archivo: "Agregada a mano", fila: f.length + 1 },
+                        nueva: true,
+                      },
+                    ]);
+                  }}
+                >
+                  Agregar fila
+                </Button>
+              </div>
+            </div>
+            {deshacer && (
+              <div className="mt-2 flex flex-wrap items-center gap-3 rounded-box border border-border bg-surface px-3 py-2 text-[13px]">
+                <span className="flex-1">{deshacer.texto}</span>
+                <Button
+                  size="sm"
+                  className="h-9"
+                  onClick={() => {
+                    setFilas(deshacer.filas);
+                    setDeshacer(null);
+                  }}
+                >
+                  Deshacer
+                </Button>
+              </div>
+            )}
             {verFilas && (
               <TablaFilas
                 filas={filas}
                 onLabor={(i, l) => setFilas((f) => f.map((x, j) => (j === i ? cambiarLabor(x, l, cfg.tarifas) : x)))}
                 onCambiar={(i, c) => setFilas((f) => f.map((x, j) => (j === i ? editarFila(x, c) : x)))}
-                onQuitar={(i) => setFilas((f) => f.filter((_, j) => j !== i))}
+                onQuitar={(i) => {
+                  setDeshacer({ filas, texto: `Se quitó la fila de ${filas[i]?.nombre || "una persona"}.` });
+                  setFilas((f) => f.filter((_, j) => j !== i));
+                }}
+              />
+            )}
+            {vistaAutollenar && (
+              <Modal
+                open
+                onClose={() => setVistaAutollenar(null)}
+                title="Autollenar cédulas guardadas"
+                footer={
+                  <>
+                    <Button variant="ghost" onClick={() => setVistaAutollenar(null)}>
+                      Cancelar
+                    </Button>
+                    <Button
+                      variant="primary"
+                      onClick={() => {
+                        const cambios = new Map(vistaAutollenar.map((c) => [c.indice, c.cedula]));
+                        setDeshacer({ filas, texto: `Se autollenaron ${cambios.size} cédula${cambios.size === 1 ? "" : "s"}.` });
+                        setFilas((f) => f.map((x, i) => (cambios.has(i) ? { ...x, cedula: cambios.get(i)!, corregida: true } : x)));
+                        setVistaAutollenar(null);
+                      }}
+                    >
+                      Autollenar {vistaAutollenar.length}
+                    </Button>
+                  </>
+                }
+              >
+                <p className="text-[13px] text-muted">Solo personas con el mismo nombre que en Personas. Las cédulas se ven ocultas.</p>
+                <ul className="mt-3 max-h-[50vh] divide-y divide-border overflow-y-auto rounded-box border border-border">
+                  {vistaAutollenar.map((c) => (
+                    <li key={c.indice} className="flex justify-between gap-3 px-3 py-2 text-[13px]">
+                      <span className="truncate font-bold">{c.nombre}</span>
+                      <span className="tabular text-muted">{enmascarar(c.cedula)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </Modal>
+            )}
+            {conflictosDir && (
+              <ElegirConflictos
+                conflictos={conflictosDir}
+                onListo={(usar) => {
+                  setConflictosDir(null);
+                  if (usar.length) void guardarVarias(usar.map((c) => ({ nombre: c.nombre, cedula: c.nueva })), { reemplazar: true, origen: "confirmada" }).catch(() => undefined);
+                }}
               />
             )}
           </section>
@@ -711,7 +830,7 @@ function FilaEvento({
             {falta ? <Badge tone="danger">Falta dependencia</Badge> : <Badge tone="ok">Listo</Badge>}
           </p>
         </div>
-        <Button size="sm" className="h-10 sm:h-9" icon={<IconCopy width={13} height={13} />} onClick={onCopiar}>
+        <Button size="sm" variant="primary" className="h-10 sm:h-9" icon={<IconCopy width={13} height={13} />} onClick={onCopiar}>
           Copiar filas
         </Button>
       </div>

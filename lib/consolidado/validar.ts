@@ -6,11 +6,14 @@
  * siempre lo decide una persona.
  */
 import { clave, formatoCentro, hora12, horasEntre, leerLabor, limpiar, minutos, soloDigitos } from "./normalizar";
+import { buscarPersona, enmascarar, type Persona } from "./personas";
 import { LABORES, type Campo, type Combinacion, type Dependencia, type Fila, type Hallazgo, type Labor, type Tarifas } from "./tipos";
 
 export interface Contexto {
   tarifas: Tarifas;
   dependencias: Dependencia[];
+  /** directorio de personas guardadas (nombre + cédula), si está encendido */
+  personas?: Persona[];
 }
 
 const OBLIGATORIOS: Array<[Campo, string]> = [
@@ -167,10 +170,43 @@ export function validar(filas: Fila[], ctx: Contexto): Hallazgo[] {
 
   filas.forEach((f, i) => {
     // ---- obligatorios ----
+    const guardada = ctx.personas?.length ? buscarPersona(f.nombre, ctx.personas) : null;
     for (const [c, etiqueta] of OBLIGATORIOS) {
       const crudo = f.crudo?.[c];
-      if (vacio(f[c]) && !crudo) add(i, { columnas: [c], valor: "", problema: `Falta ${etiqueta}.`, segura: false, gravedad: "error", regla: "obligatorio" });
+      if (!vacio(f[c]) || crudo) continue;
+      if (c === "cedula" && guardada)
+        add(i, {
+          columnas: ["cedula"],
+          valor: "",
+          problema: `Falta la cédula. Guardada para ${guardada.persona.nombre}: ${enmascarar(guardada.persona.cedula)}.`,
+          sugerencia: { cedula: guardada.persona.cedula },
+          segura: false,
+          gravedad: "error",
+          regla: "cedula-guardada",
+        });
+      else add(i, { columnas: [c], valor: "", problema: `Falta ${etiqueta}.`, segura: false, gravedad: "error", regla: "obligatorio" });
     }
+    // Directorio: cédula distinta a la guardada y nombre mal escrito (nunca se cambia solo)
+    if (guardada && f.cedula && guardada.tipo === "exacta" && guardada.persona.cedula !== f.cedula)
+      add(i, {
+        columnas: ["cedula"],
+        valor: enmascarar(f.cedula),
+        problema: `La cédula no es la guardada para ${guardada.persona.nombre} (${enmascarar(guardada.persona.cedula)}). Elige la correcta.`,
+        sugerencia: { cedula: guardada.persona.cedula },
+        segura: false,
+        gravedad: "aviso",
+        regla: "cedula-guardada",
+      });
+    if (guardada && guardada.tipo === "parecida" && limpiar(f.nombre) !== guardada.persona.nombre)
+      add(i, {
+        columnas: ["nombre"],
+        valor: limpiar(f.nombre),
+        problema: `¿Es ${guardada.persona.nombre}? Así está guardado en Personas.`,
+        sugerencia: { nombre: guardada.persona.nombre, ...(!f.cedula ? { cedula: guardada.persona.cedula } : {}) },
+        segura: false,
+        gravedad: "aviso",
+        regla: "nombre-guardado",
+      });
     if (f.dependencia && !f.cuenta) add(i, { columnas: ["cuenta"], valor: "", problema: "Falta la CUENTA.", segura: false, gravedad: "aviso", regla: "obligatorio" });
     if (f.dependencia && !f.proyecto) add(i, { columnas: ["proyecto"], valor: "", problema: "Falta el PROYECTO.", segura: false, gravedad: "aviso", regla: "obligatorio" });
 

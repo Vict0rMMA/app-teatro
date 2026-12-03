@@ -286,7 +286,7 @@ export async function excelRevisado(filas: Fila[], hallazgos: Array<Hallazgo & {
 const CAMPOS_IDX = { nombre: 0, cedula: 1, dependencia: 2, fecha: 3, evento: 4, labor: 5, inicio: 6, final: 7, horas: 8, valorHora: 9, total: 10, centroCostos: 11, cuenta: 12, proyecto: 13 } as const;
 
 /** "HORA INICIO: 8:00 AM · TOTAL: $40.000" */
-export function describirSugerencia(s: Partial<Fila>): string {
+export function describirSugerencia(s: Partial<Fila>, opts: { enmascarar?: boolean } = {}): string {
   return (Object.keys(s) as Array<keyof typeof CAMPOS_IDX>)
     .filter((k) => k in CAMPOS_IDX)
     .map((k) => {
@@ -296,7 +296,9 @@ export function describirSugerencia(s: Partial<Fila>): string {
           ? hora12(String(v))
           : k === "fecha"
             ? fechaDMA(String(v))
-            : k === "total" || k === "valorHora"
+            : k === "cedula" && opts.enmascarar && v
+              ? `•••••${String(v).slice(-4)}`
+              : k === "total" || k === "valorHora"
               ? `$${Number(v).toLocaleString("es-CO")}`
               : String(v ?? "");
       return `${COLUMNAS[CAMPOS_IDX[k]]}: ${txt}`;

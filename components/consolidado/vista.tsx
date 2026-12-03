@@ -6,14 +6,16 @@ import { Notice, PageHeader, Skeleton, cx } from "@/components/ui";
 import type { ConfigConsolidado } from "@/lib/consolidado/tipos";
 import { Armar } from "./armar";
 import { Catalogo, TarifasForm } from "./catalogo";
+import { PersonasVista } from "./personas";
 import { Revisar } from "./revisar";
 
-type Pestana = "armar" | "revisar" | "dependencias" | "tarifas";
+type Pestana = "armar" | "revisar" | "dependencias" | "personas" | "tarifas";
 
 const PESTANAS: Array<[Pestana, string, string, typeof IconTable]> = [
   ["armar", "Armar desde planillas", "REGISTRO y Excel del mes", IconTable],
   ["revisar", "Revisar un Excel", "Informe y archivo corregido", IconCheck],
   ["dependencias", "Dependencias", "Centro de costos, cuenta, proyecto", IconUsers],
+  ["personas", "Personas", "Nombre y cédula para autollenar", IconUsers],
   ["tarifas", "Tarifas", "Valor hora por labor", IconSettings],
 ];
 
@@ -45,7 +47,7 @@ export function VistaConsolidado({
         description="Sube las planillas, revisa y copia al Excel."
       />
 
-      <div role="tablist" aria-label="Consolidado" className="grid grid-cols-2 gap-2 border-b border-border pb-6 sm:gap-3 lg:grid-cols-4">
+      <div role="tablist" aria-label="Consolidado" className="grid grid-cols-2 gap-2 border-b border-border pb-6 sm:grid-cols-3 sm:gap-3 lg:grid-cols-5">
         {PESTANAS.map(([id, titulo, sub, Icono]) => {
           const activa = vista === id;
           return (
@@ -94,6 +96,9 @@ export function VistaConsolidado({
             </div>
             <div hidden={vista !== "dependencias"}>
               <Catalogo cfg={cfg} guardar={guardar} guardando={guardando} />
+            </div>
+            <div hidden={vista !== "personas"}>
+              <PersonasVista cfg={cfg} guardar={guardar} />
             </div>
             <div hidden={vista !== "tarifas"}>
               <TarifasForm key={JSON.stringify(cfg.tarifas)} cfg={cfg} guardar={guardar} guardando={guardando} />

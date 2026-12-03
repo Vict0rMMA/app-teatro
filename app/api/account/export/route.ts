@@ -33,6 +33,7 @@ export async function GET(req: Request) {
       byUid("hojas"),
       db.collection("consolidado").doc(user.uid).get(),
     ]);
+    const personas = await db.collection("users").doc(user.uid).collection("personas").get();
     const eventos = await Promise.all(
       events.docs.map(async (e) => ({
         id: e.id,
@@ -51,6 +52,8 @@ export async function GET(req: Request) {
       historialDeHojas: hojas.docs.map((d) => ({ id: d.id, ...(plain(d.data()) as object) })),
       // catálogo de dependencias, tarifas y mapa evento → dependencia (sin personas)
       consolidado: consolidado.exists ? plain(consolidado.data()) : null,
+      // directorio de personas del consolidado (nombre y cédula), si se activó
+      personasConsolidado: personas.docs.map((d) => ({ nombre: d.data().nombre, cedula: d.data().cedula, celular: d.data().celular ?? null })),
     };
     return new NextResponse(JSON.stringify(data, null, 2), {
       headers: {

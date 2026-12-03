@@ -50,6 +50,10 @@ export default function PrivacidadPage() {
               cuenta y proyecto), el valor hora de cada labor y qué dependencia corresponde a cada evento. Las filas del consolidado se arman
               en tu equipo. Para no perder el avance se guardan en ese equipo hasta 12 horas, sin cédulas; las cédulas solo están en
               memoria mientras trabajas y en los archivos que descargas. Nunca se guardan en nuestros servidores.
+              Si en Consolidado activas “Recordar nombres y cédulas” (con
+              tu aceptación), se guardan en tu cuenta el nombre y la cédula de las personas (y el celular, solo si lo escribes) para autollenar;
+              nunca firmas.
+              Lo puedes apagar, ver, editar o borrar todo en la pestaña Personas, y se borra al eliminar tu cuenta.
               Las planillas OPC y SLYA escritas a mano que subes ahí se leen con Gemini (Google) para reconocer la letra: se envía la
               imagen de la hoja solo para esa lectura y no se guarda.
             </li>
