@@ -486,16 +486,27 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
             <div className="mt-6 flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-[15px] font-bold">Filas ({filas.length})</h3>
               <div className="flex flex-wrap gap-2">
-                {autocorregidas && (
-                  <Button
-                    variant="primary"
-                    onClick={() => {
-                      setDeshacer({ filas, texto: `Se corrigieron ${autocorregidas.cambios} nombre${autocorregidas.cambios === 1 ? "" : "s"} o cédula${autocorregidas.cambios === 1 ? "" : "s"} con Personas.` });
-                      setFilas(autocorregidas.filas);
-                    }}
-                  >
-                    Autocorregir con Personas ({autocorregidas.cambios})
-                  </Button>
+                {directorioActivo &&
+                  (autocorregidas ? (
+                    <Button
+                      variant="primary"
+                      onClick={() => {
+                        setDeshacer({ filas, texto: `Se corrigieron ${autocorregidas.cambios} nombre${autocorregidas.cambios === 1 ? "" : "s"} o cédula${autocorregidas.cambios === 1 ? "" : "s"} con Personas.` });
+                        setFilas(autocorregidas.filas);
+                      }}
+                    >
+                      Corregir con Personas ({autocorregidas.cambios})
+                    </Button>
+                  ) : (
+                    <span className="inline-flex min-h-10 items-center gap-1.5 rounded-ctl border border-ok/30 bg-ok/[0.07] px-3 text-[13px] font-bold text-ok">
+                      ✓ Todo coincide con Personas
+                      {filas.some((f) => f.corregidaCon?.fuente === "Personas") && (
+                        <span className="font-normal">· {filas.filter((f) => f.corregidaCon?.fuente === "Personas").length} corregidas</span>
+                      )}
+                    </span>
+                  ))}
+                {!directorioActivo && (
+                  <span className="inline-flex min-h-10 items-center text-[12px] text-muted">Activa la pestaña Personas para corregir nombres y cédulas con tu base.</span>
                 )}
                 {autollenables.length > 0 && (
                   <Button variant="primary" onClick={() => setVistaAutollenar(autollenables)}>
