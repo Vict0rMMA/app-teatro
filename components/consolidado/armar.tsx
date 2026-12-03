@@ -12,7 +12,8 @@ import { excelGeneral, excelPorDependencia, mesDe, tablaHtml, tsv, zipPorDepende
 import { detectarFormato, dineroEnFormato, FORMATO_POR_DEFECTO, horaEnFormato, type FormatoCopia } from "@/lib/consolidado/formato";
 import { corregirConConocidas } from "@/lib/consolidado/directorio";
 import { elegirOtra, fusionar, type Conflicto } from "@/lib/consolidado/fusionar";
-import { clave, fechaDMA, formatoCentro, hora12 } from "@/lib/consolidado/normalizar";
+import { clave, fechaDMA, formatoCentro, hora12, horasEntre } from "@/lib/consolidado/normalizar";
+import { fromMin, toMin } from "@/lib/registro/calculo";
 import { excelPlantilla } from "@/lib/consolidado/plantilla";
 import { LABORES, type ConfigConsolidado, type Dependencia, type Fila, type Hallazgo, type Labor } from "@/lib/consolidado/tipos";
 import { aplicar, buscarDependencia, combinaciones, seguras, validar } from "@/lib/consolidado/validar";
@@ -32,7 +33,7 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
   const [ignorados, setIgnorados] = useState<Set<string>>(new Set());
   const [progreso, setProgreso] = useState({ hechos: 0, total: 0 });
   const [soloFaltan, setSoloFaltan] = useState(false);
-  const [verFilas, setVerFilas] = useState(false);
+  const [verFilas, setVerFilas] = useState(true);
   const [exportando, setExportando] = useState<string | null>(null);
 
   // Borrador en el equipo: lo subido, lo asignado y lo corregido no se pierde al recargar ni al actualizarse la app.
@@ -128,10 +129,11 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
     const ok = lista.filter((a) => a.estado === "ok");
     const hayExistente = ok.some((a) => a.existente);
     // Lo escrito a mano (planilla OPC) toma nombre y cédula exactos de los REGISTRO y Excel subidos.
-    const conocidas = ok.filter((a) => a.tipo !== "opc").flatMap((a) => a.filas);
+    const aMano = (t: Leido["tipo"]) => t === "opc" || t === "slya";
+    const conocidas = ok.filter((a) => !aMano(a.tipo)).flatMap((a) => a.filas);
     let corregidasMano = 0;
     const fuentes = ok.map((a) => {
-      if (a.tipo !== "opc" || !conocidas.length) return a;
+      if (!aMano(a.tipo) || !conocidas.length) return a;
       const r = corregirConConocidas(a.filas, conocidas);
       corregidasMano += r.corregidas;
       return { ...a, filas: r.filas };
@@ -272,11 +274,20 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
             Plantilla de Excel
           </Button>
         </div>
-        <p className="mt-1 text-[13px] text-muted">Planillas OPC, REGISTRO o Excel. Con la OPC sube también su REGISTRO: así nombres y cédulas salen exactos.</p>
+        <p className="mt-1 text-[13px] text-muted">Planillas OPC o SLYA, REGISTRO o Excel del mes.</p>
+        <div className="mt-3 flex items-start gap-3 rounded-box border border-brand/30 bg-brand/[0.06] px-4 py-3">
+          <span aria-hidden className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full bg-brand text-[13px] font-bold text-brand-fg">
+            !
+          </span>
+          <p className="text-[13px] leading-snug">
+            <span className="font-bold">Sube la planilla OPC junto con su REGISTRO.</span> Así los nombres y las cédulas salen exactos: lo escrito a mano
+            no siempre se lee bien.
+          </p>
+        </div>
         <div className="mt-4">
           <SubidaVarios
             titulo="Toca o arrastra los archivos"
-            ayuda="Puedes subir varios a la vez."
+            ayuda={`Hasta ${MAX_ARCHIVOS} archivos a la vez, de máximo 10 MB cada uno.`}
             tipos={["Word", "PDF", "Excel", "CSV"]}
             accept=".docx,.pdf,.xlsx,.csv"
             ocupado={leyendo}
@@ -292,7 +303,7 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
                   <span className="block truncate text-[13px] font-bold">{a.archivo}</span>
                   {a.estado === "ok" ? (
                     <span className="text-[12px] text-muted">
-                      {a.tipo === "registro" ? "REGISTRO" : a.tipo === "opc" ? "Planilla OPC" : "Excel"} · {a.detalle}
+                      {a.tipo === "registro" ? "REGISTRO" : a.tipo === "opc" ? "Planilla OPC" : a.tipo === "slya" ? "Planilla SLYA" : "Excel"} · {a.detalle}
                     </span>
                   ) : (
                     <span className="text-[12px] text-danger">{a.error}</span>
@@ -360,6 +371,7 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
                   key={e.id}
                   e={e}
                   catalogo={buscarDependencia(e.dependencia, cfg.dependencias)}
+                  dependencias={cfg.dependencias}
                   onAsignar={(d) => void asignar(e, d)}
                   onCatalogo={() => void agregarAlCatalogo(e)}
                   onCopiar={() => void copiar(filas.filter((f) => idEvento(f) === e.id), e.evento)}
@@ -435,7 +447,14 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
             <button type="button" onClick={() => setVerFilas((v) => !v)} className="mt-4 min-h-10 text-[13px] font-bold text-brand underline-offset-2 hover:underline">
               {verFilas ? "Ocultar" : "Ver"} las {filas.length} filas
             </button>
-            {verFilas && <TablaFilas filas={filas} onLabor={(i, l) => setFilas((f) => f.map((x, j) => (j === i ? cambiarLabor(x, l, cfg.tarifas) : x)))} onQuitar={(i) => setFilas((f) => f.filter((_, j) => j !== i))} />}
+            {verFilas && (
+              <TablaFilas
+                filas={filas}
+                onLabor={(i, l) => setFilas((f) => f.map((x, j) => (j === i ? cambiarLabor(x, l, cfg.tarifas) : x)))}
+                onCambiar={(i, c) => setFilas((f) => f.map((x, j) => (j === i ? editarFila(x, c) : x)))}
+                onQuitar={(i) => setFilas((f) => f.filter((_, j) => j !== i))}
+              />
+            )}
           </section>
 
           {/* 4. Copia y pega en el consolidado, por dependencia */}
@@ -443,41 +462,54 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
             <Paso n={4} listo={false}>
               Copia y pega en el consolidado
             </Paso>
-            <p className="mt-1 text-[13px] text-muted">
-              <span className="font-bold text-fg">Copiar</span> → en tu Excel, un clic en la celda vacía de NOMBRE → <span className="font-bold text-fg">Ctrl + V</span>.
-            </p>
-            <ul className="mt-4 divide-y divide-border rounded-box border border-border">
+            {/* Cómo pegar, en tres pasos cortos */}
+            <ol className="mt-3 flex flex-wrap gap-2 text-[12px]">
+              {["Toca Copiar", "En tu Excel, un clic en la celda vacía de NOMBRE", "Ctrl + V"].map((t, n) => (
+                <li key={t} className="flex items-center gap-2 rounded-full border border-border bg-surface py-1 pl-1 pr-3">
+                  <span className="grid h-5 w-5 place-items-center rounded-full bg-brand text-[11px] font-bold text-brand-fg">{n + 1}</span>
+                  {t}
+                </li>
+              ))}
+            </ol>
+            <ul className="mt-4 grid gap-3">
               {agruparDependencias(filas).map(([dep, l]) => {
                 const total = l.reduce((t, f) => t + (f.total ?? 0), 0);
+                const eventosDep = new Set(l.map((f) => clave(f.evento))).size;
+                const sin = dep === "Sin dependencia";
                 return (
-                  <li key={dep} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-3 sm:px-4">
+                  <li
+                    key={dep}
+                    className={cx(
+                      "flex flex-wrap items-center gap-x-4 gap-y-3 rounded-box border border-l-4 bg-surface px-4 py-3.5",
+                      sin ? "border-danger/40 border-l-danger" : "border-border border-l-brand",
+                    )}
+                  >
                     <div className="min-w-0 flex-1">
-                      <p className={cx("font-bold leading-snug", dep === "Sin dependencia" && "text-danger")}>{dep}</p>
-                      <p className="tabular text-[12px] text-muted">
-                        {l.length} fila{l.length === 1 ? "" : "s"} · {new Set(l.map((f) => clave(f.evento))).size} evento
-                        {new Set(l.map((f) => clave(f.evento))).size === 1 ? "" : "s"} · {pesos(total)}
+                      <p className={cx("text-[15px] font-bold leading-snug", sin && "text-danger")}>{dep}</p>
+                      <p className="mt-0.5 text-[12px] text-muted">
+                        {l.length} persona{l.length === 1 ? "" : "s"} · {eventosDep} evento{eventosDep === 1 ? "" : "s"}
                       </p>
                     </div>
-                    <Button variant="primary" className="h-10" icon={<IconCopy width={14} height={14} />} onClick={() => void copiar(l, dep)}>
+                    <p className="tabular text-[17px] font-bold">{pesos(total)}</p>
+                    <Button variant="primary" className="h-10 min-w-[112px]" icon={<IconCopy width={14} height={14} />} onClick={() => void copiar(l, dep)}>
                       Copiar
                     </Button>
                   </li>
                 );
               })}
             </ul>
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
               <Button icon={<IconCopy width={14} height={14} />} onClick={() => void copiar()}>
                 Copiar todas ({filas.length})
               </Button>
-            </div>
-            <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted">
-              <span>
-                Se copian así: <span className="tabular font-bold text-fg">{horaEnFormato("06:00", formato.hora)}</span> ·{" "}
-                <span className="tabular font-bold text-fg">{dineroEnFormato(80000, formato.dinero)}</span>
-              </span>
-              <button type="button" onClick={() => setEditandoFormato(true)} className="min-h-10 font-bold text-brand underline-offset-2 hover:underline">
-                Cambiar formato
-              </button>
+              <p className="flex flex-wrap items-center gap-x-2 text-[12px] text-muted">
+                Se pega así:
+                <span className="tabular rounded-ctl border border-border px-1.5 py-0.5 font-bold text-fg">{horaEnFormato("06:00", formato.hora)}</span>
+                <span className="tabular rounded-ctl border border-border px-1.5 py-0.5 font-bold text-fg">{dineroEnFormato(80000, formato.dinero)}</span>
+                <button type="button" onClick={() => setEditandoFormato(true)} className="min-h-10 font-bold text-brand underline-offset-2 hover:underline">
+                  Cambiar
+                </button>
+              </p>
             </div>
             {editandoFormato && (
               <FormatoCopiaModal
@@ -501,39 +533,31 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
             <Paso n={5} listo={false}>
               Resumen y Excel
             </Paso>
-            <div className="mt-4 overflow-x-auto rounded-box border border-border">
-              <table className="w-full text-left text-[13px]">
-                <thead className="bg-surface text-[11px] uppercase tracking-[0.05em] text-muted">
-                  <tr className="border-b border-border">
-                    <th className="px-3 py-2 font-bold">Dependencia</th>
-                    <th className="hidden px-3 py-2 font-bold sm:table-cell">Centro de costos</th>
-                    <th className="px-3 py-2 text-right font-bold">Personas</th>
-                    <th className="px-3 py-2 text-right font-bold">Horas</th>
-                    <th className="px-3 py-2 text-right font-bold">Total</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {res.porDependencia.map((d) => (
-                    <tr key={d.dependencia}>
-                      <td className={cx("px-3 py-2", d.dependencia === "Sin dependencia" && "text-danger")}>{d.dependencia}</td>
-                      <td className="tabular hidden px-3 py-2 text-muted sm:table-cell">{d.centroCostos}</td>
-                      <td className="tabular px-3 py-2 text-right">{d.personas}</td>
-                      <td className="tabular px-3 py-2 text-right">{horasTxt(d.horas)}</td>
-                      <td className="tabular px-3 py-2 text-right">{pesos(d.total)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-                <tfoot>
-                  <tr className="border-t border-fg/40 font-bold">
-                    <td className="px-3 py-2">Total general</td>
-                    <td className="hidden sm:table-cell" />
-                    <td className="tabular px-3 py-2 text-right">{res.personas}</td>
-                    <td className="tabular px-3 py-2 text-right">{horasTxt(res.horas)}</td>
-                    <td className="tabular px-3 py-2 text-right text-brand">{pesos(res.total)}</td>
-                  </tr>
-                </tfoot>
-              </table>
+            {/* Totales del mes */}
+            <div className="mt-4 grid grid-cols-3 gap-2 sm:gap-3">
+              {[
+                ["Personas", String(res.personas)],
+                ["Horas", horasTxt(res.horas)],
+                ["Total", pesos(res.total)],
+              ].map(([t, v], n) => (
+                <div key={t} className={cx("rounded-box border px-3 py-3 sm:px-4", n === 2 ? "border-brand/30 bg-brand/[0.05]" : "border-border bg-surface")}>
+                  <p className="text-[11px] font-bold uppercase tracking-[0.06em] text-muted">{t}</p>
+                  <p className={cx("tabular mt-0.5 text-[20px] font-bold leading-tight sm:text-[24px]", n === 2 && "text-brand")}>{v}</p>
+                </div>
+              ))}
             </div>
+            <ul className="mt-3 divide-y divide-border rounded-box border border-border bg-surface">
+              {res.porDependencia.map((d) => (
+                <li key={d.dependencia} className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5 px-4 py-2.5 text-[13px]">
+                  <span className={cx("min-w-0 flex-1 font-bold", d.dependencia === "Sin dependencia" && "text-danger")}>{d.dependencia}</span>
+                  <span className="tabular text-muted">{d.centroCostos}</span>
+                  <span className="tabular text-muted">
+                    {d.personas} pers. · {horasTxt(d.horas)} h
+                  </span>
+                  <span className="tabular w-[96px] text-right font-bold">{pesos(d.total)}</span>
+                </li>
+              ))}
+            </ul>
             {incompletos.length > 0 && <Notice className="mt-3">Falta la dependencia de {incompletos.length} evento{incompletos.length === 1 ? "" : "s"} (paso 2).</Notice>}
             <div className="mt-4 grid gap-2 sm:grid-cols-3">
               <Button variant="primary" size="lg" disabled={!!incompletos.length} loading={exportando === "general"} icon={<IconDownload width={15} height={15} />} onClick={() => void exportar("general")}>
@@ -553,15 +577,96 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
   );
 }
 
+/** Buscador de dependencias guardadas: al elegir una se llenan centro de costos, cuenta y proyecto. */
+function ElegirDependencia({
+  valor,
+  dependencias,
+  etiqueta,
+  onEscribir,
+  onElegir,
+  onSalir,
+}: {
+  valor: string;
+  dependencias: Dependencia[];
+  etiqueta: string;
+  onEscribir: (v: string) => void;
+  onElegir: (d: Dependencia) => void;
+  onSalir: () => void;
+}) {
+  const [abierta, setAbierta] = useState(false);
+  const k = clave(valor);
+  const opciones = dependencias
+    .filter((d) => !k || clave(`${d.nombre} ${d.alias.join(" ")}`).includes(k))
+    .slice(0, 8);
+  return (
+    <div className="relative">
+      <Input
+        value={valor}
+        placeholder="Busca o escribe la dependencia"
+        aria-label={etiqueta}
+        role="combobox"
+        aria-expanded={abierta}
+        autoComplete="off"
+        className={cx("pr-8", !valor && "border-danger/50")}
+        onFocus={() => setAbierta(true)}
+        onChange={(ev) => {
+          onEscribir(ev.target.value);
+          setAbierta(true);
+        }}
+        onBlur={() => {
+          // deja tocar una opción antes de cerrar
+          window.setTimeout(() => setAbierta(false), 150);
+          onSalir();
+        }}
+        onKeyDown={(ev) => {
+          if (ev.key === "Enter" && opciones[0] && abierta) {
+            ev.preventDefault();
+            onElegir(opciones[0]);
+            setAbierta(false);
+          }
+          if (ev.key === "Escape") setAbierta(false);
+        }}
+      />
+      {abierta && opciones.length > 0 && (
+        <ul role="listbox" className="absolute inset-x-0 top-full z-20 mt-1 max-h-64 overflow-y-auto rounded-box border border-border bg-surface py-1 shadow-lg">
+          {opciones.map((d) => (
+            <li key={d.nombre}>
+              <button
+                type="button"
+                role="option"
+                aria-selected={clave(d.nombre) === k}
+                onMouseDown={(ev) => ev.preventDefault()}
+                onClick={() => {
+                  onElegir(d);
+                  setAbierta(false);
+                }}
+                className="flex min-h-10 w-full flex-col items-start px-3 py-1.5 text-left hover:bg-subtle"
+              >
+                <span className="text-[13px] font-bold leading-snug">{d.nombre}</span>
+                <span className="tabular text-[11px] text-muted">
+                  {d.centroCostos} · {d.cuenta || "sin cuenta"} · {d.proyecto || "sin proyecto"}
+                  {d.variantes?.length ? ` · +${d.variantes.length} alterna${d.variantes.length === 1 ? "" : "s"}` : ""}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function FilaEvento({
   e,
   catalogo,
+  dependencias,
   onAsignar,
   onCatalogo,
   onCopiar,
 }: {
   e: EventoImportado;
   catalogo: Dependencia | null;
+  dependencias: Dependencia[];
   onAsignar: (d: Pick<EventoImportado, "dependencia" | "centroCostos" | "cuenta" | "proyecto">) => void;
   onCatalogo: () => void;
   onCopiar: () => void;
@@ -576,16 +681,15 @@ function FilaEvento({
     if (n.dependencia !== e.dependencia || n.centroCostos !== e.centroCostos || n.cuenta !== e.cuenta || n.proyecto !== e.proyecto) onAsignar(n);
   };
   const falta = !e.dependencia || !e.centroCostos;
-  const campo = (k: keyof typeof d, etiqueta: string, ph: string) => (
+  const campo = (k: "centroCostos" | "cuenta" | "proyecto", etiqueta: string, ph: string) => (
     <label className="block min-w-0">
       <span className="mb-1 block text-[10px] font-bold uppercase tracking-[0.05em] text-muted">{etiqueta}</span>
       <Input
         value={d[k]}
         placeholder={ph}
         aria-label={`${etiqueta} de ${e.evento}`}
-        list={k === "dependencia" ? "deps-catalogo" : undefined}
-        inputMode={k === "dependencia" ? undefined : "numeric"}
-        className={cx("tabular", !d[k] && (k === "dependencia" || k === "centroCostos") && "border-danger/50")}
+        inputMode="numeric"
+        className={cx("tabular", !d[k] && k === "centroCostos" && "border-danger/50")}
         onChange={(ev) => setD({ ...d, [k]: ev.target.value })}
         onBlur={() => guardar(d)}
         onKeyDown={(ev) => ev.key === "Enter" && (ev.target as HTMLInputElement).blur()}
@@ -593,48 +697,69 @@ function FilaEvento({
     </label>
   );
   return (
-    <li className={cx("grid gap-3 px-3 py-3 sm:px-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2.6fr)] lg:items-start", falta && "bg-danger/[0.03]")}>
-      <div className="min-w-0">
-        <p className="font-bold leading-snug">{e.evento || "Sin nombre"}</p>
-        <p className="text-[12px] text-muted">
-          {fechaDMA(e.fecha) || "Sin fecha"} · {e.personas} persona{e.personas === 1 ? "" : "s"}
-        </p>
-        <p className="truncate text-[11px] text-faint" title={e.archivos.join(", ")}>
-          {e.archivos.length === 1 ? e.archivos[0] : `${e.archivos.length} archivos`}
-        </p>
-        <Button size="sm" className="mt-2 h-10 sm:h-8" icon={<IconCopy width={13} height={13} />} onClick={onCopiar}>
+    <li className={cx("px-3 py-4 sm:px-5", falta && "bg-danger/[0.03]")}>
+      {/* Encabezado: evento, fecha y personas; copiar a la derecha */}
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        <div className="min-w-0">
+          <p className="text-[15px] font-bold leading-snug">{e.evento || "Sin nombre"}</p>
+          <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[12px] text-muted">
+            <span className="tabular">{fechaDMA(e.fecha) || "Sin fecha"}</span>
+            <span aria-hidden>·</span>
+            <span>
+              {e.personas} persona{e.personas === 1 ? "" : "s"}
+            </span>
+            {falta ? <Badge tone="danger">Falta dependencia</Badge> : <Badge tone="ok">Listo</Badge>}
+          </p>
+        </div>
+        <Button size="sm" className="h-10 sm:h-9" icon={<IconCopy width={13} height={13} />} onClick={onCopiar}>
           Copiar filas
         </Button>
       </div>
-      <div className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1.6fr)_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,0.8fr)]">
-        <div className="col-span-2 sm:col-span-1">
-          {campo("dependencia", "Dependencia", "Elige o escribe")}
-          {catalogo && combinaciones(catalogo).length > 1 && (
-            <select
-              aria-label={`Combinación de ${e.evento}`}
-              value={combinaciones(catalogo).findIndex((c) => c.centroCostos === e.centroCostos && c.cuenta === e.cuenta && c.proyecto === e.proyecto)}
-              onChange={(ev) => {
-                const c = combinaciones(catalogo)[Number(ev.target.value)];
-                if (c) onAsignar({ dependencia: e.dependencia, ...c });
-              }}
-              className="mt-1.5 h-10 w-full rounded-ctl border border-border bg-surface px-2 text-[12px] sm:h-9"
-            >
-              <option value={-1} disabled>
-                Elige la combinación
-              </option>
-              {combinaciones(catalogo).map((c, n) => (
-                <option key={n} value={n}>
-                  {n === 0 ? "Principal" : "Alterna"}: proyecto {c.proyecto || "—"} · {c.centroCostos}
-                </option>
-              ))}
-            </select>
-          )}
-          {e.dependencia && !catalogo && (
-            <button type="button" onClick={onCatalogo} className="mt-1 min-h-8 text-[12px] font-bold text-brand underline-offset-2 hover:underline">
-              Guardar en el catálogo
-            </button>
-          )}
-        </div>
+
+      {/* Dependencia (ancho completo) y sus números debajo */}
+      <div className="mt-3">
+        <span className="mb-1 block text-[10px] font-bold uppercase tracking-[0.05em] text-muted">Dependencia</span>
+        <ElegirDependencia
+          valor={d.dependencia}
+          dependencias={dependencias}
+          etiqueta={`Dependencia de ${e.evento}`}
+          onEscribir={(v) => setD({ ...d, dependencia: v })}
+          onElegir={(dep) => {
+            const n = { dependencia: dep.nombre, centroCostos: dep.centroCostos, cuenta: dep.cuenta, proyecto: dep.proyecto };
+            setD(n);
+            onAsignar(n);
+          }}
+          onSalir={() => guardar(d)}
+        />
+        {catalogo && combinaciones(catalogo).length > 1 && (
+          <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label={`Proyecto de ${e.evento}`}>
+            {combinaciones(catalogo).map((c, n) => {
+              const activa = c.centroCostos === e.centroCostos && c.cuenta === e.cuenta && c.proyecto === e.proyecto;
+              return (
+                <button
+                  key={n}
+                  type="button"
+                  role="radio"
+                  aria-checked={activa}
+                  onClick={() => onAsignar({ dependencia: e.dependencia, ...c })}
+                  className={cx(
+                    "tabular min-h-10 rounded-ctl border px-3 text-[12px] transition-colors duration-100 sm:min-h-9",
+                    activa ? "border-brand bg-brand/[0.06] font-bold text-brand" : "border-border text-muted hover:border-fg/30 hover:text-fg",
+                  )}
+                >
+                  Proyecto {c.proyecto || "—"}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {e.dependencia && !catalogo && (
+          <button type="button" onClick={onCatalogo} className="mt-1 min-h-8 text-[12px] font-bold text-brand underline-offset-2 hover:underline">
+            Guardar en las dependencias
+          </button>
+        )}
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
         <div className="col-span-2 sm:col-span-1">{campo("centroCostos", "Centro de costos", "########-######")}</div>
         {campo("cuenta", "Cuenta", "Solo dígitos")}
         {campo("proyecto", "Proyecto", "Solo dígitos")}
@@ -643,15 +768,77 @@ function FilaEvento({
   );
 }
 
-function TablaFilas({ filas, onLabor, onQuitar }: { filas: Fila[]; onLabor: (i: number, l: Labor) => void; onQuitar: (i: number) => void }) {
+/** Corrige una fila a mano: horas y total se recalculan solos. */
+function editarFila(f: Fila, c: Partial<Pick<Fila, "nombre" | "cedula" | "inicio" | "final" | "horas">>): Fila {
+  const g: Fila = { ...f, ...c, corregida: true, lecturaDudosa: undefined };
+  if (("inicio" in c || "final" in c) && g.inicio && g.final && !("horas" in c)) g.horas = horasEntre(g.inicio, g.final);
+  if ("horas" in c && g.horas != null && g.inicio) g.final = fromMin(toMin(g.inicio) + g.horas * 60);
+  if (g.horas != null && g.valorHora != null) g.total = Math.round(g.horas * g.valorHora);
+  const crudo = { ...(g.crudo ?? {}) };
+  for (const k of Object.keys(c) as Array<keyof typeof crudo>) delete crudo[k];
+  return { ...g, crudo };
+}
+
+/** Celda que se corrige escribiendo; se guarda al salir de ella o con Enter. */
+function Editable({
+  valor,
+  onListo,
+  etiqueta,
+  tipo = "text",
+  ancho,
+  alerta,
+}: {
+  valor: string;
+  onListo: (v: string) => void;
+  etiqueta: string;
+  tipo?: "text" | "time" | "numero";
+  ancho: string;
+  alerta?: boolean;
+}) {
+  const [v, setV] = useState(valor);
+  const [antes, setAntes] = useState(valor);
+  if (antes !== valor) {
+    setAntes(valor);
+    setV(valor);
+  }
+  return (
+    <input
+      value={v}
+      type={tipo === "time" ? "time" : "text"}
+      inputMode={tipo === "numero" ? "decimal" : undefined}
+      aria-label={etiqueta}
+      onChange={(e) => setV(e.target.value)}
+      onBlur={() => v !== valor && onListo(v)}
+      onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+      className={cx(
+        "tabular h-9 rounded-ctl border bg-transparent px-2 text-[13px] hover:border-fg/25 focus:border-brand/60 focus:outline-none focus:ring-2 focus:ring-brand/20 sm:h-8 sm:text-[12px]",
+        alerta ? "border-danger/60" : "border-transparent",
+        ancho,
+      )}
+    />
+  );
+}
+
+function TablaFilas({
+  filas,
+  onLabor,
+  onCambiar,
+  onQuitar,
+}: {
+  filas: Fila[];
+  onLabor: (i: number, l: Labor) => void;
+  onCambiar: (i: number, c: Partial<Pick<Fila, "nombre" | "cedula" | "inicio" | "final" | "horas">>) => void;
+  onQuitar: (i: number) => void;
+}) {
   const [limite, setLimite] = useState(150);
   return (
     <div className="mt-3">
+      <p className="mb-2 text-[12px] text-muted">Toca un dato para corregirlo. Las horas y el total se recalculan solos.</p>
       <div className="max-h-[560px] overflow-auto rounded-box border border-border">
-        <table className="w-full min-w-[980px] text-left text-[12px]">
+        <table className="w-full min-w-[1180px] text-left text-[12px]">
           <thead className="sticky top-0 z-10 bg-surface text-[10px] uppercase tracking-[0.05em] text-muted">
             <tr className="border-b border-border">
-              {["Nombre", "Cédula", "Dependencia", "Fecha", "Evento", "Labor", "Inicio", "Final", "Horas", "Valor hora", "Total", ""].map((h) => (
+              {["Nombre", "Cédula", "Dependencia", "Fecha", "Evento", "Labor", "Llegada", "Salida", "Horas", "Valor hora", "Total", ""].map((h) => (
                 <th key={h} className="px-2 py-2 font-bold">
                   {h}
                 </th>
@@ -660,25 +847,55 @@ function TablaFilas({ filas, onLabor, onQuitar }: { filas: Fila[]; onLabor: (i: 
           </thead>
           <tbody className="divide-y divide-border">
             {filas.slice(0, limite).map((f, i) => (
-              <tr key={`${f.origen.archivo}-${f.origen.fila}-${i}`} className={cx(f.corregida ? "bg-brand/[0.05]" : f.nueva && "bg-sky-500/[0.07]")}>
-                <td className="px-2 py-1.5">{f.nombre}</td>
-                <td className="tabular px-2 py-1.5">{f.cedula || <span className="text-danger">Falta</span>}</td>
+              <tr
+                key={`${f.origen.archivo}-${f.origen.fila}-${i}`}
+                className={cx(f.lecturaDudosa ? "bg-warn/[0.07]" : f.corregida ? "bg-brand/[0.05]" : f.nueva && "bg-sky-500/[0.07]")}
+                title={f.lecturaDudosa}
+              >
+                <td className="px-1 py-1">
+                  <Editable valor={f.nombre} etiqueta={`Nombre de la fila ${i + 1}`} ancho="w-[190px]" onListo={(v) => onCambiar(i, { nombre: v.trim() })} />
+                </td>
+                <td className="px-1 py-1">
+                  <Editable
+                    valor={f.cedula}
+                    etiqueta={`Cédula de ${f.nombre}`}
+                    tipo="numero"
+                    ancho="w-[115px]"
+                    alerta={!f.cedula || f.cedula.length < 6 || f.cedula.length > 11}
+                    onListo={(v) => onCambiar(i, { cedula: v.replace(/\D/g, "") })}
+                  />
+                </td>
                 <td className="px-2 py-1.5">{f.dependencia}</td>
                 <td className="tabular px-2 py-1.5">{fechaDMA(f.fecha) || f.crudo?.fecha}</td>
                 <td className="px-2 py-1.5">{f.evento}</td>
-                <td className="px-2 py-1">
-                  <Select value={LABORES.includes(f.labor as Labor) ? f.labor : ""} onChange={(e) => onLabor(i, e.target.value as Labor)} aria-label={`Labor de ${f.nombre}`} className="h-9 w-[150px] text-[12px] sm:h-8">
+                <td className="min-w-[150px] px-2 py-1">
+                  <Select value={LABORES.includes(f.labor as Labor) ? f.labor : ""} onChange={(e) => onLabor(i, e.target.value as Labor)} aria-label={`Labor de ${f.nombre}`} className="h-9 w-[140px] min-w-[140px] text-[12px] sm:h-8">
                     {!LABORES.includes(f.labor as Labor) && <option value="">{f.labor || "—"}</option>}
                     {LABORES.map((l) => (
                       <option key={l}>{l}</option>
                     ))}
                   </Select>
                 </td>
-                <td className="tabular whitespace-nowrap px-2 py-1.5">{hora12(f.inicio) || f.crudo?.inicio}</td>
-                <td className="tabular whitespace-nowrap px-2 py-1.5">{hora12(f.final) || f.crudo?.final}</td>
-                <td className="tabular px-2 py-1.5 text-right">{f.horas ?? ""}</td>
+                <td className="px-1 py-1">
+                  <Editable valor={f.inicio} tipo="time" etiqueta={`Llegada de ${f.nombre}`} ancho="w-[112px]" onListo={(v) => onCambiar(i, { inicio: v })} />
+                </td>
+                <td className="px-1 py-1">
+                  <Editable valor={f.final} tipo="time" etiqueta={`Salida de ${f.nombre}`} ancho="w-[112px]" onListo={(v) => onCambiar(i, { final: v })} />
+                </td>
+                <td className="px-1 py-1 text-right">
+                  <Editable
+                    valor={f.horas != null ? String(f.horas).replace(".", ",") : ""}
+                    tipo="numero"
+                    etiqueta={`Horas de ${f.nombre}`}
+                    ancho="w-[56px] text-right"
+                    onListo={(v) => {
+                      const n = Number(v.replace(",", "."));
+                      if (Number.isFinite(n) && n > 0 && n <= 24) onCambiar(i, { horas: n });
+                    }}
+                  />
+                </td>
                 <td className="tabular px-2 py-1.5 text-right">{f.valorHora != null ? pesos(f.valorHora) : ""}</td>
-                <td className="tabular px-2 py-1.5 text-right">{f.total != null ? pesos(f.total) : ""}</td>
+                <td className="tabular px-2 py-1.5 text-right font-bold">{f.total != null ? pesos(f.total) : ""}</td>
                 <td className="px-1 py-1">
                   <button type="button" aria-label={`Quitar la fila de ${f.nombre}`} onClick={() => onQuitar(i)} className="grid h-9 w-9 place-items-center rounded-ctl text-muted hover:bg-subtle hover:text-fg">
                     <IconX width={13} height={13} />
@@ -695,6 +912,7 @@ function TablaFilas({ filas, onLabor, onQuitar }: { filas: Fila[]; onLabor: (i: 
         </button>
       )}
       <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+        <Badge tone="warn">Revisar contra la planilla</Badge>
         <Badge tone="brand">Corregida</Badge>
         <Badge tone="neutral">Nueva (azul en el Excel)</Badge>
       </div>

@@ -8,6 +8,7 @@ import { Badge, Button, cx } from "@/components/ui";
 import { CONFIG_VACIA } from "@/lib/consolidado/config";
 import { describirSugerencia } from "@/lib/consolidado/exportar";
 import { leerArchivoTabla } from "@/lib/consolidado/leer";
+import type { LecturaHoja } from "@/lib/consolidado/lectura";
 import type { ConfigConsolidado, Dependencia, Fila, Hallazgo, Tarifas } from "@/lib/consolidado/tipos";
 import { borrarBorrador, guardarBorrador, leerBorrador } from "@/lib/borrador";
 import { apiFetch, apiJson } from "@/lib/firebase/client";
@@ -74,8 +75,10 @@ export function useConfig() {
     setCfg(nueva);
     setGuardando(true);
     try {
-      await apiJson("/api/consolidado/config", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(nueva) });
-      ultimo.current = nueva;
+      const r = await apiJson<{ versionCatalogo?: number }>("/api/consolidado/config", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(nueva) });
+      const guardada = { ...nueva, versionCatalogo: r.versionCatalogo ?? nueva.versionCatalogo };
+      setCfg(guardada);
+      ultimo.current = guardada;
       setError(null);
     } catch (e) {
       if (ultimo.current) setCfg(ultimo.current);
@@ -99,7 +102,7 @@ export interface Leido {
   estado: "leyendo" | "ok" | "error";
   error?: string;
   filas: Fila[];
-  tipo: "registro" | "excel" | "opc";
+  tipo: "registro" | "excel" | "opc" | "slya";
   /** consolidado existente del mes (sus filas se conservan; las demás se marcan como nuevas) */
   existente: boolean;
   detalle?: string;
@@ -126,15 +129,82 @@ export async function leerArchivo(file: File, opts: { tarifas: Tarifas; coordina
   return { filas: data.filas, tipo: "registro", detalle: `${data.evento || "Evento"} · ${data.filas.length} persona${data.filas.length === 1 ? "" : "s"}` };
 }
 
-/** Planilla OPC (carta horizontal con la tabla de la OPC): null si el PDF no es una. */
+/**
+ * Planilla OPC o SLYA (carta horizontal con el título del formato): null si el PDF no es una.
+ * Se lee con Gemini (la letra a mano sale mucho mejor); si Gemini no responde, en silencio se usa lo que
+ * reconoció Goodnotes (OPC) o el texto del PDF (SLYA).
+ */
 async function leerPlanillaOpc(file: File, opts: { tarifas: Tarifas; coordinador?: string; dependencias?: Dependencia[] }) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const { fotografiarPlanilla, slyaDeTexto } = await import("@/lib/consolidado/hoja-navegador");
+  const foto = await fotografiarPlanilla(bytes).catch(() => null);
+  const { filasDeLectura } = await import("@/lib/consolidado/lectura");
+  const detalle = (filas: Fila[], tipo: "opc" | "slya") =>
+    tipo === "slya"
+      ? `SLYA · ${filas[0]?.nombre || "Coordinador"} · ${filas.length} evento${filas.length === 1 ? "" : "s"}`
+      : `${filas[0]?.evento || "Evento"} · ${filas.length} persona${filas.length === 1 ? "" : "s"}`;
+
+  if (foto?.imagenes.length) {
+    const lectura = await leerConGemini(foto.imagenes);
+    if (lectura) {
+      let filas = filasDeLectura({ ...lectura, tipo: foto.tipo }, file.name, opts.tarifas, opts);
+      if (filas.length && foto.tipo === "opc") filas = await contrastarConGoodnotes(filas, bytes, file.name, opts);
+      if (filas.length) return { filas, tipo: foto.tipo, detalle: detalle(filas, foto.tipo) };
+    }
+  }
+  // Sin Gemini (sin cupo, sin conexión, lento): lo de siempre, sin avisar.
+  if (foto?.tipo === "slya") {
+    const l = await slyaDeTexto(bytes).catch(() => null);
+    const filas = l ? filasDeLectura(l, file.name, opts.tarifas, opts) : [];
+    if (!filas.length) throw new Error("No se pudo leer la SLYA.");
+    return { filas, tipo: "slya" as const, detalle: detalle(filas, "slya") };
+  }
   const { analizarHojaOpc } = await import("@/lib/opc/hoja-navegador");
-  const paginas = await analizarHojaOpc(new Uint8Array(await file.arrayBuffer()));
+  const paginas = await analizarHojaOpc(bytes);
   if (!paginas.length) return null;
   const { filasDeHojaOpc } = await import("@/lib/consolidado/opc-hoja");
   const filas = filasDeHojaOpc(paginas, file.name, opts.tarifas, { coordinador: opts.coordinador, dependencias: opts.dependencias });
   if (!filas.length) throw new Error("La planilla OPC no tiene personas con nombre reconocido.");
-  return { filas, tipo: "opc" as const, detalle: `${filas[0].evento || "Evento"} · ${filas.length} persona${filas.length === 1 ? "" : "s"}` };
+  return { filas, tipo: "opc" as const, detalle: detalle(filas, "opc") };
+}
+
+/**
+ * Segunda lectura (la de Goodnotes) para la misma OPC: si para una persona las cédulas no coinciden, la fila
+ * queda marcada con las dos opciones para que se corrija en la tabla.
+ */
+async function contrastarConGoodnotes(filas: Fila[], bytes: Uint8Array, archivo: string, opts: { tarifas: Tarifas; coordinador?: string; dependencias?: Dependencia[] }) {
+  try {
+    const { analizarHojaOpc } = await import("@/lib/opc/hoja-navegador");
+    const { filasDeHojaOpc } = await import("@/lib/consolidado/opc-hoja");
+    const { contrastarCedulas } = await import("@/lib/consolidado/directorio");
+    const otras = filasDeHojaOpc(await analizarHojaOpc(bytes), archivo, opts.tarifas, opts);
+    return contrastarCedulas(filas, otras);
+  } catch {
+    return filas;
+  }
+}
+
+/** Lectura con Gemini de las páginas (de a 2 por pedido). Null si falla: quien llama sigue sin Gemini. */
+async function leerConGemini(imagenes: Array<{ base64: string; mediaType: "image/jpeg" }>): Promise<LecturaHoja | null> {
+  try {
+    const partes: LecturaHoja[] = [];
+    for (let i = 0; i < imagenes.length; i += 2) {
+      const res = await apiFetch("/api/consolidado/leer-hoja", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ paginas: imagenes.slice(i, i + 2) }),
+      });
+      if (!res.ok) return null;
+      const { lectura } = (await res.json()) as { lectura?: LecturaHoja };
+      if (!lectura) return null;
+      partes.push(lectura);
+    }
+    if (!partes.length) return null;
+    // Encabezado de la primera página; filas de todas; el total escrito, el último que aparezca.
+    return { ...partes[0], filas: partes.flatMap((p) => p.filas), total: [...partes].reverse().find((p) => p.total)?.total ?? "" };
+  } catch {
+    return null;
+  }
 }
 
 /** Revisa nombre, tipo y tamaño antes de leer. */
