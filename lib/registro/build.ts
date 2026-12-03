@@ -92,7 +92,7 @@ export function finalizeRegistro(headerText: string, rows: StaffRowRaw[]): Regis
   return { ...h, staff: rows, warnings };
 }
 
-/** Quita cédula y teléfono antes de que los datos salgan del servidor. */
+/** Quita cédula y teléfono para respuestas que no deben incluir datos sensibles. */
 export function sanitizeRegistro(r: Registro): Registro<StaffRow> {
   return {
     ...r,

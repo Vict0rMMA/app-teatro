@@ -122,26 +122,33 @@ export function RegistroTable({
                       ) : (
                         <Input className={cell} value={r.nombre} placeholder="Nombre completo" onChange={(e) => update(r.key, { nombre: e.target.value })} aria-label={`Nombre fila ${i + 1}`} />
                       )}
-                      <div className="grid grid-cols-2 gap-1">
-                        <Input
-                          className={cx(cell, "tabular h-8 text-[13px]")}
-                          inputMode="numeric"
-                          value={r.cedula}
-                          maxLength={15}
-                          placeholder="Cédula"
-                          onChange={(e) => update(r.key, { cedula: e.target.value.replace(/\D/g, "") })}
-                          aria-label={`Cédula de ${r.nombre || `la fila ${i + 1}`}`}
-                        />
-                        <Input
-                          className={cx(cell, "tabular h-8 text-[13px]")}
-                          inputMode="tel"
-                          value={r.telefono}
-                          maxLength={16}
-                          placeholder="Celular"
-                          onChange={(e) => update(r.key, { telefono: e.target.value.replace(/[^\d+]/g, "") })}
-                          aria-label={`Celular de ${r.nombre || `la fila ${i + 1}`}`}
-                        />
-                      </div>
+                      {r.delArchivo ? (
+                        <div className="grid grid-cols-2 gap-1 px-2 text-[13px] tabular">
+                          <span className={r.cedula ? "text-fg" : "text-faint"}>{r.cedula || "Cédula"}</span>
+                          <span className={r.telefono ? "text-fg" : "text-faint"}>{r.telefono || "Celular"}</span>
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-2 gap-1">
+                          <Input
+                            className={cx(cell, "tabular h-8 text-[13px]")}
+                            inputMode="numeric"
+                            value={r.cedula}
+                            maxLength={15}
+                            placeholder="Cédula"
+                            onChange={(e) => update(r.key, { cedula: e.target.value.replace(/\D/g, "") })}
+                            aria-label={`Cédula de ${r.nombre || `la fila ${i + 1}`}`}
+                          />
+                          <Input
+                            className={cx(cell, "tabular h-8 text-[13px]")}
+                            inputMode="tel"
+                            value={r.telefono}
+                            maxLength={16}
+                            placeholder="Celular"
+                            onChange={(e) => update(r.key, { telefono: e.target.value.replace(/[^\d+]/g, "") })}
+                            aria-label={`Celular de ${r.nombre || `la fila ${i + 1}`}`}
+                          />
+                        </div>
+                      )}
                     </div>
                   </td>
                   <td className="py-1 pr-1">

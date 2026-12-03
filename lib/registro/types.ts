@@ -1,6 +1,6 @@
 export type Cargo = "C" | "AC" | "S" | "A" | "";
 
-/** Fila completa tal como se lee del archivo. Solo vive en memoria del servidor. */
+/** Fila completa del archivo. Sus datos sensibles solo viven en memoria. */
 export interface StaffRowRaw {
   n: number;
   nombre: string;
@@ -18,7 +18,7 @@ export interface StaffRowRaw {
   observacion: string;
 }
 
-/** Fila que sale del servidor: sin cédula ni teléfono. */
+/** Fila para respuestas que no deben incluir datos sensibles. */
 export type StaffRow = Omit<StaffRowRaw, "cedula" | "telefono">;
 
 export interface Registro<Row = StaffRowRaw> {

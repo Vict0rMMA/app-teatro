@@ -88,7 +88,7 @@ En todos: la vista previa sale con fondo transparente y recortada; "Subir imagen
 
 ## Privacidad
 
-El archivo subido se procesa en memoria y no se guarda. Cédulas y teléfonos nunca se almacenan.
+El archivo subido se procesa en memoria y no se guarda. Cédulas y teléfonos pueden mostrarse temporalmente al coordinador que subió el registro para completar el archivo descargado; nunca se almacenan en el historial, el borrador ni Firestore.
 En **Consolidado** (`/consolidado`, permiso explícito) los Excel y CSV se leen en el navegador y los REGISTRO en memoria del servidor
 (`/api/consolidado/importar`); las cédulas solo viven en la pantalla y en los archivos descargados. En Firestore solo queda
 `consolidado/{uid}` (tarifas, evento → dependencia y formato de copia) y `consolidadoCompartido/dependencias`

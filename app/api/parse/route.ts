@@ -1,14 +1,14 @@
 import { NextResponse } from "next/server";
 import { handleError, HttpError, rateLimit, requireAlgunaSeccion, requireUser } from "@/lib/api";
-import { MAX_UPLOAD_BYTES, parseRegistro, RegistroError, sanitizeRegistro } from "@/lib/registro";
+import { MAX_UPLOAD_BYTES, parseRegistro, RegistroError } from "@/lib/registro";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
 /**
- * Lee el registro de personal (.docx o .pdf) en memoria. El archivo no se guarda y la
- * respuesta no incluye cédulas ni teléfonos.
+ * Lee el registro de personal (.docx o .pdf) en memoria. El archivo no se guarda;
+ * los datos personales solo se devuelven al usuario que subió el archivo.
  */
 export async function POST(req: Request) {
   try {
@@ -25,7 +25,7 @@ export async function POST(req: Request) {
 
     try {
       const registro = await parseRegistro(file.name, Buffer.from(await file.arrayBuffer()));
-      return NextResponse.json(sanitizeRegistro(registro));
+      return NextResponse.json(registro);
     } catch (err) {
       if (err instanceof RegistroError) {
         // El cliente muestra el formulario manual con estos datos.

@@ -17,8 +17,9 @@ import { apiFetch } from "@/lib/firebase/client";
 import { getPlanillaParaEditar } from "@/lib/data";
 import { diffHoras, duracionCampo, fechaWhatsapp, findBestNameMatch, formatCOP, formatMiles, hora12, isIsoDate, parseDuracion, formatDuracion } from "@/lib/format";
 import { calcularRegistro, fromMin, HORAS_BASE, horasBase, mensajeSupuestas, prepararPersonal, salidaSugerida, toMin } from "@/lib/registro/calculo";
-import type { Registro, StaffRow } from "@/lib/registro/types";
+import type { Registro, StaffRowRaw } from "@/lib/registro/types";
 import { guardarRegistro, leerRegistro, base64ToBlob } from "@/lib/registro-memoria";
+import { mergeRegistroRows } from "@/lib/registro/build";
 import { borrarBorrador, guardarBorrador, leerBorrador } from "@/lib/borrador";
 import { withDefaults, type GenerateInput } from "@/lib/schemas";
 
@@ -146,9 +147,8 @@ export default function NuevaPlanillaPage() {
     const p = await getPlanillaParaEditar(id, user.uid).catch(() => null);
     if (!p) return toast.error("No se pudo abrir la planilla", "Puede que ya no exista. Revisa el Historial.");
     const ev = p.evento;
-    const registroPrevio = leerRegistro(id);
-    const archivo = registroPrevio ? new File([registroPrevio.blob], registroPrevio.name, { type: registroPrevio.blob.type }) : null;
-    const personas: PersonaDraft[] = p.staff.map((s) => ({
+
+    let personas: PersonaDraft[] = p.staff.map((s) => ({
       ...nuevaPersona(),
       nombre: s.nombre,
       cargo: s.cargo,
@@ -158,9 +158,30 @@ export default function NuevaPlanillaPage() {
       desempeno: s.desempeno || "5",
       observacion: s.observacion ?? "",
       ubi: s.ubi ?? "",
+      delArchivo: true,
       // Solo quien salió a otra hora conserva su salida propia.
       salida: s.salida && s.salida !== ev.salida ? s.salida : "",
     }));
+    const registroPrevio = leerRegistro(id);
+    let archivo = registroPrevio ? new File([registroPrevio.blob], registroPrevio.name, { type: registroPrevio.blob.type }) : null;
+    if (archivo) {
+      try {
+        const body = new FormData();
+        body.append("file", archivo);
+        const res = await apiFetch("/api/parse", { method: "POST", body });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error ?? "No se pudo recuperar el registro completo.");
+        const staff = (data as Registro<StaffRowRaw>).staff;
+        if (staff.some((s) => s.cedula || s.telefono)) personas = mergeRegistroRows(personas, staff);
+        else {
+          archivo = null;
+          toast.info("Faltan cédulas y celulares", "El REGISTRO de esta planilla no los contiene. Adjunta el archivo original para rellenarlos.");
+        }
+      } catch (err) {
+        archivo = null;
+        toast.error("No se pudieron recuperar las cédulas y celulares", (err as Error).message);
+      }
+    }
     const loc = (k: LocKey) => {
       const l = ev.localidades?.[k];
       return l ? { boletas: l.boletas != null ? String(l.boletas) : "", valor: l.valor != null ? formatMiles(l.valor) : "", observacion: l.observacion ?? "" } : emptyLoc();
@@ -280,7 +301,7 @@ export default function NuevaPlanillaPage() {
         return;
       }
       if (!res.ok) throw new Error(data.error ?? "No se pudo leer el archivo.");
-      const r = data as Registro<StaffRow>;
+      const r = data as Registro<StaffRowRaw>;
       const prep = prepararPersonal(r.staff, r.horaCitacion, extras);
       const personas: PersonaDraft[] = prep.rows.map((s) => ({
         key: Math.random().toString(36).slice(2),
@@ -293,8 +314,8 @@ export default function NuevaPlanillaPage() {
         ubi: s.ubi,
         cc: s.cc,
         salida: "",
-        cedula: "",
-        telefono: "",
+        cedula: s.cedula,
+        telefono: s.telefono,
         delArchivo: true,
         auto: s.auto,
       }));
@@ -330,12 +351,30 @@ export default function NuevaPlanillaPage() {
 
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setDraft((d) => (d ? { ...d, [k]: v } : d));
   const setM = (patch: Partial<MyHours>) => setMine((m) => (m ? { ...m, ...patch } : m));
-  function adjuntarRegistroOriginal(file?: File) {
+  async function adjuntarRegistroOriginal(file?: File) {
     if (!file) return;
     if (!/\.(docx|pdf)$/i.test(file.name)) return toast.error("Archivo no válido", "Elige el registro original en formato .docx o .pdf.");
     if (!file.size || file.size > 10 * 1024 * 1024) return toast.error("Archivo no válido", "El registro debe pesar entre 1 byte y 10 MB.");
-    set("archivo", file);
-    toast.success("Registro original adjuntado", "Sus cédulas y celulares se usarán al generar, sin guardarse.");
+    setParsing(true);
+    try {
+      const body = new FormData();
+      body.append("file", file);
+      const res = await apiFetch("/api/parse", { method: "POST", body });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? "No se pudo leer el registro original.");
+      const registro = data as Registro<StaffRowRaw>;
+      const draftActual = draft;
+      if (!draftActual) return;
+      const personas = mergeRegistroRows(draftActual.personas, registro.staff);
+      const encontradas = personas.filter((p) => p.cedula || p.telefono).length;
+      if (!encontradas) throw new Error("No se encontraron cédulas o celulares para las personas de esta planilla. Verifica el archivo.");
+      setDraft((d) => (d ? { ...d, archivo: file, personas: mergeRegistroRows(d.personas, registro.staff) } : d));
+      toast.success("Registro original leído", `Se recuperaron cédulas o celulares de ${encontradas} ${encontradas === 1 ? "persona" : "personas"}.`);
+    } catch (err) {
+      toast.error("No se pudieron recuperar las cédulas y celulares", (err as Error).message);
+    } finally {
+      setParsing(false);
+    }
   }
 
   // Horas base: las filas en automático siguen A = base, AC = base + 1, C = base + 2.
@@ -482,7 +521,7 @@ export default function NuevaPlanillaPage() {
         <PageHeader eyebrow="Nueva planilla" title="Sube el registro del evento" description={hoyLargo()} />
         <Dropzone onFile={onFile} onError={(m) => toast.error(m)} busy={parsing} busyLabel="Leyendo el registro…" />
         <div className="mt-5 flex flex-col gap-3 text-[13px] text-muted sm:flex-row sm:items-center sm:justify-between">
-          <p className="max-w-md">Se lee en memoria y no se guarda. Cédulas y teléfonos nunca quedan en la app.</p>
+          <p className="max-w-md">Se lee en memoria y no se guarda. Cédulas y celulares solo se usan durante esta sesión para completar el REGISTRO.</p>
           <Button variant="secondary" className="shrink-0 self-start sm:self-auto" onClick={() => start({}, [nuevaPersona()], "", null)}>
             Llenar los datos a mano
           </Button>
@@ -632,13 +671,20 @@ export default function NuevaPlanillaPage() {
                 />
                 <button
                   type="button"
+                  disabled={parsing}
                   onClick={() => registroOriginalInput.current?.click()}
                   className="font-medium text-brand underline underline-offset-2"
                 >
-                  {draft.archivo ? "Cambiar registro original" : "Adjuntar registro original"}
+                  {parsing ? "Leyendo registro original…" : draft.archivo ? "Cambiar registro original" : "Adjuntar registro original"}
                 </button>
                 <span className="text-muted">Para recuperar cédulas y celulares; el archivo no se guarda.</span>
               </div>
+            )}
+            {editando && !draft.archivo && (
+              <Notice className="mt-4">
+                <p>Adjunta el registro original que contiene cédulas y celulares para que se rellenen automáticamente en esta edición.</p>
+                <p className="text-muted">El archivo del historial no conserva esos datos por privacidad.</p>
+              </Notice>
             )}
             {manualReason && (
               <Notice className="mt-4">
