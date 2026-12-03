@@ -8,8 +8,25 @@ import { reportClientError } from "@/lib/report-client-error";
  * Si una pantalla falla en el navegador, en vez de la página blanca de Next ("Application error")
  * se muestra esto, con opción de reintentar. El detalle queda en la consola para revisarlo.
  */
-export default function ErrorDePantalla({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+/** Error de una versión vieja abierta mientras se publicó otra: falta un pedazo de la app. */
+const esDeVersion = (e: Error) => /ChunkLoadError|Loading chunk|Loading CSS chunk|dynamically imported module|importing a module script failed/i.test(`${e.name} ${e.message}`);
+
+export default function ErrorDePantalla({ error }: { error: Error & { digest?: string }; reset: () => void }) {
   useEffect(() => {
+    // Versión vieja: se recarga sola una vez (con la nueva queda bien), sin mostrar el error.
+    if (esDeVersion(error)) {
+      try {
+        const ultima = Number(sessionStorage.getItem("recargaPorVersion") ?? 0);
+        if (Date.now() - ultima > 60_000) {
+          sessionStorage.setItem("recargaPorVersion", String(Date.now()));
+          window.location.reload();
+          return;
+        }
+      } catch {
+        window.location.reload();
+        return;
+      }
+    }
     console.error("[pantalla]", error);
     reportClientError({ source: "Pantalla", message: error.message || "Error de renderizado", stack: error.stack, digest: error.digest });
   }, [error]);
@@ -26,7 +43,8 @@ export default function ErrorDePantalla({ error, reset }: { error: Error & { dig
             } catch {
               /* sin almacenamiento */
             }
-            reset();
+            // recargar del todo: si la app se actualizó, así se usa la versión nueva
+            window.location.reload();
           }}
           className="h-10 rounded-ctl bg-brand px-4 text-sm font-medium text-brand-fg hover:bg-brand-hover"
         >

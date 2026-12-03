@@ -392,7 +392,7 @@ export function TarifasForm({ cfg, guardar, guardando }: { cfg: ConfigConsolidad
   const cambio = LABORES.some((l) => t[l] !== cfg.tarifas[l]);
   return (
     <div className="max-w-xl">
-      <p className="text-[13px] text-muted">Valor de la hora para cada labor. Se usa al armar las filas y en la revisión del valor hora.</p>
+      <p className="text-[13px] text-muted">Valor de la hora para cada labor, el mismo para todas las cuentas con Consolidado.</p>
       <div className="mt-4 grid gap-4 sm:grid-cols-3">
         {LABORES.map((l: Labor) => (
           <Field key={l} label={l}>

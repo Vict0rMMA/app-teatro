@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { handleError, HttpError, rateLimit, requireSeccion, requireUser } from "@/lib/api";
 import { CONFIG_VACIA, configSchema, leerConfig } from "@/lib/consolidado/config";
 import { clave } from "@/lib/consolidado/normalizar";
-import type { Dependencia } from "@/lib/consolidado/tipos";
+import type { ConfigConsolidado, Dependencia } from "@/lib/consolidado/tipos";
 import { adminDb } from "@/lib/firebase/admin";
 
 export const runtime = "nodejs";
@@ -11,9 +11,9 @@ export const dynamic = "force-dynamic";
 const PRIVADO = { "Cache-Control": "private, no-store" };
 
 /**
- * Consolidado: el catálogo de dependencias es COMPARTIDO entre todas las cuentas con la sección
- * (consolidadoCompartido/dependencias); tarifas, evento → dependencia y formato de copia son de cada cuenta
- * (consolidado/{uid}). Solo el servidor lee y escribe ahí (las reglas no dejan al cliente). Nada de personas.
+ * Consolidado: el catálogo de dependencias y las tarifas son COMPARTIDOS entre todas las cuentas con la
+ * sección (consolidadoCompartido/dependencias); evento → dependencia, formato de copia y el consentimiento
+ * del directorio son de cada cuenta (consolidado/{uid}). Solo el servidor lee y escribe ahí (las reglas no dejan al cliente). Nada de personas.
  */
 const compartido = () => adminDb().collection("consolidadoCompartido").doc("dependencias");
 
@@ -29,18 +29,24 @@ export async function GET(req: Request) {
         const snap = await tx.get(compartido());
         const actual = leerConfig({ ...cfg, dependencias: snap.data()?.lista ?? [] }).dependencias;
         const v = Number(snap.data()?.version ?? 0) + 1;
-        tx.set(compartido(), { lista: unir(cfg.dependencias, actual), version: v, actualizadoEn: Date.now() });
+        tx.set(compartido(), { lista: unir(cfg.dependencias, actual), version: v, actualizadoEn: Date.now() }, { merge: true });
         return v;
       });
       await adminDb().collection("consolidado").doc(user.uid).set({ dependencias: [] }, { merge: true });
       const lista = leerConfig({ ...cfg, dependencias: (await compartido().get()).data()?.lista ?? [] }).dependencias;
-      return NextResponse.json({ ...cfg, dependencias: lista, versionCatalogo: version }, { headers: PRIVADO });
+      return NextResponse.json({ ...cfg, ...tarifasComunes((await compartido().get()).data(), cfg), dependencias: lista, versionCatalogo: version }, { headers: PRIVADO });
     }
     const lista = leerConfig({ ...cfg, dependencias: comun.data()?.lista ?? [] }).dependencias;
-    return NextResponse.json({ ...cfg, dependencias: lista, versionCatalogo: Number(comun.data()?.version ?? 0) }, { headers: PRIVADO });
+    return NextResponse.json({ ...cfg, ...tarifasComunes(comun.data(), cfg), dependencias: lista, versionCatalogo: Number(comun.data()?.version ?? 0) }, { headers: PRIVADO });
   } catch (err) {
     return handleError(err, new URL(req.url).pathname);
   }
+}
+
+/** Tarifas comunes (si ya hay); si no, las de la cuenta (y esas pasan a ser las comunes al guardar). */
+function tarifasComunes(comun: Record<string, unknown> | undefined, cfg: { tarifas: ConfigConsolidado["tarifas"] }) {
+  const t = configSchema.shape.tarifas.safeParse(comun?.tarifas);
+  return { tarifas: t.success ? t.data : cfg.tarifas };
 }
 
 /** Junta dos catálogos: lo que se envía gana para el mismo nombre; lo que otra persona agregó entre tanto se conserva. */
@@ -68,7 +74,7 @@ export async function PUT(req: Request) {
       const vActual = Number(snap.data()?.version ?? 0);
       const lista = vActual === versionBase ? dependencias : unir(actual, dependencias);
       if (lista.length > 300) throw new HttpError(413, "El catálogo superó 300 dependencias.", "MUY_GRANDE");
-      tx.set(compartido(), { lista, version: vActual + 1, actualizadoEn: Date.now(), actualizadoPor: user.uid });
+      tx.set(compartido(), { lista, tarifas: personal.tarifas, version: vActual + 1, actualizadoEn: Date.now(), actualizadoPor: user.uid });
       return vActual + 1;
     });
     await adminDb()
