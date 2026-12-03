@@ -93,7 +93,7 @@ export function RegistroTable({
           <thead>
             <tr className="border-b border-border text-left text-[12px] uppercase tracking-[0.06em] text-muted">
               <th className="w-8 py-2 pl-4 font-medium sm:pl-2">N°</th>
-              <th className="py-2 font-medium">Nombre</th>
+              <th className="w-[220px] min-w-[220px] py-2 font-medium">Nombre</th>
               <th className="w-16 py-2 font-medium">Cargo</th>
               <th className="w-14 py-2 font-medium">UBI</th>
               <th className="w-28 py-2 font-medium">Horas</th>
@@ -117,7 +117,7 @@ export function RegistroTable({
                   <td className="tabular py-1 pl-4 text-faint sm:pl-2">{i + 1}</td>
                   <td className="py-1 pr-1">
                     {r.delArchivo ? (
-                      <span className="block truncate px-2">{r.nombre}</span>
+                      <span className="block whitespace-normal break-words px-2 leading-snug">{r.nombre}</span>
                     ) : (
                       <div className="space-y-1 py-0.5">
                         <Input className={cell} value={r.nombre} placeholder="Nombre completo" onChange={(e) => update(r.key, { nombre: e.target.value })} aria-label={`Nombre fila ${i + 1}`} />
