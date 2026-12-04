@@ -2,7 +2,14 @@
 
 import { getApp, getApps, initializeApp, type FirebaseApp } from "firebase/app";
 import { getToken, initializeAppCheck, ReCaptchaV3Provider, type AppCheck } from "firebase/app-check";
-import { getAuth, type Auth } from "firebase/auth";
+import {
+  browserLocalPersistence,
+  browserPopupRedirectResolver,
+  getAuth,
+  indexedDBLocalPersistence,
+  initializeAuth,
+  type Auth,
+} from "firebase/auth";
 import {
   getFirestore,
   initializeFirestore,
@@ -38,6 +45,7 @@ const config = {
 
 let app: FirebaseApp;
 let db: Firestore;
+let auth: Auth | null = null;
 let appCheck: AppCheck | null = null;
 
 function init() {
@@ -57,9 +65,25 @@ function init() {
   }
 }
 
+/**
+ * Sesión guardada en el equipo (no se pierde al cerrar el navegador): IndexedDB y, si el navegador lo
+ * bloquea (algunos modos de privacidad), localStorage. Igual en Chrome, Edge, Opera, Firefox y Safari.
+ */
 export function firebaseAuth(): Auth {
   init();
-  return getAuth(app);
+  if (auth) return auth;
+  if (typeof window === "undefined") return (auth = getAuth(app));
+  try {
+    auth = initializeAuth(app, {
+      persistence: [indexedDBLocalPersistence, browserLocalPersistence],
+      popupRedirectResolver: browserPopupRedirectResolver,
+    });
+  } catch {
+    auth = getAuth(app); // ya estaba creada (recarga en caliente)
+  }
+  // Que el navegador no borre la sesión ni los borradores cuando le falta espacio (Edge/Chrome lo hacen).
+  void navigator.storage?.persist?.().catch(() => undefined);
+  return auth;
 }
 
 export function firestore(): Firestore {

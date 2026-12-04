@@ -1,7 +1,7 @@
 "use client";
 
-import { GoogleAuthProvider, signInWithPopup, signInWithRedirect } from "firebase/auth";
-import { useState } from "react";
+import { getRedirectResult, GoogleAuthProvider, signInWithPopup, signInWithRedirect } from "firebase/auth";
+import { useEffect, useState } from "react";
 import { authMessage } from "@/lib/auth-errors";
 import { firebaseAuth } from "@/lib/firebase/client";
 import { reportAuthFailure } from "@/lib/report-client-error";
@@ -14,6 +14,15 @@ export function GoogleButton({ verb = "Continuar" }: { verb?: string }) {
   const toast = useToast();
   const [loading, setLoading] = useState(false);
 
+  // Si alguna vez se entró por redirección (navegadores sin ventanas emergentes), se procesa al volver.
+  useEffect(() => {
+    getRedirectResult(firebaseAuth()).catch((err) => {
+      reportAuthFailure("Google", err);
+      toast.error("No se pudo entrar con Google", authMessage(err));
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   async function go() {
     setLoading(true);
     const provider = new GoogleAuthProvider();
@@ -22,8 +31,18 @@ export function GoogleButton({ verb = "Continuar" }: { verb?: string }) {
       await signInWithPopup(firebaseAuth(), provider);
     } catch (err) {
       const code = (err as { code?: string }).code;
-      if (code === "auth/popup-blocked" || code === "auth/operation-not-supported-in-this-environment") {
+      // Solo donde no existen ventanas emergentes (apps dentro de otras). En Edge/Chrome la redirección
+      // se pierde por el bloqueo de almacenamiento entre sitios: mejor pedir que permitan la ventana.
+      if (code === "auth/operation-not-supported-in-this-environment") {
         await signInWithRedirect(firebaseAuth(), provider);
+        return;
+      }
+      if (code === "auth/popup-blocked") {
+        toast.error(
+          "El navegador bloqueó la ventana de Google",
+          "Permite las ventanas emergentes para este sitio (ícono a la derecha de la barra de direcciones) y vuelve a tocar el botón.",
+        );
+        setLoading(false);
         return;
       }
       if (code !== "auth/popup-closed-by-user" && code !== "auth/cancelled-popup-request") {
