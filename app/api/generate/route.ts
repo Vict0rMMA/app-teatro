@@ -77,21 +77,27 @@ export async function POST(req: Request) {
     const datosRegistro = { evento: input.evento, fecha: input.fecha, horaCitacion: input.horaCitacion, horaEvento: input.horaEvento, totals };
     const original = form.get("registro");
     let registro: Buffer;
+    // Lo que se guarda con el personal: si en pantalla faltaban cédula o celular (p. ej. el borrador se
+    // recuperó tras recargar, y el borrador no los guarda), se completan con los del archivo original.
+    let personasGuardar = personas;
     if (original instanceof File && original.size) {
       if (original.size > MAX_UPLOAD_BYTES) throw new HttpError(413, "El registro supera 10 MB.");
       const buf = Buffer.from(await original.arrayBuffer());
+      const leido = await parseRegistro(original.name, buf).catch((err) => {
+        if (err instanceof RegistroError) return null;
+        throw err;
+      });
+      if (leido) personasGuardar = mergeRegistroRows(personas, leido.staff);
       try {
         if (/\.docx$/i.test(original.name)) {
           registro = fillRegistroDocx(buf, personas, totals);
         } else {
           // PDF: cédulas y teléfonos se leen en memoria para pasarlos al registro nuevo.
-          const leido = await parseRegistro(original.name, buf);
-          const conDatos = mergeRegistroRows(personas, leido.staff);
-          registro = renderRegistro({ ...datosRegistro, personas: conDatos });
+          registro = renderRegistro({ ...datosRegistro, personas: personasGuardar });
         }
       } catch (err) {
         if (!(err instanceof RegistroError)) throw err;
-        registro = renderRegistro({ ...datosRegistro, personas });
+        registro = renderRegistro({ ...datosRegistro, personas: personasGuardar });
       }
     } else {
       registro = renderRegistro({ ...datosRegistro, personas });
@@ -128,8 +134,8 @@ export async function POST(req: Request) {
       sinFirma: !firmaEvento && !profile.firma,
       createdAt: FieldValue.serverTimestamp(),
     });
-    // Personal del evento: nunca cédula ni teléfono.
-    personas.forEach((p, i) => {
+    // Personal del evento, con cédula y celular (solo los lee el dueño; reglas de Firestore).
+    personasGuardar.forEach((p, i) => {
       const s: StaffGuardado = {
         orden: i + 1,
         nombre: p.nombre,

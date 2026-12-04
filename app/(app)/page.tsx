@@ -141,6 +141,11 @@ export default function NuevaPlanillaPage() {
         setShowLocs(b.showLocs);
         setEditando(b.editando ?? null);
         toast.info("Seguimos donde ibas", "Recuperamos la planilla que estabas llenando.");
+        // El borrador no guarda cédulas ni celulares: se vuelven a leer del archivo original.
+        const arch = draftRestaurado.archivo;
+        if (arch instanceof Blob && draftRestaurado.personas.some((p) => p.delArchivo && !p.cedula && !p.telefono)) {
+          void recuperarDatosDelArchivo(arch as File);
+        }
       }
       setRestaurado(true);
     });
@@ -397,6 +402,19 @@ export default function NuevaPlanillaPage() {
     setMine((m) => (m ? { ...m, ...patch } : m));
     clearError("mine");
   };
+  /** Vuelve a leer el registro (en memoria) y completa cédula y celular de quien no los tenga. */
+  async function recuperarDatosDelArchivo(file: File) {
+    try {
+      const body = new FormData();
+      body.append("file", file, file.name || "registro");
+      const res = await apiFetch("/api/parse", { method: "POST", body });
+      if (!res.ok) return;
+      const registro = (await res.json()) as Registro<StaffRowRaw>;
+      setDraft((d) => (d ? { ...d, personas: mergeRegistroRows(d.personas, registro.staff) } : d));
+    } catch {
+      /* sin conexión: al generar, el servidor los completa desde el mismo archivo */
+    }
+  }
   async function adjuntarRegistroOriginal(file?: File) {
     if (!file) return;
     if (!/\.(docx|pdf)$/i.test(file.name)) return toast.error("Archivo no válido", "Elige el registro original en formato .docx o .pdf.");
@@ -1024,9 +1042,14 @@ export default function NuevaPlanillaPage() {
               <Sub
                 title="Mis horas"
                 action={
-                  <label className="flex items-center gap-2 text-[13px]">
-                    <input type="checkbox" checked={mine.guardar} onChange={(e) => setM({ guardar: e.target.checked })} className="h-4 w-4 accent-[rgb(var(--brand))]" />
-                    Guardar en Mis horas
+                  <label
+                    className={cx(
+                      "flex min-h-11 cursor-pointer items-center gap-2.5 rounded-full border px-4 text-[14px] font-bold transition-colors duration-150",
+                      mine.guardar ? "border-brand/50 bg-brand-soft/60 text-fg" : "border-border bg-surface text-muted hover:border-fg/30 hover:text-fg",
+                    )}
+                  >
+                    <input type="checkbox" checked={mine.guardar} onChange={(e) => setM({ guardar: e.target.checked })} className="h-5 w-5 accent-[rgb(var(--brand))]" />
+                    {mine.guardar ? "Se guarda en Mis horas" : "Guardar en Mis horas"}
                   </label>
                 }
               >
