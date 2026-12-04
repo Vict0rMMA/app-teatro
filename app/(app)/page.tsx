@@ -402,6 +402,16 @@ export default function NuevaPlanillaPage() {
     setMine((m) => (m ? { ...m, ...patch } : m));
     clearError("mine");
   };
+  /**
+   * Horas base nuevas: todos vuelven a la regla (A = base, AC y S = base + 1, C = base + 2), también quien traía
+   * horas escritas. La salida propia de quien se fue a otra hora se respeta (su llegada se recalcula).
+   */
+  function cambiarBase(valor: string) {
+    const n = parseDuracion(valor);
+    const valida = n != null && n >= 1 && n <= 16;
+    setDraft((d) => (d ? { ...d, base: valor, personas: valida ? d.personas.map((p) => ({ ...p, auto: true, horas: "" })) : d.personas } : d));
+    clearError("base");
+  }
   /** Vuelve a leer el registro (en memoria) y completa cédula y celular de quien no los tenga. */
   async function recuperarDatosDelArchivo(file: File) {
     try {
@@ -844,9 +854,9 @@ export default function NuevaPlanillaPage() {
             description={`Escribe la llegada o las horas de cada persona; lo demás se calcula. A = base · AC = base + ${extras.ac} · S (seguidor) = base + 1 · C = base + ${extras.c} · ${formatCOP(defaults.valorHora)} la hora.`}
           >
             <div className="mb-4 flex flex-wrap items-start gap-4">
-              <Field id="field-horas-base" className="w-28" label="Horas base" hint={baseValida ? `AC +${extras.ac} · S +1 · C +${extras.c}` : undefined} error={errors.base ?? (baseValida ? null : "Entre 1 y 16")}>
+              <Field id="field-horas-base" className="w-28" label="Horas base" hint={baseValida ? `AC +${extras.ac} · S +1 · C +${extras.c} · cambia a todos` : undefined} error={errors.base ?? (baseValida ? null : "Entre 1 y 16")}>
                 {(id) => (
-                  <Input id={id} inputMode="decimal" className="tabular" value={draft.base} onChange={(e) => set("base", e.target.value.replace(/[^\d.,:hm ]/gi, ""))} placeholder="4" />
+                  <Input id={id} inputMode="decimal" className="tabular" value={draft.base} onChange={(e) => cambiarBase(e.target.value.replace(/[^\d.,:hm ]/gi, ""))} placeholder="4" />
                 )}
               </Field>
               <Field id="field-salida" className="w-36" label="Salida de todos" error={errorDe("salida")}>
