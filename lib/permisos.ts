@@ -5,7 +5,7 @@
  * puede usar todo; el administrador quita secciones después). La administradora siempre tiene todo.
  */
 
-export type Seccion = "planillas" | "horas" | "cobro" | "ajustes" | "general" | "opc" | "consolidado";
+export type Seccion = "planillas" | "horas" | "cobro" | "ajustes" | "general" | "opc" | "consolidado" | "hojas";
 
 export const SECCIONES: Array<{ id: Seccion; label: string; rutas: string[] }> = [
   { id: "planillas", label: "Planillas e historial", rutas: ["/", "/planillas"] },
@@ -15,12 +15,13 @@ export const SECCIONES: Array<{ id: Seccion; label: string; rutas: string[] }> =
   { id: "general", label: "Planilla Teatro", rutas: ["/general"] },
   { id: "opc", label: "Planilla OPC", rutas: ["/opc"] },
   { id: "consolidado", label: "Consolidado", rutas: ["/consolidado"] },
+  { id: "hojas", label: "Hojas de vida", rutas: ["/hojas-de-vida"] },
 ];
 
 export const TODAS: Seccion[] = SECCIONES.map((s) => s.id);
 
 /** Secciones que solo se tienen si el administrador las activa (nunca por defecto). */
-export const SOLO_CON_PERMISO: Seccion[] = ["general", "opc", "consolidado"];
+export const SOLO_CON_PERMISO: Seccion[] = ["general", "opc", "consolidado", "hojas"];
 
 /** Lo que tiene una cuenta sin permisos guardados: todo menos lo que exige permiso explícito. */
 export const POR_DEFECTO: Seccion[] = TODAS.filter((s) => !SOLO_CON_PERMISO.includes(s));
