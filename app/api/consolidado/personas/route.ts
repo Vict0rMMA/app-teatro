@@ -1,13 +1,12 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { handleError, HttpError, rateLimit, requireAdmin, requireSeccion, requireUser } from "@/lib/api";
+import { handleError, HttpError, rateLimit, requireAdmin, requireSeccion, requireUser, PRIVADO } from "@/lib/api";
 import { idPersona, MAX_PERSONAS, nombreNorm, personaSchema, type Persona } from "@/lib/consolidado/personas";
 import { adminDb } from "@/lib/firebase/admin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const PRIVADO = { "Cache-Control": "private, no-store" };
 
 /**
  * Directorio de personas (nombre + cédula, celular opcional) COMPARTIDO entre todas las cuentas con

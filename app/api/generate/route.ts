@@ -1,6 +1,6 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { NextResponse } from "next/server";
-import { handleError, HttpError, rateLimit, requireSeccion, requireUser } from "@/lib/api";
+import { handleError, HttpError, PRIVADO, rateLimit, requireSeccion, requireUser } from "@/lib/api";
 import { isPng, renderRegistro } from "@/lib/docx/planillas";
 import { adminDb } from "@/lib/firebase/admin";
 import { mensajeWhatsapp, nombresArchivo, normalize, titleCase } from "@/lib/format";
@@ -192,7 +192,7 @@ export async function POST(req: Request) {
       registro: { name: nombresArchivo(input.evento, input.fecha).registro, base64: registro.toString("base64") },
       alertas: calc.alertas,
       sinFirma: !firmaEvento && !profile.firma,
-    });
+    }, { headers: PRIVADO });
   } catch (err) {
     return handleError(err, new URL(req.url).pathname);
   }

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { handleError, HttpError, rateLimit, requireSeccion, requireUser } from "@/lib/api";
+import { handleError, HttpError, rateLimit, requireSeccion, requireUser, PRIVADO } from "@/lib/api";
 import { CONFIG_VACIA, configSchema, leerConfig } from "@/lib/consolidado/config";
 import { clave } from "@/lib/consolidado/normalizar";
 import type { ConfigConsolidado, Dependencia } from "@/lib/consolidado/tipos";
@@ -8,7 +8,6 @@ import { adminDb } from "@/lib/firebase/admin";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const PRIVADO = { "Cache-Control": "private, no-store" };
 
 /**
  * Consolidado: el catálogo de dependencias y las tarifas son COMPARTIDOS entre todas las cuentas con la

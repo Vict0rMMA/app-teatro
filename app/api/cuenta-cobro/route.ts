@@ -1,6 +1,6 @@
 import { GoogleGenAI, type Part } from "@google/genai";
 import { NextResponse } from "next/server";
-import { handleError, HttpError, rateLimit, requireSeccion, requireUser } from "@/lib/api";
+import { handleError, HttpError, PRIVADO, rateLimit, requireSeccion, requireUser } from "@/lib/api";
 import { leerConsolidadoTexto } from "@/lib/consolidado-texto";
 import { validar, type Extraccion } from "@/lib/cuenta-cobro";
 import { SYSTEM_PROMPT } from "@/lib/prompt";
@@ -127,5 +127,5 @@ export async function POST(req: Request) {
 
 function responder(datos: Extraccion, registros: unknown) {
   const comparacion = comparar(datos.filas, sanearRegistros(registros), datos.mes, datos.anio);
-  return NextResponse.json({ datos, validacion: validar(datos), comparacion });
+  return NextResponse.json({ datos, validacion: validar(datos), comparacion }, { headers: PRIVADO });
 }

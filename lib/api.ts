@@ -5,6 +5,9 @@ import { adminAppCheck, adminAuth, adminDb } from "./firebase/admin";
 import { sendErrorAlert } from "./error-alerts";
 import { esAdminEmail, sanearSecciones, SOLO_CON_PERMISO, type Seccion } from "./permisos";
 
+/** Respuestas con datos de la cuenta (o personales): nunca en cachés del navegador ni intermedias. */
+export const PRIVADO = { "Cache-Control": "private, no-store" } as const;
+
 export class HttpError extends Error {
   constructor(
     public status: number,

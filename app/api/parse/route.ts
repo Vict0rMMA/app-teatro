@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { handleError, HttpError, rateLimit, requireAlgunaSeccion, requireUser } from "@/lib/api";
+import { handleError, HttpError, PRIVADO, rateLimit, requireAlgunaSeccion, requireUser } from "@/lib/api";
 import { MAX_UPLOAD_BYTES, parseRegistro, RegistroError } from "@/lib/registro";
 
 export const runtime = "nodejs";
@@ -25,7 +25,7 @@ export async function POST(req: Request) {
 
     try {
       const registro = await parseRegistro(file.name, Buffer.from(await file.arrayBuffer()));
-      return NextResponse.json(registro);
+      return NextResponse.json(registro, { headers: PRIVADO });
     } catch (err) {
       if (err instanceof RegistroError) {
         // El cliente muestra el formulario manual con estos datos.
