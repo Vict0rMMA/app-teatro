@@ -466,15 +466,32 @@ export default function CuentaCobro({ registros, pdfDisponible }: { registros: R
                     </table>
                   </div>
                 ) : (
-                  <Textarea
-                    wrap="off"
-                    className="min-h-[240px] flex-1 overflow-x-auto whitespace-pre rounded-none border-0 bg-transparent px-4 py-3 font-mono text-xs leading-relaxed focus:ring-0"
-                    style={{ tabSize: 4 }}
-                    placeholder="Haz clic aquí y pega con Ctrl+V…"
-                    value={texto}
-                    onChange={(e) => setTexto(e.target.value)}
-                    aria-label="Celdas del consolidado"
-                  />
+                  <div className="relative flex min-h-[240px] flex-1 flex-col">
+                    <Textarea
+                      wrap="off"
+                      className="min-h-[240px] flex-1 overflow-x-auto whitespace-pre rounded-none border-0 bg-transparent px-4 py-3 font-mono text-xs leading-relaxed focus:ring-0"
+                      style={{ tabSize: 4 }}
+                      placeholder="Haz clic aquí y pega con Ctrl+V…"
+                      value={texto}
+                      onChange={(e) => setTexto(e.target.value)}
+                      aria-label="Celdas del consolidado"
+                    />
+                    {/* Adorno mientras está vacío: Ctrl + V se presionan solas y cae una hojita de Excel */}
+                    {!texto && (
+                      <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-6 flex flex-col items-center gap-3 select-none">
+                        <div className="hoja-cae grid grid-cols-3 gap-px rounded-[3px] border border-ok/50 bg-ok/40 p-px shadow-sm">
+                          {Array.from({ length: 9 }, (_, i) => (
+                            <span key={i} className={cx("h-2.5 w-4", i < 3 ? "bg-ok/70" : "bg-surface")} />
+                          ))}
+                        </div>
+                        <div className="flex items-center gap-2 font-bold text-muted">
+                          <kbd className="tecla-pegar rounded-ctl border border-border bg-surface px-3 py-1.5 font-sans text-[13px]">Ctrl</kbd>
+                          <span className="text-faint">+</span>
+                          <kbd className="tecla-pegar tecla-pegar-2 rounded-ctl border border-border bg-surface px-3.5 py-1.5 font-sans text-[13px]">V</kbd>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 )}
                 {/* Resumen de lo detectado */}
                 {texto.trim() && (

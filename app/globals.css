@@ -457,3 +457,22 @@
 .barras-bonitas::-webkit-scrollbar-corner {
   background: transparent;
 }
+
+/* Cuenta de cobro: teclas Ctrl + V que se presionan solas en el cuadro vacío (adorno). */
+@keyframes tecla-pegar {
+  0%, 55%, 100% { transform: translateY(0); box-shadow: 0 4px 0 rgb(var(--border)); }
+  65%, 80% { transform: translateY(4px); box-shadow: 0 0 0 rgb(var(--border)); }
+}
+@keyframes hoja-cae {
+  0%, 60% { transform: translateY(-14px) rotate(-8deg); opacity: 0; }
+  75% { transform: translateY(2px) rotate(3deg); opacity: 1; }
+  85%, 92% { transform: translateY(0) rotate(0); opacity: 1; }
+  100% { transform: translateY(0) rotate(0); opacity: 0; }
+}
+.tecla-pegar { animation: tecla-pegar 2.4s ease-in-out infinite; }
+.tecla-pegar-2 { animation-delay: 0.18s; }
+.hoja-cae { animation: hoja-cae 2.4s ease-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .tecla-pegar, .hoja-cae { animation: none; }
+  .hoja-cae { opacity: 1; }
+}
