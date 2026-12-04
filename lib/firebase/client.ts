@@ -6,8 +6,13 @@ import {
   browserLocalPersistence,
   browserPopupRedirectResolver,
   getAuth,
+  GoogleAuthProvider,
   indexedDBLocalPersistence,
+  inMemoryPersistence,
   initializeAuth,
+  signInWithCredential,
+  signInWithPopup,
+  signOut,
   type Auth,
 } from "firebase/auth";
 import {
@@ -89,6 +94,37 @@ export function firebaseAuth(): Auth {
 export function firestore(): Firestore {
   init();
   return db;
+}
+
+/**
+ * Segunda vía para entrar con Google: la ventana de Google pasa por el dominio de la app (/__/auth, proxy en
+ * next.config.mjs) en vez de <proyecto>.firebaseapp.com. Edge con su protección contra rastreo (y otros
+ * navegadores que bloquean el almacenamiento entre sitios) no la bloquea. Con la credencial de Google se
+ * entra en la sesión normal (la misma persistencia de siempre); la instancia auxiliar no guarda nada.
+ */
+export async function entrarConGoogleMismoDominio(provider: GoogleAuthProvider) {
+  init();
+  const nombre = "login-mismo-dominio";
+  const aux = getApps().find((a) => a.name === nombre) ?? initializeApp({ ...config, authDomain: window.location.host }, nombre);
+  const siteKey = process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY;
+  if (siteKey) {
+    try {
+      initializeAppCheck(aux, { provider: new ReCaptchaV3Provider(siteKey), isTokenAutoRefreshEnabled: false });
+    } catch {
+      /* ya estaba */
+    }
+  }
+  let auxAuth: Auth;
+  try {
+    auxAuth = initializeAuth(aux, { persistence: inMemoryPersistence, popupRedirectResolver: browserPopupRedirectResolver });
+  } catch {
+    auxAuth = getAuth(aux);
+  }
+  const res = await signInWithPopup(auxAuth, provider);
+  const cred = GoogleAuthProvider.credentialFromResult(res);
+  await signOut(auxAuth).catch(() => undefined);
+  if (!cred) throw Object.assign(new Error("Google no devolvió la credencial."), { code: "auth/internal-error" });
+  return signInWithCredential(firebaseAuth(), cred);
 }
 
 /** fetch hacia /api con el ID token y el token de App Check. */
