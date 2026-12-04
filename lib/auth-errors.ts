@@ -15,6 +15,10 @@ export function authMessage(err: unknown): string {
     "auth/account-exists-with-different-credential": "Ese correo ya está registrado con otro método de ingreso.",
     "auth/unauthorized-domain": "Este dominio no está autorizado en Firebase Auth.",
     "auth/operation-not-allowed": "Este método de ingreso aún no está activado.",
+    "auth/popup-blocked": "Tu navegador bloqueó la ventana de Google. Permite las ventanas emergentes de este sitio e intenta de nuevo.",
+    "auth/web-storage-unsupported":
+      "Tu navegador bloquea el almacenamiento que necesita el ingreso con Google. En Edge: Configuración > Cookies y permisos del sitio > Prevención de seguimiento, pon este sitio como excepción; o entra con correo y contraseña.",
+    "auth/internal-error": "Google no pudo completar el ingreso en este navegador. Prueba de nuevo o entra con correo y contraseña.",
   };
   return map[code] ?? "No se pudo completar. Intenta de nuevo.";
 }
