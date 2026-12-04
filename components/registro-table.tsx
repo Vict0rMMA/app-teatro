@@ -100,7 +100,7 @@ export function RegistroTable({
   return (
     <div>
       <p className="mb-2 text-[13px] text-muted sm:hidden">Toca una hora para reemplazar el cálculo automático.</p>
-      <TablaDesplazable className="-mx-2 sm:mx-0" altoMax="">
+      <TablaDesplazable className="-mx-2 sm:mx-0">
         <table className="block w-full border-collapse text-[15px] sm:text-[14px]">
           <thead className="hidden md:block">
             <tr className={cx(fila, "border-b border-border text-left text-[11px] uppercase tracking-[0.05em] text-muted")}>

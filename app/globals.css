@@ -431,3 +431,29 @@
     repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.22) 0px, rgba(0, 0, 0, 0) 38px, rgba(255, 255, 255, 0.035) 62px, rgba(0, 0, 0, 0) 86px, rgba(0, 0, 0, 0.22) 124px);
   background-blend-mode: soft-light, normal, normal;
 }
+
+/* Barras de las tablas anchas: siempre a la vista, delgadas y redondeadas (arriba, abajo y al lado). */
+.barras-bonitas {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--faint) / 0.7) transparent;
+}
+.barras-bonitas::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+.barras-bonitas::-webkit-scrollbar-track {
+  background: rgb(var(--border) / 0.35);
+  border-radius: 999px;
+}
+.barras-bonitas::-webkit-scrollbar-thumb {
+  background: rgb(var(--faint) / 0.7);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+.barras-bonitas::-webkit-scrollbar-thumb:hover {
+  background-color: rgb(var(--brand) / 0.75);
+}
+.barras-bonitas::-webkit-scrollbar-corner {
+  background: transparent;
+}
