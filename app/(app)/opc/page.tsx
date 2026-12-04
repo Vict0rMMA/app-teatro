@@ -599,7 +599,8 @@ export default function PlanillaOpcPage() {
             nombre: f.nombre,
             ref: { pagina: f.pagina, fila: f.fila },
             corrige: true,
-            camposCorregidos: [],
+            // Se escribe de una vez lo que se leyó (lo de la tabla) sobre lo que trae la hoja.
+            camposCorregidos: ["llegada", "salida", "horas", "valor"],
             coord: f.crudo.coord,
             llegada: f.crudo.llegada,
             salida: f.crudo.salida,
@@ -610,8 +611,8 @@ export default function PlanillaOpcPage() {
       ];
     });
     toast.success(
-      "Filas listas para corregir",
-      "Los cambios se reflejan en la vista previa.",
+      "Filas corregidas en la hoja",
+      "Lo de la tabla se escribe encima de lo que traía la hoja. Cambia lo que esté mal y se recalcula solo.",
     );
   }
   // Hoja ya llena (nada por escribir): la vista previa es la hoja tal cual.
@@ -1266,21 +1267,16 @@ export default function PlanillaOpcPage() {
     const patch: Partial<Persona> = { [campo]: valor };
     const campos: CampoFilaOpc[] = [campo];
     if (p.corrige) {
-      if (!p.camposCorregidos?.includes("horas")) {
-        patch.horas = "";
-        campos.push("horas");
-      }
-      if (!p.camposCorregidos?.includes("valor")) {
-        patch.valor = "";
-        campos.push("valor");
-      }
+      patch.horas = "";
+      patch.valor = "";
+      campos.push("horas", "valor");
     }
     cambiarP(p.id, patch, p.corrige ? campos : undefined);
   };
   const cambiarHoras = (p: Persona, horas: string) => {
     const patch: Partial<Persona> = { horas };
     const campos: CampoFilaOpc[] = ["horas"];
-    if (p.corrige && !p.camposCorregidos?.includes("valor")) {
+    if (p.corrige) {
       patch.valor = "";
       campos.push("valor");
     }
@@ -1289,7 +1285,7 @@ export default function PlanillaOpcPage() {
   const cambiarCoordinador = (p: Persona, coord: boolean) => {
     const patch: Partial<Persona> = { coord };
     const campos: CampoFilaOpc[] = [];
-    if (p.corrige && !p.camposCorregidos?.includes("valor")) {
+    if (p.corrige) {
       patch.valor = "";
       campos.push("valor");
     }
