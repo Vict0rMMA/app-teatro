@@ -106,11 +106,11 @@ export function RegistroTable({
             <tr className={cx(fila, "border-b border-border text-left text-[10.5px] uppercase tracking-[0.03em] text-muted")}>
               <th className={cx(celda, "py-2 font-medium")}>N°</th>
               <th className={cx(celda, "px-2 py-2 font-medium")}>Nombre</th>
-              <th className={cx(celda, "px-1 py-2 font-medium")}>Cargo</th>
-              <th className={cx(celda, "px-1 py-2 font-medium")}>UBI</th>
-              <th className={cx(celda, "px-1 py-2 font-medium")}>Horas</th>
-              <th className={cx(celda, "px-1 py-2 font-medium")}>Llegada</th>
-              <th className={cx(celda, "px-1 py-2 font-medium")}>Salida</th>
+              <th className={cx(celda, "py-2 text-center font-medium")}>Cargo</th>
+              <th className={cx(celda, "py-2 text-center font-medium")}>UBI</th>
+              <th className={cx(celda, "py-2 text-center font-medium")}>Horas</th>
+              <th className={cx(celda, "py-2 text-center font-medium")}>Llegada</th>
+              <th className={cx(celda, "py-2 text-center font-medium")}>Salida</th>
               <th className={cx(celda, "py-2 pr-1 text-right font-medium")}>Valor</th>
               <th className={cx(celda, "py-2 text-center font-medium")}>P.P</th>
               <th className={cx(celda, "py-2 text-center font-medium")} title="Desempeño">Des.</th>
@@ -189,9 +189,9 @@ export function RegistroTable({
                   )}
                   <td data-label="Cargo" className={cx(celda, etiqueta, "col-start-2 lg:col-start-auto")}>
                     {r.delArchivo ? (
-                      <span className="block px-2 py-1 text-muted lg:px-1">{r.cargo || "—"}</span>
+                      <span className="block px-2 py-1 text-muted lg:px-0 lg:text-center">{r.cargo || "—"}</span>
                     ) : (
-                      <Select className={cx(cell, "!pl-1.5 !pr-4")} value={r.cargo} onChange={(e) => update(r.key, { cargo: e.target.value as PersonaDraft["cargo"] })} aria-label="Cargo">
+                      <Select className={cx(cell, "!pl-1.5 !pr-4 lg:text-center")} value={r.cargo} onChange={(e) => update(r.key, { cargo: e.target.value as PersonaDraft["cargo"] })} aria-label="Cargo">
                         <option value="C">C</option>
                         <option value="AC">AC</option>
                         <option value="S">S</option>
@@ -201,11 +201,11 @@ export function RegistroTable({
                   </td>
                   <td data-label="UBI" className={cx(celda, etiqueta)}>
                     {r.delArchivo ? (
-                      <span className={cx("block px-2 py-1 lg:px-1", ubiNombre ? "cursor-help underline decoration-dotted underline-offset-2" : "text-muted")} title={ubiNombre ?? undefined}>
+                      <span className={cx("block px-2 py-1 lg:px-0 lg:text-center", ubiNombre ? "cursor-help underline decoration-dotted underline-offset-2" : "text-muted")} title={ubiNombre ?? undefined}>
                         {r.ubi || "—"}
                       </span>
                     ) : (
-                      <Input className={cx(cell, "!px-1")} value={r.ubi} maxLength={10} title={ubiNombre} onChange={(e) => update(r.key, { ubi: e.target.value.toUpperCase() })} aria-label="UBI" />
+                      <Input className={cx(cell, "!px-1 lg:text-center")} value={r.ubi} maxLength={10} title={ubiNombre} onChange={(e) => update(r.key, { ubi: e.target.value.toUpperCase() })} aria-label="UBI" />
                     )}
                   </td>
                   <td data-label="Horas" className={cx(celda, etiqueta, "col-span-2 lg:col-span-1")}>
@@ -213,7 +213,7 @@ export function RegistroTable({
                       inputMode="decimal"
                       className={cx(
                         cell,
-                        "h-11 tabular sm:h-9 lg:!px-1",
+                        "h-11 tabular sm:h-9 lg:!px-1 lg:text-center",
                         sinHoras && escribiendo !== r.key && "border-warn/60 bg-warn/5",
                         r.auto ? "text-fg" : "font-bold",
                       )}
@@ -367,7 +367,7 @@ function HoraInput({
   return (
     <Input
       type="time"
-      className={cx(cell, "tabular px-1 text-[13px] [&::-webkit-calendar-picker-indicator]:hidden", destacada && "border-brand/40 font-bold text-fg")}
+      className={cx(cell, "tabular px-1 text-[13px] [&::-webkit-calendar-picker-indicator]:hidden lg:text-center", destacada && "border-brand/40 font-bold text-fg")}
       value={text}
       disabled={disabled}
       title={title}
