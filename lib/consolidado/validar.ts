@@ -8,6 +8,7 @@
 import { clave, formatoCentro, hora12, horasEntre, leerLabor, limpiar, minutos, soloDigitos } from "./normalizar";
 import { buscarPersona, enmascarar, type Persona } from "./personas";
 import { LABORES, type Campo, type Combinacion, type Dependencia, type Fila, type Hallazgo, type Labor, type Tarifas } from "./tipos";
+import { formatCOP } from "@/lib/format";
 
 export interface Contexto {
   tarifas: Tarifas;
@@ -34,7 +35,6 @@ const OBLIGATORIOS: Array<[Campo, string]> = [
 const vacio = (v: unknown) => v == null || (typeof v === "string" && limpiar(v) === "");
 const igual = (a: number, b: number) => Math.abs(a - b) < 0.011;
 const fmtHoras = (h: number) => (Number.isInteger(h) ? `${h} h` : `${String(h).replace(".", ",")} h`);
-const fmtPesos = (n: number) => `$${Math.round(n).toLocaleString("es-CO")}`;
 
 /** Catálogo por nombre y alias normalizados. */
 export function buscarDependencia(nombre: string, deps: Dependencia[]): Dependencia | null {
@@ -328,8 +328,8 @@ export function validar(filas: Fila[], ctx: Contexto): Hallazgo[] {
       const vh = ctx.tarifas[l as Labor];
       add(i, {
         columnas: ["valorHora"],
-        valor: fmtPesos(f.valorHora),
-        problema: `El valor hora de ${l} es ${fmtPesos(vh)}.`,
+        valor: formatCOP(f.valorHora),
+        problema: `El valor hora de ${l} es ${formatCOP(vh)}.`,
         sugerencia: { valorHora: vh, ...(f.horas != null ? { total: Math.round(f.horas * vh) } : {}) },
         segura: false,
         gravedad: "error",
@@ -338,7 +338,7 @@ export function validar(filas: Fila[], ctx: Contexto): Hallazgo[] {
     }
     if (f.horas != null && f.valorHora != null && f.total != null && !igual(f.total, f.horas * f.valorHora)) {
       const t = Math.round(f.horas * f.valorHora);
-      add(i, { columnas: ["total"], valor: fmtPesos(f.total), problema: `El total debería ser ${fmtPesos(t)} (horas × valor hora).`, sugerencia: { total: t }, segura: true, gravedad: "error", regla: "total" });
+      add(i, { columnas: ["total"], valor: formatCOP(f.total), problema: `El total debería ser ${formatCOP(t)} (horas × valor hora).`, sugerencia: { total: t }, segura: true, gravedad: "error", regla: "total" });
     } else if (f.horas != null && f.valorHora != null && f.total == null && !f.crudo?.total) {
       add(i, { columnas: ["total"], valor: "", problema: "Falta el total; se calcula con horas × valor hora.", sugerencia: { total: Math.round(f.horas * f.valorHora) }, segura: true, gravedad: "aviso", regla: "total" });
     }

@@ -11,6 +11,7 @@ import { formatoCentro, horasEntre, leerHora, leerNumero, limpiar } from "./norm
 import type { Dependencia, Fila, Labor, Tarifas } from "./tipos";
 import { cedulaDudosa, nombreLeido } from "./directorio";
 import { buscarDependencia } from "./validar";
+import { formatCOP } from "@/lib/format";
 
 type Texto = Partial<Record<string, string>>;
 
@@ -188,7 +189,6 @@ export function filasDeHojaOpc(
   return ajustarLaborConTotal(cuadrarConTotal(out, alternativas, paginas), coordPorValor, paginas, tarifas);
 }
 
-const pesos = (n: number) => `$${Math.round(n).toLocaleString("es-CO")}`;
 
 /**
  * El total escrito a mano en la planilla decide las filas dudosas: se prueba cada combinación (hora leída o
@@ -225,7 +225,7 @@ function cuadrarConTotal(filas: Fila[], alternativas: Map<number, number>, pagin
   });
   const suma = out.reduce((s, f) => s + (f.total ?? 0), 0);
   if (suma !== total) {
-    const nota = `La suma de esta planilla da ${pesos(suma)} y el total escrito es ${pesos(total)}: revisa horas y labor (coordinador o logístico) de cada fila.`;
+    const nota = `La suma de esta planilla da ${formatCOP(suma)} y el total escrito es ${formatCOP(total)}: revisa horas y labor (coordinador o logístico) de cada fila.`;
     out[0] = { ...out[0], lecturaDudosa: [out[0].lecturaDudosa, nota].filter(Boolean).join(" ") };
   }
   return out;

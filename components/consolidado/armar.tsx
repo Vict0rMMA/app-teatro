@@ -21,8 +21,8 @@ import { LABORES, type ConfigConsolidado, type Dependencia, type Fila, type Hall
 import { aplicar, buscarDependencia, combinaciones, seguras, validar } from "@/lib/consolidado/validar";
 import { ElegirConflictos, usePersonas } from "./personas";
 import { claveHallazgo, descargar, leerArchivo, ListaHallazgos, MAX_ARCHIVOS, Progreso, revisarArchivo, sinCedula, SubidaVarios, useBorradorLocal, type Leido } from "./comun";
+import { formatCOP } from "@/lib/format";
 
-const pesos = (n: number) => `$${Math.round(n).toLocaleString("es-CO")}`;
 const horasTxt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/\.?0+$/, "").replace(".", ","));
 
 export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg: (c: ConfigConsolidado) => Promise<void> }) {
@@ -650,7 +650,7 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
                         {l.length} persona{l.length === 1 ? "" : "s"} · {eventosDep} evento{eventosDep === 1 ? "" : "s"}
                       </p>
                     </div>
-                    <p className="tabular text-[17px] font-bold">{pesos(total)}</p>
+                    <p className="tabular text-[17px] font-bold">{formatCOP(total)}</p>
                     <Button variant="primary" className="h-10 min-w-[112px]" icon={<IconCopy width={14} height={14} />} onClick={() => void copiar(l, dep)}>
                       Copiar
                     </Button>
@@ -698,7 +698,7 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
               {[
                 ["Personas", String(res.personas)],
                 ["Horas", horasTxt(res.horas)],
-                ["Total", pesos(res.total)],
+                ["Total", formatCOP(res.total)],
               ].map(([t, v], n) => (
                 <div key={t} className={cx("rounded-box border px-3 py-3 sm:px-4", n === 2 ? "border-brand/30 bg-brand/[0.05]" : "border-border bg-surface")}>
                   <p className="text-[11px] font-bold uppercase tracking-[0.06em] text-muted">{t}</p>
@@ -714,7 +714,7 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
                   <span className="tabular text-muted">
                     {d.personas} pers. · {horasTxt(d.horas)} h
                   </span>
-                  <span className="tabular w-[96px] text-right font-bold">{pesos(d.total)}</span>
+                  <span className="tabular w-[96px] text-right font-bold">{formatCOP(d.total)}</span>
                 </li>
               ))}
             </ul>
@@ -1109,8 +1109,8 @@ function TablaFilas({
                     }}
                   />
                 </td>
-                <td className="tabular px-2 py-1.5 text-right">{f.valorHora != null ? pesos(f.valorHora) : ""}</td>
-                <td className="tabular px-2 py-1.5 text-right font-bold">{f.total != null ? pesos(f.total) : ""}</td>
+                <td className="tabular px-2 py-1.5 text-right">{f.valorHora != null ? formatCOP(f.valorHora) : ""}</td>
+                <td className="tabular px-2 py-1.5 text-right font-bold">{f.total != null ? formatCOP(f.total) : ""}</td>
                 <td className="px-1 py-1">
                   <button type="button" aria-label={`Quitar la fila de ${f.nombre}`} onClick={() => onQuitar(i)} className="grid h-9 w-9 place-items-center rounded-ctl text-muted hover:bg-subtle hover:text-fg">
                     <IconX width={13} height={13} />
