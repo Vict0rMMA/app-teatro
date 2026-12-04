@@ -2,7 +2,15 @@
 
 import { getApp, getApps, initializeApp, type FirebaseApp } from "firebase/app";
 import { getToken, initializeAppCheck, ReCaptchaV3Provider, type AppCheck } from "firebase/app-check";
-import { getAuth, type Auth } from "firebase/auth";
+import {
+  browserLocalPersistence,
+  browserPopupRedirectResolver,
+  browserSessionPersistence,
+  getAuth,
+  indexedDBLocalPersistence,
+  initializeAuth,
+  type Auth,
+} from "firebase/auth";
 import {
   getFirestore,
   initializeFirestore,
@@ -38,6 +46,7 @@ const config = {
 
 let app: FirebaseApp;
 let db: Firestore;
+let auth: Auth | null = null;
 let appCheck: AppCheck | null = null;
 
 function init() {
@@ -57,9 +66,24 @@ function init() {
   }
 }
 
+/**
+ * Auth con respaldo de almacenamiento: IndexedDB → localStorage → sesión. Edge (prevención de seguimiento),
+ * ventanas privadas y otros navegadores pueden bloquear alguno; con getAuth() a secas el ingreso con Google
+ * "no inicia" sin avisar. En el servidor se usa getAuth().
+ */
 export function firebaseAuth(): Auth {
   init();
-  return getAuth(app);
+  if (auth) return auth;
+  if (typeof window === "undefined") return getAuth(app);
+  try {
+    auth = initializeAuth(app, {
+      persistence: [indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence],
+      popupRedirectResolver: browserPopupRedirectResolver,
+    });
+  } catch {
+    auth = getAuth(app); // ya estaba inicializado (recarga en caliente)
+  }
+  return auth;
 }
 
 export function firestore(): Firestore {
