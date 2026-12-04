@@ -615,6 +615,8 @@ export default function NuevaPlanillaPage() {
   const alertas = [...(supuestas ? [supuestas] : []), ...calc.alertas];
   const camposPendientes = validate(draft);
   const nPendientes = Object.keys(camposPendientes).length;
+  // Con el personal ya cargado, lo obligatorio que falta se marca en rojo de una vez (no solo al generar).
+  const errorDe = (k: string): string | undefined => errors[k] ?? (draft.personas.length > 0 ? camposPendientes[k] : undefined);
   const hechos = [
     true,
     !!draft.evento.trim() && isIsoDate(draft.fecha) && /^\d{2}:\d{2}$/.test(draft.horaCitacion) && /^\d{2}:\d{2}$/.test(draft.horaEvento) && !!draft.aforo.trim() && /^\d+$/.test(draft.aforo),
@@ -798,20 +800,20 @@ export default function NuevaPlanillaPage() {
           {/* 2 · Evento */}
           <Paso id="paso-evento" n={2} title="Evento" description="Sale en el encabezado de las cuatro planillas.">
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Field id="field-evento" label="Nombre del evento" error={errors.evento} className="sm:col-span-2 lg:col-span-4">
+              <Field id="field-evento" label="Nombre del evento" error={errorDe("evento")} className="sm:col-span-2 lg:col-span-4">
                 {(id) => <Input id={id} value={draft.evento} onChange={(e) => set("evento", e.target.value)} placeholder="RED DE ESCUELAS" />}
               </Field>
-              <Field id="field-fecha" label="Fecha" error={errors.fecha}>
+              <Field id="field-fecha" label="Fecha" error={errorDe("fecha")}>
                 {(id) => <Input id={id} type="date" value={draft.fecha} onChange={(e) => set("fecha", e.target.value)} />}
               </Field>
-              <Field id="field-hora-citacion" label="Citación" error={errors.horaCitacion}>
+              <Field id="field-hora-citacion" label="Citación" error={errorDe("horaCitacion")}>
                 {(id) => <Input id={id} type="time" value={draft.horaCitacion} onChange={(e) => set("horaCitacion", e.target.value)} />}
               </Field>
-              <Field id="field-hora-evento" label="Hora del evento" error={errors.horaEvento}>
+              <Field id="field-hora-evento" label="Hora del evento" error={errorDe("horaEvento")}>
                 {(id) => <Input id={id} type="time" value={draft.horaEvento} onChange={(e) => set("horaEvento", e.target.value)} />}
               </Field>
-              <Field id="field-aforo" label="Aforo" hint="Obligatorio; escribe 0 si no hubo público" error={errors.aforo}>
-                {(id) => <Input id={id} inputMode="numeric" required aria-invalid={!!errors.aforo} value={formatMiles(draft.aforo)} onChange={(e) => set("aforo", e.target.value.replace(/\D/g, ""))} placeholder="1.600" />}
+              <Field id="field-aforo" label="Aforo" hint="Obligatorio; escribe 0 si no hubo público" error={errorDe("aforo")}>
+                {(id) => <Input id={id} inputMode="numeric" required aria-invalid={!!errorDe("aforo")} value={formatMiles(draft.aforo)} onChange={(e) => set("aforo", e.target.value.replace(/\D/g, ""))} placeholder="1.600" />}
               </Field>
             </div>
           </Paso>
@@ -829,7 +831,7 @@ export default function NuevaPlanillaPage() {
                   <Input id={id} inputMode="decimal" className="tabular" value={draft.base} onChange={(e) => set("base", e.target.value.replace(/[^\d.,:hm ]/gi, ""))} placeholder="4" />
                 )}
               </Field>
-              <Field id="field-salida" className="w-36" label="Salida de todos" error={errors.salida}>
+              <Field id="field-salida" className="w-36" label="Salida de todos" error={errorDe("salida")}>
                 {(id) => (
                   <Input
                     id={id}
