@@ -41,7 +41,7 @@ export function VistaConsolidado({
         title={
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
             Consolidado
-            {soloAdmin && <span className="rounded-ctl border border-brand/40 px-2 py-0.5 text-[11px] font-bold uppercase tracking-[0.06em] text-brand">Solo administradora</span>}
+            {soloAdmin && <span className="rounded-ctl border border-brand/40 px-2 py-0.5 text-[11px] font-bold uppercase tracking-[0.06em] text-brand">Solo coordis</span>}
           </span>
         }
         description="Sube las planillas, revisa y copia al Excel."
