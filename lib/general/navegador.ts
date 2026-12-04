@@ -145,6 +145,25 @@ export async function vistaPrevia(bytes: Uint8Array): Promise<string[]> {
 }
 
 
+/** Una página en alta resolución (para leerla de cerca en la vista previa); se pide solo al acercar. */
+export async function paginaEnAlta(bytes: Uint8Array, n: number, anchoPx = 2400): Promise<string | null> {
+  const lib = await pdfjs();
+  const doc = await lib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise;
+  try {
+    if (n < 0 || n >= doc.numPages) return null;
+    const page = await doc.getPage(n + 1);
+    const base = page.getViewport({ scale: 1 });
+    const vp = page.getViewport({ scale: escalaSegura(base.width, base.height, anchoPx / base.width) });
+    const canvas = Object.assign(document.createElement("canvas"), { width: Math.round(vp.width), height: Math.round(vp.height) });
+    await page.render({ canvasContext: canvas.getContext("2d")!, viewport: vp }).promise;
+    const url = canvas.toDataURL("image/jpeg", 0.9);
+    liberar(canvas);
+    return url;
+  } finally {
+    await doc.destroy();
+  }
+}
+
 /** Celda que en el Word va aparte (para poder corregirla): en puntos desde la esquina superior izquierda. */
 export interface RecorteCelda {
   pagina: number;

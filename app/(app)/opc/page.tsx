@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSession } from "@/components/auth-provider";
+import { VisorPlanilla } from "@/components/visor-planilla";
 import { filenameFrom, saveBlob } from "@/components/hooks";
 import {
   IconAlert,
@@ -642,6 +643,42 @@ export default function PlanillaOpcPage() {
           : sinHoras
             ? "Falta la hora de citación o de finalización (o las horas de alguien)."
             : "");
+  /** Lleva a la sección donde se arregla lo que falta para descargar. */
+  function irAlPendiente() {
+    const id = faltaDep
+      ? "opc-dependencia"
+      : !conHoja && !manual
+        ? "opc-hoja"
+        : !evento.trim() && !escritos.has("evento")
+          ? "opc-evento"
+          : sinHoras && (!horaCitacion || !horaFin)
+            ? "opc-evento"
+            : "opc-personal";
+    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  // Lo que hay en la hoja en total: filas que se escriben ahora + filas que ya venían llenas.
+  const valorLlenas = filasLlenas.reduce((a, f) => a + (Number(f.crudo.valor) || 0), 0);
+  const personasEnHoja = personasValidas.length + filasLlenas.length;
+  const totalEnHoja = totalOpc + valorLlenas;
+  // Total escrito a mano en la hoja (si se leyó): se muestra si no cuadra con lo leído fila por fila.
+  const totalEscritoHoja = (() => {
+    const d = (paginas?.[paginas.length - 1]?.totalEscrito ?? "").replace(/\D/g, "");
+    return d.length >= 4 ? Number(d) : null;
+  })();
+  const nuevasPorLlenar = personal.filter((p) => !p.corrige).length;
+  const miniatura = (personal.length ? previa : previaOriginal)?.[0];
+  /** La página n en alta resolución, de lo que se descargará (o de la hoja tal cual si no hay nada que escribir). */
+  const paginaAlta = useCallback(
+    async (n: number) => {
+      const bytes = personal.length ? ultimoPdf.current?.out : hoja?.bytes;
+      if (!bytes) return null;
+      const { paginaEnAlta } = await import("@/lib/general/navegador");
+      return paginaEnAlta(bytes, n);
+    },
+    // previa: al rehacerse la vista previa, ultimoPdf ya cambió
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [personal.length, hoja, previa],
+  );
   const faltaSlya = !depSlya.dependencia.trim()
     ? "Escribe la dependencia encargada."
     : !depSlya.centroCostos.trim()
@@ -1375,7 +1412,7 @@ export default function PlanillaOpcPage() {
         <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_280px] lg:gap-10">
           <div className="min-w-0">
             {/* 1 · Hoja firmada */}
-            <section className="pb-8 pt-6">
+            <section id="opc-hoja" className="scroll-mt-6 pb-8 pt-6">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <Paso n={1} listo={conHoja || manual}>
                   Planilla OPC firmada
@@ -1399,7 +1436,7 @@ export default function PlanillaOpcPage() {
                   tipos={["PDF de Goodnotes"]}
                   archivo={conHoja ? hoja!.nombre : null}
                   detalle={
-                    conHoja ? `${personal.length} por llenar` : undefined
+                    conHoja ? `${nuevasPorLlenar} por llenar` : undefined
                   }
                   leyendo={leyendo}
                   accept="application/pdf,.pdf"
@@ -1410,18 +1447,27 @@ export default function PlanillaOpcPage() {
                 <ul className="mt-3 space-y-1 text-[13px]">
                   <li className="flex items-center gap-2">
                     <span className="h-1.5 w-1.5 rounded-full bg-ok" />
-                    {personal.length}{" "}
-                    {personal.length === 1
+                    {nuevasPorLlenar}{" "}
+                    {nuevasPorLlenar === 1
                       ? "persona por llenar"
                       : "personas por llenar"}
                     {paginas!.length > 1 && ` en ${paginas!.length} hojas`}
                   </li>
-                  {yaLlenas > 0 && (
+                  {filasLlenas.length > 0 && (
                     <li className="flex items-center gap-2 text-muted">
                       <span className="h-1.5 w-1.5 rounded-full bg-border" />
-                      {yaLlenas}{" "}
-                      {yaLlenas === 1 ? "fila ya trae" : "filas ya traen"}{" "}
+                      {filasLlenas.length}{" "}
+                      {filasLlenas.length === 1 ? "fila ya trae" : "filas ya traen"}{" "}
                       horas: no se tocan
+                    </li>
+                  )}
+                  {yaLlenas > filasLlenas.length && (
+                    <li className="flex items-center gap-2">
+                      <span className="h-1.5 w-1.5 rounded-full bg-warn" />
+                      {yaLlenas - filasLlenas.length}{" "}
+                      {yaLlenas - filasLlenas.length === 1
+                        ? "fila llena en corrección"
+                        : "filas llenas en corrección"}
                     </li>
                   )}
                   {sinFirma.length > 0 && (
@@ -1461,7 +1507,7 @@ export default function PlanillaOpcPage() {
             </section>
 
             {/* 2 · Dependencia */}
-            <section className="border-t border-border pb-8 pt-6">
+            <section id="opc-dependencia" className="scroll-mt-6 border-t border-border pb-8 pt-6">
               <Paso n={2} listo={!faltaDep}>
                 Dependencia
               </Paso>
@@ -1549,7 +1595,7 @@ export default function PlanillaOpcPage() {
             </section>
 
             {/* 3 · Evento */}
-            <section className="border-t border-border pb-8 pt-6">
+            <section id="opc-evento" className="scroll-mt-6 border-t border-border pb-8 pt-6">
               <Paso n={3} listo={eventoListo && horarioListo}>
                 Evento y horario
               </Paso>
@@ -1675,20 +1721,38 @@ export default function PlanillaOpcPage() {
 
             {/* 4 · Personal */}
             {(conHoja || manual) && (
-              <section className="border-t border-border pb-8 pt-6">
+              <section id="opc-personal" className="scroll-mt-6 border-t border-border pb-8 pt-6">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <Paso n={4} listo={personasValidas.length > 0 && !sinHoras}>
                     Personal
                   </Paso>
                   <p className="text-[13px] text-muted">
-                    {personasValidas.length}{" "}
-                    {personasValidas.length === 1 ? "persona" : "personas"} ·
-                    Total{" "}
+                    {conHoja ? personasEnHoja : personasValidas.length}{" "}
+                    {(conHoja ? personasEnHoja : personasValidas.length) === 1
+                      ? "persona"
+                      : "personas"}
+                    {conHoja && " leídas de la hoja"} · Total{" "}
                     <span className="font-bold text-fg">
-                      ${valorOpc(totalOpc) || "0"}
+                      ${valorOpc(conHoja ? totalEnHoja : totalOpc) || "0"}
                     </span>
+                    {conHoja &&
+                      !personal.length &&
+                      totalEscritoHoja != null &&
+                      totalEscritoHoja !== totalEnHoja &&
+                      ` (la hoja dice $${valorOpc(totalEscritoHoja)})`}
                   </p>
                 </div>
+                {conHoja && (
+                  <p className="mt-1 text-[13px] font-bold">
+                    {nuevasPorLlenar === 0
+                      ? "0 filas nuevas por llenar"
+                      : nuevasPorLlenar === 1
+                        ? "1 fila nueva por llenar"
+                        : `${nuevasPorLlenar} filas nuevas por llenar`}
+                    {personal.length > nuevasPorLlenar &&
+                      ` · ${personal.length - nuevasPorLlenar} en corrección`}
+                  </p>
+                )}
                 <p className="mt-1 text-[13px] text-muted">
                   {conHoja
                     ? "Solo cambia el horario de quien llegó o se fue a otra hora."
@@ -2080,7 +2144,10 @@ export default function PlanillaOpcPage() {
                   )}
                 </div>
               </div>
-              <h2 className="hidden text-[17px] font-bold lg:block">
+              <h2
+                id="vista-previa"
+                className="hidden scroll-mt-6 text-[17px] font-bold lg:block"
+              >
                 Vista previa
               </h2>
               {!conHoja && (
@@ -2088,26 +2155,16 @@ export default function PlanillaOpcPage() {
                   Aparece cuando subas la hoja firmada.
                 </p>
               )}
-              {conHoja && personal.length === 0 && (
-                <div className="mt-3">
-                  <p className="mb-2 text-[13px] text-muted">La hoja tal como está (no hay filas por llenar).</p>
-                  {previaOriginal ? (
-                    <div className="space-y-3">
-                      {previaOriginal.map((src, i) => (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img key={i} src={src} alt={`Hoja ${i + 1}`} className="w-full rounded-box border border-border bg-white" />
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-[13px] text-muted">Cargando la hoja…</p>
-                  )}
-                </div>
-              )}
-              {conHoja && personal.length > 0 && (
+              {conHoja && (
                 <div className="mt-6 lg:mt-3">
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                     <p className="flex items-center gap-1.5 text-[13px] font-bold">
-                      {actualizando ? (
+                      {personal.length === 0 ? (
+                        <span className="font-normal text-muted">
+                          La hoja tal como está: no hay nada nuevo por
+                          escribir.
+                        </span>
+                      ) : actualizando ? (
                         <span className="text-muted">
                           Actualizando la vista previa…
                         </span>
@@ -2118,33 +2175,60 @@ export default function PlanillaOpcPage() {
                             height={15}
                             className="text-ok"
                           />{" "}
-                          Así queda la hoja (se actualiza sola)
+                          Así se descargará la hoja (se actualiza sola)
                         </>
                       )}
                     </p>
-                    <BotonOtraLetra
-                      onClick={() =>
-                        setSemilla(Math.floor(Math.random() * 2 ** 31))
-                      }
-                    />
+                    {personal.length > 0 && (
+                      <BotonOtraLetra
+                        onClick={() =>
+                          setSemilla(Math.floor(Math.random() * 2 ** 31))
+                        }
+                      />
+                    )}
                   </div>
-                  {previa ? (
-                    <div className="space-y-3">
-                      {previa.map((src, i) => (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          key={i}
-                          src={src}
-                          alt={`Vista previa, página ${i + 1}`}
-                          className="w-full rounded-box border border-border bg-white"
-                        />
-                      ))}
+                  <VisorPlanilla
+                    paginas={personal.length ? previa : previaOriginal}
+                    actualizando={personal.length > 0 && actualizando}
+                    alta={paginaAlta}
+                    pieSoloEscritorio
+                  >
+                    <div className="flex flex-wrap items-center gap-3">
+                      <Button
+                        variant="primary"
+                        size="lg"
+                        icon={<IconDownload width={16} height={16} />}
+                        loading={generando === "opc"}
+                        disabled={!!generando || !!faltaOpc}
+                        onClick={descargarOpc}
+                      >
+                        Descargar OPC
+                      </Button>
+                      <p className="flex min-w-0 flex-1 items-center gap-2 text-[13px]">
+                        {faltaOpc ? (
+                          <>
+                            <IconAlert
+                              width={15}
+                              height={15}
+                              className="shrink-0 text-warn"
+                            />
+                            <span>{faltaOpc}</span>
+                            <button
+                              type="button"
+                              className="shrink-0 font-bold underline underline-offset-2"
+                              onClick={() => irAlPendiente()}
+                            >
+                              Corregir
+                            </button>
+                          </>
+                        ) : (
+                          <span className="text-muted">
+                            Lista para descargar: es exactamente lo que ves.
+                          </span>
+                        )}
+                      </p>
                     </div>
-                  ) : (
-                    <div className="grid h-40 place-items-center rounded-box border border-dashed border-border text-[13px] text-muted">
-                      Preparando la vista previa…
-                    </div>
-                  )}
+                  </VisorPlanilla>
                 </div>
               )}
             </section>
@@ -2157,12 +2241,34 @@ export default function PlanillaOpcPage() {
                 Planilla OPC
               </p>
               <p className="tabular mt-2 text-[28px] font-bold leading-none">
-                ${valorOpc(totalOpc) || "0"}
+                ${valorOpc(conHoja ? totalEnHoja : totalOpc) || "0"}
               </p>
               <p className="mt-1 text-[13px] text-muted">
-                {personasValidas.length}{" "}
-                {personasValidas.length === 1 ? "persona" : "personas"}
+                {conHoja ? personasEnHoja : personasValidas.length}{" "}
+                {(conHoja ? personasEnHoja : personasValidas.length) === 1
+                  ? "persona"
+                  : "personas"}
               </p>
+              {conHoja && miniatura && (
+                <a
+                  href="#vista-previa"
+                  className="group relative mt-4 block overflow-hidden rounded-box border border-border bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand"
+                  aria-label="Ir a la vista previa"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={miniatura}
+                    alt="Miniatura de la vista previa"
+                    className={cx("block w-full", actualizando && personal.length > 0 && "opacity-70")}
+                  />
+                  <span className="absolute left-2 top-2 rounded-full bg-brand px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.05em] text-brand-fg">
+                    Vista previa
+                  </span>
+                  <span className="absolute inset-x-0 bottom-0 bg-fg/70 py-1 text-center text-[12px] font-bold text-bg opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+                    Ver grande
+                  </span>
+                </a>
+              )}
               <ul className="mt-5 space-y-2 text-[13px]">
                 {pendientes.map(([texto, ok]) => (
                   <li key={texto} className="flex items-center gap-2">
