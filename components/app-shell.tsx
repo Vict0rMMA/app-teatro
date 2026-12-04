@@ -10,6 +10,7 @@ import { PRESENCIA_CADA_MS } from "@/lib/presencia";
 import { useSession } from "./auth-provider";
 import { usePermisos } from "./permisos";
 import { IconClock, IconFile, IconHistory, IconLogout, IconPlus, IconReceipt, IconMore, IconSettings, IconTable, IconUsers } from "./icons";
+import { InstalarIos } from "./instalar-ios";
 import { ReportarProblema } from "./reportar";
 import { ThemeToggle } from "./theme";
 import { cx } from "./ui";
@@ -230,7 +231,10 @@ export function AppShell({ children }: { children: ReactNode }) {
       </header>
 
       <OfflineBanner />
-      <main className="mx-auto w-full max-w-[1080px] px-4 pb-32 pt-7 sm:px-8 md:pb-16 md:pt-12">{children}</main>
+      <main className="mx-auto w-full max-w-[1080px] px-4 pb-32 pt-7 sm:px-8 md:pb-16 md:pt-12">
+        <InstalarIos />
+        {children}
+      </main>
 
       {/* Pestañas (móvil): 2 | + | 2. Si hay más secciones, la última casilla es "Más". */}
       <BarraMovil pestanas={pestanas} pathname={pathname} ajustesActivo={ajustesActivo} />
