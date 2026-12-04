@@ -163,3 +163,17 @@ describe.skipIf(!existsSync(TSV))("consolidado real de octubre", () => {
     expect(v.totalValor).toBe(1_280_000);
   });
 });
+
+describe("borrador de la cuenta de cobro", () => {
+  it("no guarda la cédula: ni en el texto pegado ni en la lectura", async () => {
+    const { sinCedulaParaBorrador } = await import("@/lib/cuenta-cobro");
+    const datos = { persona: { nombre: "Persona Prueba", cedula: "1000000001" }, mes: 10, anio: 2026, filas: [], alertas: [] } as Extraccion;
+    const texto = "Persona Prueba\t1000000001\tTeatro\t29150006-202001\t710000000122";
+    const r = sinCedulaParaBorrador(texto, { datos });
+    expect(r.texto).not.toContain("1000000001");
+    expect(r.texto).toContain("710000000122"); // otros números quedan iguales
+    expect(r.res?.datos.persona.cedula).toBe("");
+    expect(datos.persona.cedula).toBe("1000000001"); // no cambia lo que está en pantalla
+    expect(sinCedulaParaBorrador("hola", null)).toEqual({ texto: "hola", res: null });
+  });
+});

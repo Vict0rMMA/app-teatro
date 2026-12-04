@@ -11,7 +11,7 @@ import { Badge, Button, Card, Field, Input, Modal, Notice, Spinner, Textarea, cx
 import { borrarBorrador, guardarBorrador, leerBorrador } from "@/lib/borrador";
 import { esLaPersona, leerConsolidadoTexto } from "@/lib/consolidado-texto";
 import { Paso } from "@/components/pasos";
-import { leerFormato, validar, type DatosFormato, type Extraccion, type Fila, type Validacion } from "@/lib/cuenta-cobro";
+import { leerFormato, sinCedulaParaBorrador, validar, type DatosFormato, type Extraccion, type Fila, type Validacion } from "@/lib/cuenta-cobro";
 import { apiFetch } from "@/lib/firebase/client";
 import { comparar, type Comparacion, type RegistroPersonal } from "@/lib/registros";
 
@@ -120,7 +120,11 @@ export default function CuentaCobro({ registros, pdfDisponible }: { registros: R
         setImagen(b.imagen);
         if (b.imagen && !b.texto) setModo("foto");
         setPersona(b.persona);
-        setRes(b.res);
+        // El borrador no trae la cédula: se toma la del perfil (si está) y se vuelve a validar.
+        if (b.res && !b.res.datos.persona.cedula && profile.cedula) {
+          const datos = { ...b.res.datos, persona: { ...b.res.datos.persona, cedula: profile.cedula } };
+          setRes({ ...b.res, datos, validacion: validar(datos) });
+        } else setRes(b.res && { ...b.res, validacion: validar(b.res.datos) });
         setFormato(b.formato);
         setReenvio({ activo: b.reenvio });
         setUsarFirmaPerfil(b.usarFirmaPerfil);
@@ -136,7 +140,10 @@ export default function CuentaCobro({ registros, pdfDisponible }: { registros: R
   useEffect(() => {
     if (!restaurado) return;
     const t = window.setTimeout(() => {
-      if (texto || imagen || res) void guardarBorrador<Borrador>(claveBorrador, { texto, imagen, persona, res, formato, reenvio: reenvio.activo, usarFirmaPerfil });
+      if (texto || imagen || res) {
+        const sin = sinCedulaParaBorrador(texto, res);
+        void guardarBorrador<Borrador>(claveBorrador, { texto: sin.texto, imagen, persona, res: sin.res, formato, reenvio: reenvio.activo, usarFirmaPerfil });
+      }
       else void borrarBorrador(claveBorrador);
     }, 400);
     return () => window.clearTimeout(t);

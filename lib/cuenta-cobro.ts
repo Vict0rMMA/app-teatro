@@ -1,4 +1,3 @@
-import JSZip from "jszip";
 
 export type Fila = {
   dependencia: string;
@@ -26,6 +25,19 @@ export type Extraccion = {
   /** Fila de TOTAL del propio consolidado, si venía al pegar: sirve para cruzar la suma. */
   totales?: { horas: number | null; valor: number | null };
 };
+
+/**
+ * Para el borrador del equipo: quita la cédula de la persona del texto pegado y de la lectura (las cédulas
+ * no se guardan en el navegador). Solo se quita el número completo, no cifras que hagan parte de otro.
+ */
+export function sinCedulaParaBorrador<T extends { datos: Extraccion }>(texto: string, res: T | null): { texto: string; res: T | null } {
+  const ced = res?.datos.persona.cedula ?? "";
+  if (!/^\d{5,12}$/.test(ced)) return { texto, res };
+  return {
+    texto: texto.replace(new RegExp(`(?<!\\d)${ced}(?!\\d)`, "g"), ""),
+    res: { ...res!, datos: { ...res!.datos, persona: { ...res!.datos.persona, cedula: "" } } },
+  };
+}
 
 export type Grupo = { centro: string; nombre: string; filas: Fila[]; horas: number; valor: number };
 
@@ -162,6 +174,7 @@ export type DatosFormato = { consecutivo: string | null; mes: number | null; ani
 
 /** Lee del formato DOCX el consecutivo ("N° 2026-10") y el período ("… de Octubre del año 2026"). */
 export async function leerFormato(plantilla: ArrayBuffer | Uint8Array): Promise<DatosFormato> {
+  const { default: JSZip } = await import("jszip");
   const zip = await JSZip.loadAsync(plantilla);
   const xml = (await zip.file("word/document.xml")?.async("string")) ?? "";
   const parrafos = (xml.match(/<w:p\b[^>]*>[\s\S]*?<\/w:p>/g) ?? []).map((p) =>
@@ -301,6 +314,7 @@ function llenarFila(fila: string, valores: string[]): string {
 /** Llena la plantilla normalizada (plantilla/cuenta_cobro_base.docx) y devuelve el .docx. */
 export async function generarDocx(plantilla: ArrayBuffer | Uint8Array, v: Validacion, p: DatosPersona): Promise<Uint8Array> {
   if (!v.ok) throw new Error("La cuenta tiene errores de validación; corrígelos antes de generar.");
+  const { default: JSZip } = await import("jszip");
   const zip = await JSZip.loadAsync(plantilla);
   let x = await zip.file("word/document.xml")!.async("string");
 
