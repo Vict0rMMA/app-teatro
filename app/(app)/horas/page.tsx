@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { useSession } from "@/components/auth-provider";
 import { DEPENDENCIAS, withDefaults } from "@/lib/schemas";
 import { saveBlob, usePlaces } from "@/components/hooks";
@@ -291,16 +291,20 @@ export default function HorasPage() {
         {[
           {
             label: "Horas",
+            n: total.horas,
+            fmt: (x: number) => formatDuracion(x),
             value: formatDuracion(total.horas),
             sub: prevHoras || total.horas ? `${diff >= 0 ? "+" : ""}${formatDuracion(diff)} vs. mes anterior` : "Sin registros",
           },
-          { label: "Pagado", value: formatCOP(total.valor), sub: total.horas ? `${formatCOP(total.valor / total.horas)} por hora` : "—" },
-          { label: "Eventos", value: String(eventos), sub: `${porDia.size} ${porDia.size === 1 ? "día trabajado" : "días trabajados"}` },
-          { label: "Promedio", value: eventos ? formatDuracion(total.horas / eventos) : "—", sub: "por evento" },
+          { label: "Pagado", n: total.valor, fmt: (x: number) => formatCOP(x), value: formatCOP(total.valor), sub: total.horas ? `${formatCOP(total.valor / total.horas)} por hora` : "—" },
+          { label: "Eventos", n: eventos, fmt: (x: number) => String(Math.round(x)), value: String(eventos), sub: `${porDia.size} ${porDia.size === 1 ? "día trabajado" : "días trabajados"}` },
+          { label: "Promedio", n: eventos ? total.horas / eventos : null, fmt: (x: number) => formatDuracion(x), value: eventos ? formatDuracion(total.horas / eventos) : "—", sub: "por evento" },
         ].map((k, i) => (
           <div key={k.label} className={cx("py-5", i % 2 === 1 ? "border-l border-border pl-5" : "pr-5", i >= 2 && "border-t border-border lg:border-t-0", i === 2 && "lg:border-l lg:pl-5")}>
             <p className="eyebrow">{k.label}</p>
-            <p className="tabular mt-1 font-bold tracking-tight text-[28px] leading-tight">{k.value}</p>
+            <p className="tabular mt-1 font-bold tracking-tight text-[28px] leading-tight">
+              {k.n == null ? k.value : <Contador valor={k.n} formato={k.fmt} />}
+            </p>
             <p className="mt-1 text-xs text-muted">{k.sub}</p>
           </div>
         ))}
@@ -337,12 +341,16 @@ export default function HorasPage() {
               </button>
             </div>
           ) : (
-            <ul className="divide-y divide-border border-y border-border">
-              {delMes.map((l) => {
+            <ul key={mes} className="divide-y divide-border border-y border-border">
+              {delMes.map((l, iTurno) => {
                 const d = new Date(`${l.fecha}T12:00:00`);
                 const diaEstado = estadoDia(horasDia.get(l.fecha) ?? 0);
                 return (
-                  <li key={l.id} className="group flex items-center gap-4 px-1 py-3 transition-colors duration-100 hover:bg-subtle/40 sm:px-2">
+                  <li
+                    key={l.id}
+                    className="anim-entra group flex items-center gap-4 px-1 py-3 transition-colors duration-100 hover:bg-subtle/40 sm:px-2"
+                    style={{ "--i": Math.min(iTurno, 12) } as CSSProperties}
+                  >
                     <div className="w-11 shrink-0 text-center">
                       <p className="text-[11px] uppercase tracking-[0.06em] text-muted">{DIAS[d.getDay()].slice(0, 3)}</p>
                       <p className={cx("tabular font-bold tracking-tight text-[22px] leading-none", diaEstado === "excedido" && "text-danger")}>{d.getDate()}</p>
@@ -392,7 +400,7 @@ export default function HorasPage() {
                 {formatDuracion(total.horas)} · {porDia.size} {porDia.size === 1 ? "día" : "días"}
               </p>
             </div>
-            <div className="grid grid-cols-7 gap-1.5 text-center">
+            <div key={mes} className="grid grid-cols-7 gap-1.5 text-center">
               {["L", "M", "M", "J", "V", "S", "D"].map((d, i) => (
                 <span key={i} className={cx("pb-1 text-[11px] font-medium", i >= 5 ? "text-faint" : "text-muted")}>
                   {d}
@@ -408,12 +416,13 @@ export default function HorasPage() {
                 return (
                   <button
                     key={day}
+                    style={hDia ? ({ "--i": day } as CSSProperties) : undefined}
                     onClick={() => openNew(`${mes}-${pad(day)}`)}
                     title={hDia ? (mensajeDia(hDia) ?? formatDuracion(hDia)) : "Agregar turno"}
                     aria-label={`${day} de ${MESES[ym.m].toLowerCase()}${hDia ? `, ${formatDuracion(hDia)}` : ""}${estadoDia(hDia) === "excedido" ? ", más de 8 h" : ""}`}
                     className={cx(
                       "tabular flex aspect-square flex-col items-center justify-center rounded-ctl leading-none transition-[background-color,transform] duration-100 active:scale-95",
-                      hDia ? COLOR_DIA[estadoDia(hDia)] : "text-muted hover:bg-subtle hover:text-fg",
+                      hDia ? cx(COLOR_DIA[estadoDia(hDia)], "anim-dia") : "text-muted hover:bg-subtle hover:text-fg",
                       isToday && !hDia && "font-bold text-brand ring-1 ring-inset ring-brand/60",
                       isToday && hDia > 0 && "ring-2 ring-brand ring-offset-2 ring-offset-surface",
                     )}
@@ -451,7 +460,7 @@ export default function HorasPage() {
             {porLugar.length === 0 ? (
               <p className="text-[13px] text-muted">Aún no hay horas este mes.</p>
             ) : (
-              <ul className="space-y-4">
+              <ul key={mes} className="space-y-4">
                 {porLugar.map(([id, h], i) => (
                   <li key={id}>
                     <div className="mb-1.5 flex items-baseline justify-between gap-3 text-[13px]">
@@ -463,7 +472,7 @@ export default function HorasPage() {
                     </div>
                     <div className="h-2 overflow-hidden rounded-full bg-subtle">
                       <div
-                        className={cx("h-full rounded-full transition-[width] duration-300", i === 0 ? "bg-brand" : "bg-brand/45")}
+                        className={cx("anim-barra h-full rounded-full transition-[width] duration-300", i === 0 ? "bg-brand" : "bg-brand/45")}
                         style={{ width: `${Math.max(4, (h / maxLugar) * 100)}%` }}
                       />
                     </div>
@@ -641,4 +650,33 @@ export default function HorasPage() {
       </Modal>
     </>
   );
+}
+
+/** Número que cuenta hasta su valor (desde el anterior) en ~0,7 s. Con "reducir movimiento" sale de una vez. */
+function Contador({ valor, formato }: { valor: number; formato: (x: number) => string }) {
+  const [mostrado, setMostrado] = useState(0);
+  const desde = useRef(0);
+  useEffect(() => {
+    const quieto = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const inicio = desde.current;
+    if (quieto || inicio === valor) {
+      desde.current = valor;
+      setMostrado(valor);
+      return;
+    }
+    const t0 = performance.now();
+    let raf = 0;
+    const paso = (t: number) => {
+      const k = Math.min(1, (t - t0) / 700);
+      const suave = 1 - Math.pow(1 - k, 3);
+      const actual = inicio + (valor - inicio) * suave;
+      desde.current = actual;
+      setMostrado(k < 1 ? actual : valor);
+      if (k < 1) raf = requestAnimationFrame(paso);
+    };
+    raf = requestAnimationFrame(paso);
+    return () => cancelAnimationFrame(raf);
+  }, [valor]);
+  // Horas a cuartos de hora y plata en miles mientras cuenta, para que no salgan cifras raras.
+  return <>{formato(mostrado === valor ? valor : Math.round(mostrado * 4) / 4)}</>;
 }

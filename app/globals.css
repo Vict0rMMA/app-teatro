@@ -476,3 +476,24 @@
   .tecla-pegar, .hoja-cae { animation: none; }
   .hoja-cae { opacity: 1; }
 }
+
+/* Mis horas: turnos que entran uno tras otro, días trabajados con rebote y barras que crecen. */
+@keyframes anim-entra {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes anim-dia {
+  0% { opacity: 0; transform: scale(0.6); }
+  70% { opacity: 1; transform: scale(1.08); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes anim-barra {
+  from { transform: scaleX(0); }
+  to { transform: none; }
+}
+.anim-entra { animation: anim-entra 360ms cubic-bezier(0.2, 0, 0, 1) both; animation-delay: calc(var(--i, 0) * 45ms); }
+.anim-dia { animation: anim-dia 380ms cubic-bezier(0.2, 0, 0, 1) both; animation-delay: calc(var(--i, 0) * 18ms); }
+.anim-barra { transform-origin: left; animation: anim-barra 700ms cubic-bezier(0.2, 0, 0, 1) both; animation-delay: 150ms; }
+@media (prefers-reduced-motion: reduce) {
+  .anim-entra, .anim-dia, .anim-barra { animation: none; }
+}
