@@ -615,8 +615,8 @@ export default function NuevaPlanillaPage() {
   const alertas = [...(supuestas ? [supuestas] : []), ...calc.alertas];
   const camposPendientes = validate(draft);
   const nPendientes = Object.keys(camposPendientes).length;
-  // Con el personal ya cargado, lo obligatorio que falta se marca en rojo de una vez (no solo al generar).
-  const errorDe = (k: string): string | undefined => errors[k] ?? (draft.personas.length > 0 ? camposPendientes[k] : undefined);
+  // Con el registro ya subido, lo obligatorio que falta se marca en rojo de una vez (no solo al generar).
+  const errorDe = (k: string): string | undefined => errors[k] ?? (draft.personas.some((p) => p.delArchivo) ? camposPendientes[k] : undefined);
   const hechos = [
     true,
     !!draft.evento.trim() && isIsoDate(draft.fecha) && /^\d{2}:\d{2}$/.test(draft.horaCitacion) && /^\d{2}:\d{2}$/.test(draft.horaEvento) && !!draft.aforo.trim() && /^\d+$/.test(draft.aforo),

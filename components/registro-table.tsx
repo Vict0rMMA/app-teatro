@@ -52,15 +52,17 @@ export function horasDe(p: PersonaDraft, base: number, extras: Extras): number |
 }
 
 /*
- * Sin moverse de lado: desde tableta cada persona va en dos renglones
- * (datos arriba, P.P / desempeño / observación abajo) y en celular en una tarjeta compacta.
+ * Sin moverse de lado y compacto. Desde tableta, dos renglones por persona:
+ *   nombre · cargo · UBI · horas · llegada · salida · valor
+ *   cédula y celular · P.P · desempeño · observación
+ * En celular, una tarjeta con etiquetas pequeñas.
  */
 const fila =
-  "grid gap-x-2 gap-y-1 px-2 py-2 grid-cols-[22px_repeat(6,minmax(0,1fr))_32px] md:grid-cols-[22px_minmax(150px,1fr)_44px_40px_56px_108px_108px_76px_28px]";
+  "grid items-center gap-x-1.5 gap-y-0.5 px-2 py-1.5 grid-cols-[22px_repeat(6,minmax(0,1fr))_32px] md:grid-cols-[22px_minmax(160px,1fr)_52px_36px_52px_100px_100px_76px_28px]";
 const celda = "block min-w-0";
 const etiqueta =
   "before:block before:px-2 before:text-[10px] before:font-bold before:uppercase before:tracking-[0.05em] before:text-faint before:content-[attr(data-label)]";
-/** P.P, desempeño y observación: etiqueta al lado (un renglón bajo) */
+/** P.P, desempeño y observación: etiqueta al lado */
 const etiquetaAlLado =
   "flex items-center gap-1 before:shrink-0 before:text-[10px] before:font-bold before:uppercase before:tracking-[0.05em] before:text-faint before:content-[attr(data-label)]";
 /** en tableta estas van bajo el encabezado de columnas: sin etiqueta propia */
@@ -106,15 +108,15 @@ export function RegistroTable({
       <TablaDesplazable className="-mx-2 sm:mx-0" altoMax="">
         <table className="block w-full border-collapse text-[15px] sm:text-[14px]">
           <thead className="hidden md:block">
-            <tr className={cx(fila, "border-b border-border py-1 text-left text-[12px] uppercase tracking-[0.06em] text-muted")}>
-              <th className={cx(celda, "py-2 font-medium")}>N°</th>
-              <th className={cx(celda, "px-2 py-2 font-medium")}>Nombre</th>
-              <th className={cx(celda, "py-2 font-medium")}>Cargo</th>
-              <th className={cx(celda, "py-2 font-medium")}>UBI</th>
-              <th className={cx(celda, "py-2 font-medium")}>Horas</th>
-              <th className={cx(celda, "py-2 font-medium")}>Llegada</th>
-              <th className={cx(celda, "py-2 font-medium")}>Salida</th>
-              <th className={cx(celda, "py-2 text-right font-medium")}>Valor</th>
+            <tr className={cx(fila, "border-b border-border text-left text-[11px] uppercase tracking-[0.06em] text-muted")}>
+              <th className={cx(celda, "py-1.5 font-medium")}>N°</th>
+              <th className={cx(celda, "px-2 py-1.5 font-medium")}>Nombre</th>
+              <th className={cx(celda, "px-2 py-1.5 font-medium")}>Cargo</th>
+              <th className={cx(celda, "px-1 py-1.5 font-medium")}>UBI</th>
+              <th className={cx(celda, "px-2 py-1.5 font-medium")}>Horas</th>
+              <th className={cx(celda, "px-1 py-1.5 font-medium")}>Llegada</th>
+              <th className={cx(celda, "px-1 py-1.5 font-medium")}>Salida</th>
+              <th className={cx(celda, "py-1.5 pr-2 text-right font-medium")}>Valor</th>
               <th className={celda} />
             </tr>
           </thead>
@@ -126,48 +128,53 @@ export function RegistroTable({
               const ubiNombre = ubicaciones[r.ubi.trim().toUpperCase()];
               return (
                 <tr key={r.key} className={cx(fila, "border-b border-border/60 transition-colors duration-100 hover:bg-subtle/40", highlight === r.key && "bg-brand-soft/40 hover:bg-brand-soft/50")}>
-                  <td className={cx(celda, "tabular col-start-1 row-start-1 py-1 pt-2.5 text-faint")}>{i + 1}</td>
-                  <td className={cx(celda, "col-span-6 py-1 pr-1 md:col-span-1")}>
-                    <div className="space-y-1 py-0.5">
-                      {r.delArchivo ? (
-                        <span className="block whitespace-normal break-words px-2 leading-snug">{r.nombre}</span>
-                      ) : (
-                        <Input className={cell} value={r.nombre} placeholder="Nombre completo" onChange={(e) => update(r.key, { nombre: e.target.value })} aria-label={`Nombre fila ${i + 1}`} data-pending-field="persona-nombre" />
-                      )}
-                      {r.delArchivo ? (
-                        <div className="flex flex-wrap gap-x-3 gap-y-0.5 px-2 text-[13px] tabular">
-                          <span className={r.cedula ? "text-fg" : "text-faint"}>{r.cedula || "Cédula"}</span>
-                          <span className={r.telefono ? "text-fg" : "text-faint"}>{r.telefono || "Celular"}</span>
-                        </div>
-                      ) : (
-                        <div className="grid grid-cols-2 gap-1">
-                          <Input
-                            className={cx(cell, "tabular h-10 text-[14px] sm:h-8 sm:text-[13px]")}
-                            inputMode="numeric"
-                            value={r.cedula}
-                            maxLength={15}
-                            placeholder="Cédula"
-                            onChange={(e) => update(r.key, { cedula: e.target.value.replace(/\D/g, "") })}
-                            aria-label={`Cédula de ${r.nombre || `la fila ${i + 1}`}`}
-                          />
-                          <Input
-                            className={cx(cell, "tabular h-10 text-[14px] sm:h-8 sm:text-[13px]")}
-                            inputMode="tel"
-                            value={r.telefono}
-                            maxLength={16}
-                            placeholder="Celular"
-                            onChange={(e) => update(r.key, { telefono: e.target.value.replace(/[^\d+]/g, "") })}
-                            aria-label={`Celular de ${r.nombre || `la fila ${i + 1}`}`}
-                          />
-                        </div>
-                      )}
-                    </div>
-                  </td>
-                  <td data-label="Cargo" className={cx(celda, etiquetaSoloCelular, "col-span-1 col-start-2 py-1 pr-1 md:col-start-auto")}>
+                  <td className={cx(celda, "tabular col-start-1 row-start-1 py-1 text-faint")}>{i + 1}</td>
+                  {/* Nombre */}
+                  <td className={cx(celda, "col-span-6 col-start-2 row-start-1 md:col-span-1 md:col-start-2 md:row-start-1")}>
                     {r.delArchivo ? (
-                      <span className="block px-2 py-1.5 text-muted">{r.cargo || "—"}</span>
+                      <span className="block px-2 py-1 font-medium leading-snug" title={r.nombre}>
+                        {r.nombre}
+                      </span>
                     ) : (
-                      <Select className={cell} value={r.cargo} onChange={(e) => update(r.key, { cargo: e.target.value as PersonaDraft["cargo"] })} aria-label="Cargo">
+                      <Input className={cell} value={r.nombre} placeholder="Nombre completo" onChange={(e) => update(r.key, { nombre: e.target.value })} aria-label={`Nombre fila ${i + 1}`} data-pending-field="persona-nombre" />
+                    )}
+                  </td>
+                  {/* Cédula y celular, en una línea bajo el nombre */}
+                  <td className={cx(celda, "col-span-6 col-start-2 md:col-span-2 md:col-start-2 md:row-start-2")}>
+                    {r.delArchivo ? (
+                      <span className="block truncate px-2 text-[12px] text-muted tabular">
+                        <span className={r.cedula ? undefined : "text-faint"}>{r.cedula || "Sin cédula"}</span>
+                        <span className="text-faint"> · </span>
+                        <span className={r.telefono ? undefined : "text-faint"}>{r.telefono || "Sin celular"}</span>
+                      </span>
+                    ) : (
+                      <span className="grid grid-cols-2 gap-1">
+                        <Input
+                          className={cx(cell, "tabular h-9 !px-1.5 text-[13px] sm:h-8")}
+                          inputMode="numeric"
+                          value={r.cedula}
+                          maxLength={15}
+                          placeholder="Cédula"
+                          onChange={(e) => update(r.key, { cedula: e.target.value.replace(/\D/g, "") })}
+                          aria-label={`Cédula de ${r.nombre || `la fila ${i + 1}`}`}
+                        />
+                        <Input
+                          className={cx(cell, "tabular h-9 !px-1.5 text-[13px] sm:h-8")}
+                          inputMode="tel"
+                          value={r.telefono}
+                          maxLength={16}
+                          placeholder="Celular"
+                          onChange={(e) => update(r.key, { telefono: e.target.value.replace(/[^\d+]/g, "") })}
+                          aria-label={`Celular de ${r.nombre || `la fila ${i + 1}`}`}
+                        />
+                      </span>
+                    )}
+                  </td>
+                  <td data-label="Cargo" className={cx(celda, etiquetaSoloCelular, "col-start-2 md:col-start-3 md:row-start-1")}>
+                    {r.delArchivo ? (
+                      <span className="block px-2 py-1 text-muted">{r.cargo || "—"}</span>
+                    ) : (
+                      <Select className={cx(cell, "pl-1.5 pr-5")} value={r.cargo} onChange={(e) => update(r.key, { cargo: e.target.value as PersonaDraft["cargo"] })} aria-label="Cargo">
                         <option value="C">C</option>
                         <option value="AC">AC</option>
                         <option value="S">S</option>
@@ -175,23 +182,23 @@ export function RegistroTable({
                       </Select>
                     )}
                   </td>
-                  <td data-label="UBI" className={cx(celda, etiquetaSoloCelular, "col-span-1 py-1 pr-1")}>
+                  <td data-label="UBI" className={cx(celda, etiquetaSoloCelular, "md:col-start-4 md:row-start-1")}>
                     {r.delArchivo ? (
-                      <span className={cx("block px-2 py-1.5", ubiNombre ? "cursor-help underline decoration-dotted underline-offset-2" : "text-muted")} title={ubiNombre ?? undefined}>
+                      <span className={cx("block px-1 py-1", ubiNombre ? "cursor-help underline decoration-dotted underline-offset-2" : "text-muted")} title={ubiNombre ?? undefined}>
                         {r.ubi || "—"}
                       </span>
                     ) : (
-                      <Input className={cell} value={r.ubi} maxLength={10} title={ubiNombre} onChange={(e) => update(r.key, { ubi: e.target.value.toUpperCase() })} aria-label="UBI" />
+                      <Input className={cx(cell, "px-1")} value={r.ubi} maxLength={10} title={ubiNombre} onChange={(e) => update(r.key, { ubi: e.target.value.toUpperCase() })} aria-label="UBI" />
                     )}
                   </td>
-                  <td data-label="Horas" className={cx(celda, etiquetaSoloCelular, "col-span-2 py-1 pr-1 md:col-span-1")}>
+                  <td data-label="Horas" className={cx(celda, etiquetaSoloCelular, "col-span-2 md:col-span-1 md:col-start-5 md:row-start-1")}>
                     <Input
                       inputMode="decimal"
                       className={cx(
                         cell,
                         "h-11 tabular sm:h-9",
                         sinHoras && escribiendo !== r.key && "border-warn/60 bg-warn/5",
-                        r.auto && "text-fg",
+                        r.auto ? "text-fg" : "font-bold",
                       )}
                       value={r.auto ? duracionCampo(h) : r.horas}
                       onFocus={(e) => {
@@ -204,9 +211,11 @@ export function RegistroTable({
                       aria-label={`Horas de ${r.nombre || `la fila ${i + 1}`}`}
                       title={r.auto ? "Automático según cargo y horas base. Escribe para fijarlas a mano (ej. 5:30)." : "Escritas a mano. Escribe 5 o 5:30."}
                     />
-                    {r.auto && <span className="block px-2 text-[10px] font-medium text-faint">Automático</span>}
                   </td>
-                  <td data-label="Llegada" className={cx(celda, etiquetaSoloCelular, "col-span-3 col-start-2 py-1 pr-1 md:col-span-1 md:col-start-auto")}>
+                  <td data-label="Valor" className={cx(celda, etiquetaSoloCelular, "col-span-2 tabular whitespace-nowrap pr-2 md:col-span-1 md:col-start-8 md:row-start-1 md:text-right")}>
+                    <span className="block px-2 py-1 md:px-0">{formatCOP(f?.valor)}</span>
+                  </td>
+                  <td data-label="Llegada" className={cx(celda, etiquetaSoloCelular, "col-span-3 col-start-2 md:col-span-1 md:col-start-6 md:row-start-1")}>
                     <HoraInput
                       value={f?.llegada ?? ""}
                       disabled={!(r.salida || salida)}
@@ -220,7 +229,7 @@ export function RegistroTable({
                       }}
                     />
                   </td>
-                  <td data-label="Salida" className={cx(celda, etiquetaSoloCelular, "col-span-3 py-1 pr-1 md:col-span-1")}>
+                  <td data-label="Salida" className={cx(celda, etiquetaSoloCelular, "col-span-3 md:col-span-1 md:col-start-7 md:row-start-1")}>
                     <HoraInput
                       value={f?.salida ?? ""}
                       destacada={!!r.salida && r.salida !== salida}
@@ -241,19 +250,16 @@ export function RegistroTable({
                       }}
                     />
                   </td>
-                  <td data-label="Valor" className={cx(celda, etiquetaSoloCelular, "col-span-2 col-start-6 row-start-2 md:col-span-1 md:col-start-auto md:row-start-auto tabular whitespace-nowrap py-1 pr-2 md:text-right md:before:text-right")}>
-                    <span className="block py-1.5">{formatCOP(f?.valor)}</span>
+                  <td data-label="P.P" className={cx(celda, etiquetaAlLado, "col-span-2 col-start-2 pl-2 md:col-span-2 md:col-start-4 md:row-start-2")}>
+                    <Input className={cx(cell, "h-9 w-11 px-1 text-center tabular sm:h-8")} value={r.pp} maxLength={4} onChange={(e) => update(r.key, { pp: e.target.value })} aria-label="P.P" />
                   </td>
-                  <td data-label="P.P" className={cx(celda, etiquetaAlLado, "col-span-2 col-start-2 py-0.5 pl-2 pr-1 md:col-span-1 md:col-start-2")}>
-                    <Input className={cx(cell, "w-12 text-center tabular")} value={r.pp} maxLength={4} onChange={(e) => update(r.key, { pp: e.target.value })} aria-label="P.P" />
+                  <td data-label="Desemp." className={cx(celda, etiquetaAlLado, "col-span-2 pl-2 md:col-span-1 md:col-start-6 md:row-start-2")}>
+                    <Input className={cx(cell, "h-9 w-11 px-1 text-center tabular sm:h-8")} value={r.desempeno} maxLength={4} onChange={(e) => update(r.key, { desempeno: e.target.value })} aria-label="Desempeño" />
                   </td>
-                  <td data-label="Desemp." className={cx(celda, etiquetaAlLado, "col-span-2 py-0.5 pr-1 md:col-span-3")}>
-                    <Input className={cx(cell, "w-12 text-center tabular")} value={r.desempeno} maxLength={4} onChange={(e) => update(r.key, { desempeno: e.target.value })} aria-label="Desempeño" />
+                  <td data-label="Obs." className={cx(celda, etiquetaAlLado, "col-span-6 col-start-2 pl-2 md:col-span-3 md:col-start-7 md:row-start-2")}>
+                    <Input className={cx(cell, "h-9 min-w-0 flex-1 sm:h-8")} placeholder="Observación" value={r.observacion} maxLength={200} onChange={(e) => update(r.key, { observacion: e.target.value })} aria-label="Observación" />
                   </td>
-                  <td data-label="Obs." className={cx(celda, etiquetaAlLado, "col-span-6 col-start-2 py-0.5 pr-1 md:col-span-4 md:col-start-auto")}>
-                    <Input className={cx(cell, "min-w-0 flex-1")} placeholder="Observación" value={r.observacion} maxLength={200} onChange={(e) => update(r.key, { observacion: e.target.value })} aria-label="Observación" />
-                  </td>
-                  <td className={cx(celda, "col-start-8 row-start-1 justify-self-end py-1 md:col-start-9")}>
+                  <td className={cx(celda, "col-start-8 row-start-1 justify-self-end md:col-start-9 md:row-start-1")}>
                     <button
                       type="button"
                       onClick={() => onChange(rows.filter((x) => x.key !== r.key))}
