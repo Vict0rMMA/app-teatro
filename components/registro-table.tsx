@@ -56,10 +56,10 @@ export function horasDe(p: PersonaDraft, base: number, extras: Extras): number |
  * su botón (si ya tiene texto, se ve sola). En celular cada persona es una tarjeta con etiquetas.
  */
 const fila =
-  "grid items-center gap-x-1 px-1 grid-cols-[22px_repeat(6,minmax(0,1fr))_32px] gap-y-1 py-2 md:gap-y-0 md:py-1 md:grid-cols-[24px_minmax(130px,1fr)_46px_30px_42px_104px_104px_66px_30px_30px_24px_24px]";
+  "grid items-center gap-x-1 px-1 grid-cols-[22px_repeat(6,minmax(0,1fr))_32px] gap-y-1 py-2 lg:gap-x-0.5 lg:gap-y-0 lg:py-1 lg:grid-cols-[24px_minmax(130px,1fr)_44px_28px_40px_100px_100px_62px_28px_28px_22px_22px]";
 const celda = "block min-w-0";
 const etiqueta =
-  "before:block before:px-2 before:text-[10px] before:font-bold before:uppercase before:tracking-[0.05em] before:text-faint before:content-[attr(data-label)] md:before:content-none";
+  "before:block before:px-2 before:text-[10px] before:font-bold before:uppercase before:tracking-[0.05em] before:text-faint before:content-[attr(data-label)] lg:before:content-none";
 
 const cell = "h-11 rounded-ctl border-transparent bg-transparent px-2 text-[15px] hover:border-border focus:border-fg/30 focus:bg-surface sm:h-9 sm:text-[14px]";
 
@@ -102,8 +102,8 @@ export function RegistroTable({
       <p className="mb-2 text-[13px] text-muted sm:hidden">Toca una hora para reemplazar el cálculo automático.</p>
       <TablaDesplazable className="-mx-2 sm:mx-0">
         <table className="block w-full border-collapse text-[15px] sm:text-[14px]">
-          <thead className="hidden md:block">
-            <tr className={cx(fila, "border-b border-border text-left text-[11px] uppercase tracking-[0.05em] text-muted")}>
+          <thead className="hidden lg:block">
+            <tr className={cx(fila, "border-b border-border text-left text-[10.5px] uppercase tracking-[0.03em] text-muted")}>
               <th className={cx(celda, "py-2 font-medium")}>N°</th>
               <th className={cx(celda, "px-2 py-2 font-medium")}>Nombre</th>
               <th className={cx(celda, "px-1 py-2 font-medium")}>Cargo</th>
@@ -129,7 +129,7 @@ export function RegistroTable({
                 <tr key={r.key} className={cx(fila, "border-b border-border/60 transition-colors duration-100 hover:bg-subtle/40", highlight === r.key && "bg-brand-soft/40 hover:bg-brand-soft/50")}>
                   <td className={cx(celda, "tabular col-start-1 row-start-1 pl-1 text-[13px] text-faint")}>{i + 1}</td>
                   {/* Nombre, y debajo cédula · celular en letra pequeña */}
-                  <td className={cx(celda, "col-span-6 col-start-2 row-start-1 md:col-span-1")}>
+                  <td className={cx(celda, "col-span-6 col-start-2 row-start-1 lg:col-span-1")}>
                     {r.delArchivo ? (
                       <div className="px-2 py-0.5" title={r.nombre}>
                         <span className="block font-medium leading-tight">{r.nombre}</span>
@@ -142,7 +142,7 @@ export function RegistroTable({
                     ) : (
                       <div className="space-y-0.5 py-0.5">
                         <Input className={cx(cell, "h-9 sm:h-8")} value={r.nombre} placeholder="Nombre completo" onChange={(e) => update(r.key, { nombre: e.target.value })} aria-label={`Nombre fila ${i + 1}`} data-pending-field="persona-nombre" />
-                        <span className="flex flex-wrap gap-1 [&>*]:min-w-[100px] [&>*]:flex-1">
+                        <span className="flex flex-wrap gap-1 lg:hidden [&>*]:min-w-[100px] [&>*]:flex-1">
                           <Input
                             className={cx(cell, "tabular h-8 !px-1.5 text-[13px] sm:h-7")}
                             inputMode="numeric"
@@ -165,9 +165,31 @@ export function RegistroTable({
                       </div>
                     )}
                   </td>
-                  <td data-label="Cargo" className={cx(celda, etiqueta, "col-start-2 md:col-start-auto")}>
+                  {!r.delArchivo && (
+                    <td className={cx(celda, "hidden lg:col-span-3 lg:col-start-2 lg:row-start-2 lg:grid lg:grid-cols-2 lg:gap-1 lg:pb-1")}>
+                      <Input
+                        className={cx(cell, "tabular h-8 !px-1.5 text-[13px] sm:h-7")}
+                        inputMode="numeric"
+                        value={r.cedula}
+                        maxLength={15}
+                        placeholder="Cédula"
+                        onChange={(e) => update(r.key, { cedula: e.target.value.replace(/\D/g, "") })}
+                        aria-label={`Cédula de ${r.nombre || `la fila ${i + 1}`} (tableta)`}
+                      />
+                      <Input
+                        className={cx(cell, "tabular h-8 !px-1.5 text-[13px] sm:h-7")}
+                        inputMode="tel"
+                        value={r.telefono}
+                        maxLength={16}
+                        placeholder="Celular"
+                        onChange={(e) => update(r.key, { telefono: e.target.value.replace(/[^\d+]/g, "") })}
+                        aria-label={`Celular de ${r.nombre || `la fila ${i + 1}`} (tableta)`}
+                      />
+                    </td>
+                  )}
+                  <td data-label="Cargo" className={cx(celda, etiqueta, "col-start-2 lg:col-start-auto")}>
                     {r.delArchivo ? (
-                      <span className="block px-2 py-1 text-muted md:px-1">{r.cargo || "—"}</span>
+                      <span className="block px-2 py-1 text-muted lg:px-1">{r.cargo || "—"}</span>
                     ) : (
                       <Select className={cx(cell, "!pl-1.5 !pr-4")} value={r.cargo} onChange={(e) => update(r.key, { cargo: e.target.value as PersonaDraft["cargo"] })} aria-label="Cargo">
                         <option value="C">C</option>
@@ -179,19 +201,19 @@ export function RegistroTable({
                   </td>
                   <td data-label="UBI" className={cx(celda, etiqueta)}>
                     {r.delArchivo ? (
-                      <span className={cx("block px-2 py-1 md:px-1", ubiNombre ? "cursor-help underline decoration-dotted underline-offset-2" : "text-muted")} title={ubiNombre ?? undefined}>
+                      <span className={cx("block px-2 py-1 lg:px-1", ubiNombre ? "cursor-help underline decoration-dotted underline-offset-2" : "text-muted")} title={ubiNombre ?? undefined}>
                         {r.ubi || "—"}
                       </span>
                     ) : (
                       <Input className={cx(cell, "!px-1")} value={r.ubi} maxLength={10} title={ubiNombre} onChange={(e) => update(r.key, { ubi: e.target.value.toUpperCase() })} aria-label="UBI" />
                     )}
                   </td>
-                  <td data-label="Horas" className={cx(celda, etiqueta, "col-span-2 md:col-span-1")}>
+                  <td data-label="Horas" className={cx(celda, etiqueta, "col-span-2 lg:col-span-1")}>
                     <Input
                       inputMode="decimal"
                       className={cx(
                         cell,
-                        "h-11 tabular sm:h-9 md:!px-1",
+                        "h-11 tabular sm:h-9 lg:!px-1",
                         sinHoras && escribiendo !== r.key && "border-warn/60 bg-warn/5",
                         r.auto ? "text-fg" : "font-bold",
                       )}
@@ -207,7 +229,7 @@ export function RegistroTable({
                       title={r.auto ? "Automático según cargo y horas base. Escribe para fijarlas a mano (ej. 5:30)." : "Escritas a mano. Escribe 5 o 5:30."}
                     />
                   </td>
-                  <td data-label="Llegada" className={cx(celda, etiqueta, "col-span-3 col-start-2 row-start-3 md:col-span-1 md:col-start-auto md:row-start-auto")}>
+                  <td data-label="Llegada" className={cx(celda, etiqueta, "col-span-3 col-start-2 row-start-3 lg:col-span-1 lg:col-start-auto lg:row-start-auto")}>
                     <HoraInput
                       value={f?.llegada ?? ""}
                       disabled={!(r.salida || salida)}
@@ -221,7 +243,7 @@ export function RegistroTable({
                       }}
                     />
                   </td>
-                  <td data-label="Salida" className={cx(celda, etiqueta, "col-span-3 row-start-3 md:col-span-1 md:row-start-auto")}>
+                  <td data-label="Salida" className={cx(celda, etiqueta, "col-span-3 row-start-3 lg:col-span-1 lg:row-start-auto")}>
                     <HoraInput
                       value={f?.salida ?? ""}
                       destacada={!!r.salida && r.salida !== salida}
@@ -242,17 +264,17 @@ export function RegistroTable({
                       }}
                     />
                   </td>
-                  <td data-label="Valor" className={cx(celda, etiqueta, "col-span-2 col-start-6 row-start-2 tabular whitespace-nowrap md:col-span-1 md:col-start-auto md:row-start-auto md:pr-1 md:text-right")}>
-                    <span className="block px-2 py-1 md:px-0">{formatCOP(f?.valor)}</span>
+                  <td data-label="Valor" className={cx(celda, etiqueta, "col-span-2 col-start-6 row-start-2 tabular whitespace-nowrap lg:col-span-1 lg:col-start-auto lg:row-start-auto lg:pr-1 lg:text-right")}>
+                    <span className="block px-2 py-1 lg:px-0">{formatCOP(f?.valor)}</span>
                   </td>
-                  <td data-label="P.P" className={cx(celda, etiqueta, "col-span-2 col-start-2 row-start-4 md:col-span-1 md:col-start-auto md:row-start-auto")}>
+                  <td data-label="P.P" className={cx(celda, etiqueta, "col-span-2 col-start-2 row-start-4 lg:col-span-1 lg:col-start-auto lg:row-start-auto")}>
                     <Input className={cx(cell, "!px-1 text-center tabular")} value={r.pp} maxLength={4} onChange={(e) => update(r.key, { pp: e.target.value })} aria-label="P.P" />
                   </td>
-                  <td data-label="Desemp." className={cx(celda, etiqueta, "col-span-2 row-start-4 md:col-span-1 md:row-start-auto")}>
+                  <td data-label="Desemp." className={cx(celda, etiqueta, "col-span-2 row-start-4 lg:col-span-1 lg:row-start-auto")}>
                     <Input className={cx(cell, "!px-1 text-center tabular")} value={r.desempeno} maxLength={4} onChange={(e) => update(r.key, { desempeno: e.target.value })} aria-label="Desempeño" />
                   </td>
                   {/* Botón de observación (tableta y computador) */}
-                  <td className={cx(celda, "hidden justify-self-center md:block")}>
+                  <td className={cx(celda, "hidden justify-self-center lg:block")}>
                     <button
                       type="button"
                       onClick={() =>
@@ -274,7 +296,7 @@ export function RegistroTable({
                       <IconPencil width={14} height={14} />
                     </button>
                   </td>
-                  <td className={cx(celda, "col-start-8 row-start-1 justify-self-end md:col-start-auto md:row-start-auto md:justify-self-center")}>
+                  <td className={cx(celda, "col-start-8 row-start-1 justify-self-end lg:col-start-auto lg:row-start-auto lg:justify-self-center")}>
                     <button
                       type="button"
                       onClick={() => onChange(rows.filter((x) => x.key !== r.key))}
@@ -285,7 +307,7 @@ export function RegistroTable({
                     </button>
                   </td>
                   {/* Observación: siempre en celular; en tableta y computador, solo si tiene texto o se abrió */}
-                  <td data-label="Observación" className={cx(celda, etiqueta, "col-span-6 col-start-2 md:col-span-10 md:col-start-2 md:pb-1", !conObs && "md:hidden")}>
+                  <td data-label="Observación" className={cx(celda, etiqueta, "col-span-6 col-start-2 lg:col-span-10 lg:col-start-2 lg:pb-1", !conObs && "lg:hidden")}>
                     <Input className={cx(cell, "h-9 sm:h-8")} placeholder="Observación" value={r.observacion} maxLength={200} onChange={(e) => update(r.key, { observacion: e.target.value })} aria-label="Observación" />
                   </td>
                 </tr>

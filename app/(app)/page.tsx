@@ -734,7 +734,7 @@ export default function NuevaPlanillaPage() {
         </ol>
       </nav>
 
-      <div className="grid gap-10 xl:grid-cols-[minmax(0,1fr)_220px]">
+      <div className="grid gap-10 2xl:grid-cols-[minmax(0,1fr)_220px]">
         <div className="min-w-0">
           {/* 1 · Archivo */}
           <Paso id="paso-archivo" n={1} title="Archivo">
@@ -1092,7 +1092,7 @@ export default function NuevaPlanillaPage() {
         </div>
 
         {/* Resumen (escritorio) */}
-        <aside className="hidden xl:block">
+        <aside className="hidden 2xl:block">
           <div className="sticky top-20 space-y-6 border-l border-border pl-6">
             {resumen}
             <div className="border-t border-border pt-5">
@@ -1106,7 +1106,7 @@ export default function NuevaPlanillaPage() {
       </div>
 
       {/* Barra de generar (móvil y pantallas medianas) */}
-      <div className="fixed inset-x-0 bottom-[calc(60px+env(safe-area-inset-bottom))] z-20 border-t border-border bg-bg/95 px-4 py-3 backdrop-blur md:bottom-0 md:left-[208px] xl:hidden">
+      <div className="fixed inset-x-0 bottom-[calc(60px+env(safe-area-inset-bottom))] z-20 border-t border-border bg-bg/95 px-4 py-3 backdrop-blur md:bottom-0 md:left-[208px] 2xl:hidden">
         <div className="mx-auto flex max-w-[1080px] items-center justify-between gap-4 sm:px-4">
           <div className="min-w-0">
             <p className="tabular truncate font-bold tracking-tight text-lg leading-tight">{formatCOP(calc.totalValor)}</p>
@@ -1124,7 +1124,7 @@ export default function NuevaPlanillaPage() {
           </Button>
         </div>
       </div>
-      <div className="h-24 xl:hidden" aria-hidden />
+      <div className="h-24 2xl:hidden" aria-hidden />
 
       <Modal
         open={!!existe}
@@ -1216,7 +1216,7 @@ function Sub({ title, action, children }: { title: string; action?: ReactNode; c
   return (
     <div className="py-5 first:pt-0">
       <div className="mb-3 flex items-center justify-between gap-3">
-        <p className="eyebrow text-fg">{title}</p>
+        <h3 className="text-[16px] font-bold tracking-tight text-fg sm:text-[17px]">{title}</h3>
         {action}
       </div>
       {children}
