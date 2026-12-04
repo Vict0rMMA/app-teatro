@@ -714,7 +714,7 @@ export default function NuevaPlanillaPage() {
 
       {/* Stepper */}
       <nav aria-label="Pasos" className="sticky top-14 z-20 -mx-4 mb-8 border-b border-border bg-bg/95 px-4 backdrop-blur sm:-mx-8 sm:px-8 md:top-0">
-        <ol className="flex gap-6 overflow-x-auto sm:gap-10">
+        <ol className="flex gap-6 overflow-x-auto overflow-y-hidden sm:gap-10">
           {PASOS.map((p, i) => (
             <li key={p.id} className="shrink-0">
               <a
