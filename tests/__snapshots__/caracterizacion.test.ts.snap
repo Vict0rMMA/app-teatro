@@ -1,0 +1,51 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`caracterización de generadores > LLAVES, COLILLAS y EVALUACIÓN 1`] = `
+[
+  [
+    "18_de_Noviembre_EVENTO_DE_PRUEBA-_LLAVES.docx",
+    "e8d49da0ea79b90b",
+  ],
+  [
+    "18_de_Noviembre_EVENTO_DE_PRUEBA-COLILLAS.docx",
+    "b2a0f7a722296aa3",
+  ],
+  [
+    "18_de_Noviembre_EVENTO_DE_PRUEBA-EVALUACION.docx",
+    "aadf37b4cbf7d05c",
+  ],
+]
+`;
+
+exports[`caracterización de generadores > OPC sobre la hoja firmada: filas nuevas, corregidas y total 1`] = `"fcffcc5921c1a312"`;
+
+exports[`caracterización de generadores > OPC y SLYA en blanco: qué se escribe y dónde 1`] = `"a2898256634a53f7"`;
+
+exports[`caracterización de generadores > OPC y SLYA en blanco: qué se escribe y dónde 2`] = `"3df305ce2dc857ec"`;
+
+exports[`caracterización de generadores > OPC y SLYA en blanco: qué se escribe y dónde 3`] = `"05dc2f66ae3713d9"`;
+
+exports[`caracterización de generadores > REGISTRO completado desde los samples 1`] = `
+[
+  [
+    "registro-congreso.docx",
+    "0e56d97c5be12aee",
+  ],
+  [
+    "registro-red-de-escuelas.docx",
+    "b3b6a326c9809285",
+  ],
+]
+`;
+
+exports[`caracterización de generadores > exportaciones del consolidado 1`] = `"dfcafea37e6d5d69"`;
+
+exports[`caracterización de generadores > exportaciones del consolidado 2`] = `"0dcedbb2fa366e84"`;
+
+exports[`caracterización de generadores > exportaciones del consolidado 3`] = `"1b7c75d756ff05d0"`;
+
+exports[`caracterización de generadores > exportaciones del consolidado 4`] = `"1ab0b45dc52fec86"`;
+
+exports[`caracterización de generadores > exportaciones del consolidado 5`] = `"6378bf6632862445"`;
+
+exports[`caracterización de generadores > exportaciones del consolidado 6`] = `"1674a1453ebcc979"`;
