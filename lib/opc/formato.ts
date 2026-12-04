@@ -60,3 +60,51 @@ export function fechaLeida(v?: string): string | null {
   return `${anio}-${String(mes).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
 }
 
+
+/** Nombre del evento según el nombre del archivo ("Montaje Vive Tu Futuro Fest.pdf" → "Montaje Vive Tu Futuro Fest"). */
+export function eventoDelArchivo(archivo: string): string {
+  return archivo
+    .replace(/\.[^.]+$/, "")
+    .replace(/^[0-9a-f]{8}-/i, "") // prefijo que agregan algunas apps al compartir
+    .replace(/[_]+/g, " ")
+    .replace(/\(\d+\)/g, " ")
+    .replace(/\b(sin horas ni valor|completa|firmada|llena|opc|planilla)\b/gi, " ")
+    .replace(/\s+-\s*$/, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+const letras = (s: string) =>
+  s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+/** Parecido entre dos textos (0 a 1) por pares de letras: tolera letras cambiadas de la escritura a mano. */
+function parecido(a: string, b: string): number {
+  const pares = (s: string) => {
+    const t = letras(s).replace(/ /g, "");
+    return Array.from({ length: Math.max(0, t.length - 1) }, (_, i) => t.slice(i, i + 2));
+  };
+  const x = pares(a);
+  const y = pares(b);
+  if (!x.length || !y.length) return 0;
+  const resto = [...y];
+  let comunes = 0;
+  for (const p of x) {
+    const i = resto.indexOf(p);
+    if (i >= 0) {
+      comunes++;
+      resto.splice(i, 1);
+    }
+  }
+  return (2 * comunes) / (x.length + y.length);
+}
+
+/**
+ * El nombre del evento escrito a mano lo lee Goodnotes y a veces cambia letras ("Montage vire to futuro").
+ * Si el nombre del archivo dice casi lo mismo, se usa el del archivo, que está bien escrito.
+ */
+export function eventoLeido(leido: string, archivo: string): string {
+  const deArchivo = eventoDelArchivo(archivo);
+  const t = leido.trim();
+  if (!t || !deArchivo || deArchivo.split(" ").length < 2) return t;
+  return parecido(t, deArchivo) >= 0.55 ? deArchivo : t;
+}

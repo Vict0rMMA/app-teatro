@@ -259,3 +259,14 @@ describe("Lectura del encabezado (texto de Goodnotes)", () => {
     expect(parseHora(fin.replace(/(\d)\s*[:.]\s*(\d)/, "$1:$2"))).toBe("16:00");
   });
 });
+
+describe("nombre del evento leído", () => {
+  it("usa el nombre del archivo cuando Goodnotes cambió letras", async () => {
+    const { eventoLeido } = await import("@/lib/opc/formato");
+    expect(eventoLeido("Montage vire to futuro Fest", "5a748ee8-Montaje Vive Tu Futuro Fest.pdf")).toBe("Montaje Vive Tu Futuro Fest");
+    expect(eventoLeido("Concierto de Gala", "Montaje Vive Tu Futuro Fest.pdf")).toBe("Concierto de Gala");
+    expect(eventoLeido("Muestra de diseño", "IMG_2041.pdf")).toBe("Muestra de diseño");
+    expect(eventoLeido("", "Montaje Vive Tu Futuro Fest.pdf")).toBe("");
+    expect(eventoLeido("Conversatorio", "Conversatorio (2).pdf")).toBe("Conversatorio");
+  });
+});

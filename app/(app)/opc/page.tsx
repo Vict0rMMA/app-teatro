@@ -38,7 +38,7 @@ import { apiFetch } from "@/lib/firebase/client";
 import { diffHoras, formatMiles, normalize, parseHora } from "@/lib/format";
 import type { PaginaGeo, Trazo } from "@/lib/general/completar";
 import { similitud } from "@/lib/general/emparejar";
-import { fechaOpc, horaOpc, horasOpc, valorOpc, fechaLeida } from "@/lib/opc/formato";
+import { fechaOpc, horaOpc, horasOpc, valorOpc, fechaLeida, eventoLeido } from "@/lib/opc/formato";
 import { horaLeida } from "@/lib/consolidado/opc-hoja";
 import { hora12, horasEntre } from "@/lib/consolidado/normalizar";
 import { nombreLeido } from "@/lib/consolidado/directorio";
@@ -141,6 +141,22 @@ const numero = (s: string) => {
 const soloDigitos = (s: string) => s.replace(/\D/g, "");
 /** Quita el nombre si trae rayas "____" (quedan de copiar el formato o de lecturas viejas). */
 const limpiarEvento = (s: string) => (/_{3,}/.test(s) ? "" : s);
+
+/** Lo leído de la hoja, fácil de leer: fecha dd/mm/aaaa, horas "4:00 PM", nombres con mayúscula inicial. */
+function leidoLegible(c: CampoOpc, v: string): string {
+  if (c === "fecha") return fechaOpc(fechaLeida(v) ?? "") || v;
+  if (c === "horaCitacion" || c === "horaEvento" || c === "horaFin") {
+    const h = parseHora(v.replace(/(\d)\s*[:.]\s*(\d)/, "$1:$2"));
+    return h ? horaOpc(h) : v;
+  }
+  if (c === "firmaCoordinador") return nombreLeido(v.replace(/\d+/g, " ")).trim();
+  return v;
+}
+
+/** Encabezado leído de la hoja; el nombre del evento se corrige con el del archivo si se parecen. */
+function leidosDeHoja(t: Partial<Record<CampoOpc, string>>, archivo: string): Partial<Record<CampoOpc, string>> {
+  return t.evento ? { ...t, evento: eventoLeido(t.evento, archivo) } : t;
+}
 
 /** Horas y valor efectivos de una fila: lo escrito o, si está vacío, lo calculado. */
 function efectivos(
@@ -363,6 +379,7 @@ export default function PlanillaOpcPage() {
           if (pags?.length) {
             setHoja(b.hoja);
             setPaginas(pags);
+            setLeidos(leidosDeHoja(pags[0].textosEncabezado, b.hoja.nombre));
             setPersonal(
               personas.filter(
                 (p) => p.ref && pags[p.ref.pagina]?.filas[p.ref.fila],
@@ -458,7 +475,8 @@ export default function PlanillaOpcPage() {
   }
 
   /** Llena las casillas con lo que ya está escrito en la hoja (para que las horas se calculen igual). */
-  function usarLeidos(t: Partial<Record<CampoOpc, string>>) {
+  function usarLeidos(leidosHoja: Partial<Record<CampoOpc, string>>, archivo: string) {
+    const t = leidosDeHoja(leidosHoja, archivo);
     setLeidos(t);
     // Números: sin espacios. Goodnotes a veces los lee mal, así que si la dependencia ya se usó
     // antes se prefieren los números guardados (y no se aprende un número mal leído).
@@ -512,7 +530,7 @@ export default function PlanillaOpcPage() {
       setPaginas(pags);
       setManual(false);
       setCorregir([]);
-      usarLeidos(pags[0].textosEncabezado);
+      usarLeidos(pags[0].textosEncabezado, f.name);
       // El coordinador primero en la lista (en la hoja queda donde lo escribieron).
       setPersonal(personas);
       setSemilla(Math.floor(Math.random() * 2 ** 31));
@@ -1283,13 +1301,23 @@ export default function PlanillaOpcPage() {
     if (!conHoja || !escritos.has(c)) return undefined;
     const activo = corregir.includes(c);
     return (
-      <span className="flex flex-wrap items-baseline gap-x-2">
-        <span>
-          {activo
-            ? "Se tapa lo escrito y se escribe esto."
-            : leidos[c]
-              ? `En la hoja: ${leidos[c]}`
-              : "Escrito en la hoja, no se pudo leer: cópialo aquí"}
+      <span
+        className={cx(
+          "mt-0.5 flex min-w-0 items-center gap-2 rounded-ctl border px-2 py-1 text-[12px] leading-snug",
+          activo ? "border-warn/40 bg-warn/10 text-fg" : "border-border bg-subtle/60 text-muted",
+        )}
+      >
+        <span className="min-w-0 flex-1">
+          {activo ? (
+            <>Se tapa lo escrito y va lo de arriba</>
+          ) : leidos[c] ? (
+            <>
+              <span className="font-bold uppercase tracking-[0.04em] text-[10px]">En la hoja</span>{" "}
+              <span className="text-fg">{leidoLegible(c, leidos[c])}</span>
+            </>
+          ) : (
+            <>Ya está escrito en la hoja</>
+          )}
         </span>
         {c !== "firmaCoordinador" && (
           <button
@@ -1299,9 +1327,9 @@ export default function PlanillaOpcPage() {
                 l.includes(c) ? l.filter((x) => x !== c) : [...l, c],
               )
             }
-            className="font-bold text-fg underline underline-offset-2"
+            className="shrink-0 rounded-full px-2 py-0.5 font-bold text-fg underline-offset-2 hover:bg-bg hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand"
           >
-            {activo ? "No corregir" : "Corregir en la hoja"}
+            {activo ? "Deshacer" : "Corregir"}
           </button>
         )}
       </span>
