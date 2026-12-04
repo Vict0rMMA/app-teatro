@@ -532,9 +532,9 @@ export default function CoordinacionGeneralPage() {
         <Notice tone="ok" className="mb-4">
           <span className="flex flex-wrap items-center justify-between gap-2">
             <span>Se recuperó lo que llevabas con «{hoja.nombre}».</span>
-            <button type="button" onClick={empezarDeNuevo} className="font-bold underline underline-offset-2">
+            <Button type="button" onClick={empezarDeNuevo} className="shrink-0">
               Empezar otra hoja
-            </button>
+            </Button>
           </span>
         </Notice>
       )}

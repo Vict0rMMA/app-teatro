@@ -1441,13 +1441,9 @@ export default function PlanillaOpcPage() {
                 <Paso n={1} listo={conHoja || manual}>
                   Planilla OPC firmada
                 </Paso>
-                <button
-                  type="button"
-                  onClick={empezarDeNuevo}
-                  className="text-[13px] text-muted underline-offset-2 hover:text-fg hover:underline"
-                >
+                <Button type="button" onClick={empezarDeNuevo} className="shrink-0">
                   Empezar de nuevo
-                </button>
+                </Button>
               </div>
               <div className="mt-4">
                 <SubidaArchivo

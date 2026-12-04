@@ -116,9 +116,9 @@ export function Revisar({ cfg }: { cfg: ConfigConsolidado }) {
             <Button variant="primary" size="lg" icon={<IconDownload width={15} height={15} />} onClick={() => void bajar()}>
               Descargar corregido con informe
             </Button>
-            <button
+            <Button
               type="button"
-              className="min-h-10 text-[13px] font-bold text-brand underline-offset-2 hover:underline"
+              className="shrink-0"
               onClick={async () => {
                 const si = await confirmar({ titulo: "Empezar de nuevo", texto: "Se quita este Excel y lo que llevas de la revisión.", si: "Empezar de nuevo", peligro: true });
                 if (!si) return;
@@ -129,7 +129,7 @@ export function Revisar({ cfg }: { cfg: ConfigConsolidado }) {
               }}
             >
               Empezar de nuevo
-            </button>
+            </Button>
           </div>
         </>
       )}

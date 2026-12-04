@@ -296,9 +296,9 @@ export function Armar({ cfg, guardarCfg }: { cfg: ConfigConsolidado; guardarCfg:
               ? "Seguimos donde ibas. Las cédulas no se guardan: quita y vuelve a subir los archivos para recuperarlas."
               : "Se guarda en este equipo (sin cédulas)."}
           </span>
-          <button type="button" onClick={() => void empezarDeNuevo()} className="min-h-10 font-bold text-brand underline-offset-2 hover:underline">
+          <Button type="button" onClick={() => void empezarDeNuevo()} className="shrink-0">
             Empezar de nuevo
-          </button>
+          </Button>
         </div>
       )}
       {/* 1. Archivos */}

@@ -706,7 +706,7 @@ export default function NuevaPlanillaPage() {
         title={draft.evento.trim() || "Evento sin nombre"}
         description={draft.fecha ? `${fechaWhatsapp(draft.fecha)} de ${draft.fecha.slice(0, 4)}` : "Completa los datos y genera las cuatro planillas."}
         action={
-          <Button type="button" variant="ghost" onClick={reset}>
+          <Button type="button" onClick={reset}>
             Empezar de nuevo
           </Button>
         }

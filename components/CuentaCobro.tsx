@@ -697,7 +697,7 @@ export default function CuentaCobro({ registros, pdfDisponible }: { registros: R
                 <Button size="sm" aria-pressed={editando} onClick={() => setEditando(!editando)}>
                   {editando ? "Terminar edición" : "Editar datos leídos"}
                 </Button>
-                <Button size="sm" variant="ghost" onClick={empezarDeNuevo}>
+                <Button size="sm" onClick={empezarDeNuevo}>
                   Empezar de nuevo
                 </Button>
               </div>
