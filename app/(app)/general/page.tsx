@@ -411,6 +411,11 @@ export default function CoordinacionGeneralPage() {
     });
   }
   const [corrigiendo, setCorrigiendo] = useState<number | null>(null);
+  // Lista de personas recogida: solo se ven las que necesitan algo; el resto se despliega si se quiere revisar.
+  const [verPersonas, setVerPersonas] = useState(false);
+  /** Fila que pide atención: sin pareja en el REGISTRO, sin firma, sin horas o abierta para corregir. */
+  const pideAtencion = (f: FilaUI, i: number) =>
+    corrigiendo === i || (f.persona && ((!!registro && f.enRegistro < 0) || (!f.conFirma && !f.firmaDibujada) || !valores(f)));
 
   /** Arma el PDF completo con lo que hay en pantalla (misma semilla = misma letra). */
   async function armar(): Promise<{ out: Uint8Array; total: boolean; trazos: Trazo[]; geos: PaginaGeo[] } | null> {
@@ -695,9 +700,32 @@ export default function CoordinacionGeneralPage() {
               </p>
             )}
 
-            <ul className="mt-4 divide-y divide-border border-y border-border">
+            {(() => {
+              const listas = filas.filter((f, i) => f.persona && !pideAtencion(f, i)).length;
+              const conAtencion = filas.filter((f, i) => f.persona && pideAtencion(f, i)).length;
+              if (!personas.length) return null;
+              return (
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-box border border-border bg-surface px-4 py-3">
+                  <p className="text-[14px]">
+                    <span className="font-bold text-ok">✓ {listas} {listas === 1 ? "persona lista" : "personas listas"}</span>
+                    <span className="text-muted">
+                      {conAtencion > 0
+                        ? ` · ${conAtencion} ${conAtencion === 1 ? "necesita" : "necesitan"} revisión (abajo)`
+                        : " · todo emparejado, con firma y horas"}
+                    </span>
+                  </p>
+                  <Button type="button" size="sm" onClick={() => setVerPersonas((v) => !v)} aria-expanded={verPersonas}>
+                    {verPersonas ? "Ocultar la lista" : `Ver las ${personas.length} personas`}
+                  </Button>
+                </div>
+              );
+            })()}
+
+            <ul className="mt-4 divide-y divide-border border-y border-border empty:hidden">
               {filas.map((f, i) => {
                 if (!f.persona && !verVacias && !f.yaLlena) return null;
+                // Recogida: solo lo que necesita atención (y las vacías si se pidieron)
+                if (!verPersonas && !pideAtencion(f, i) && !(verVacias && !f.persona)) return null;
                 const v = valores(f);
                 const deRegistro = !!registro && f.enRegistro >= 0;
                 return (
