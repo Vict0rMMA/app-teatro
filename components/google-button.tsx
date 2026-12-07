@@ -9,6 +9,8 @@ import { IconGoogle } from "./icons";
 import { useToast } from "./toast";
 import { Button } from "./ui";
 
+const MARCA_REDIRECCION = "login-google-redireccion";
+
 /** Ingreso con Google (Gmail). El resto entra con correo y contraseña. */
 export function GoogleButton({ verb = "Continuar" }: { verb?: string }) {
   const toast = useToast();
@@ -16,8 +18,17 @@ export function GoogleButton({ verb = "Continuar" }: { verb?: string }) {
   // Tras un fallo se ofrece la segunda vía (por el dominio de la app), la que funciona en Edge.
   const [otraVia, setOtraVia] = useState(false);
 
-  // Si alguna vez se entró por redirección (navegadores sin ventanas emergentes), se procesa al volver.
+  // Solo si de verdad se salió por redirección (marca puesta antes de irse): revisar el resultado mete un
+  // marco invisible en la página, y hacerlo en cada carga chocaba con React mientras armaba la página.
   useEffect(() => {
+    let volvio = false;
+    try {
+      volvio = sessionStorage.getItem(MARCA_REDIRECCION) === "1";
+      sessionStorage.removeItem(MARCA_REDIRECCION);
+    } catch {
+      /* sin almacenamiento */
+    }
+    if (!volvio) return;
     getRedirectResult(firebaseAuth()).catch((err) => {
       reportAuthFailure("Google", err);
       toast.error("No se pudo entrar con Google", authMessage(err));
@@ -68,6 +79,11 @@ export function GoogleButton({ verb = "Continuar" }: { verb?: string }) {
       // Solo donde no existen ventanas emergentes (apps dentro de otras). En Edge/Chrome la redirección
       // se pierde por el bloqueo de almacenamiento entre sitios: mejor pedir que permitan la ventana.
       if (code === "auth/operation-not-supported-in-this-environment") {
+        try {
+          sessionStorage.setItem(MARCA_REDIRECCION, "1");
+        } catch {
+          /* sin almacenamiento */
+        }
         await signInWithRedirect(firebaseAuth(), provider);
         return;
       }
