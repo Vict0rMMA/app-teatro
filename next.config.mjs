@@ -1,6 +1,11 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  // La raíz es esta carpeta (hay otro package-lock.json más arriba en el equipo y Next dudaba cuál usar).
+  outputFileTracingRoot: path.dirname(fileURLToPath(import.meta.url)),
   // Identifica cada despliegue: la app abierta lo compara para actualizarse sola (components/actualizador.tsx).
   env: { NEXT_PUBLIC_BUILD_ID: process.env.VERCEL_GIT_COMMIT_SHA || String(Date.now()) },
   // Inicio de sesión con Google por el dominio de la app (no por <proyecto>.firebaseapp.com):
