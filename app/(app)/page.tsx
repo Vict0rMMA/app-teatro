@@ -110,7 +110,11 @@ export default function NuevaPlanillaPage() {
       let draftRestaurado = b?.draft;
       if (b && draftRestaurado && b.editando?.id) {
         try {
-          const planilla = await getPlanillaParaEditar(b.editando.id, user.uid);
+          // Con tope: sin conexión, Firestore puede tardar mucho y la pantalla se quedaba en blanco.
+          const planilla = await Promise.race([
+            getPlanillaParaEditar(b.editando.id, user.uid),
+            new Promise<never>((_, no) => setTimeout(() => no(new Error("No hubo respuesta: revisa la conexión.")), 8000)),
+          ]);
           if (!planilla) throw new Error("No se encontró la planilla original.");
           const staff = planilla.staff.map((s, i) => ({
             ...s,
@@ -617,7 +621,15 @@ export default function NuevaPlanillaPage() {
     }
   }
 
-  if (!restaurado) return null;
+  if (!restaurado) {
+    return (
+      <div role="status" aria-label="Cargando" className="grid min-h-[50vh] place-items-center">
+        <span className="block h-[3px] w-32 overflow-hidden rounded-full bg-border">
+          <span className="block h-full w-1/3 animate-barra rounded-full bg-brand" />
+        </span>
+      </div>
+    );
+  }
 
   if (!draft || !mine) {
     return (
