@@ -623,7 +623,7 @@ export default function CuentaCobro({ registros, pdfDisponible }: { registros: R
               </p>
             ) : (
               <p className="mt-0.5 max-w-xl leading-relaxed text-muted">
-                Todavía no lo subes: se usa el de octubre 2026.
+                Todavía no lo subes: se usa el de noviembre 2026.
               </p>
             )}
             {errorFormato && <p className="mt-1 text-[12px] text-danger">{errorFormato}</p>}

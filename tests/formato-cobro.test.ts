@@ -22,14 +22,14 @@ const base = (): Extraccion => ({
 describe("formato oficial de la cuenta de cobro", () => {
   it("lee el consecutivo y el período del formato", async () => {
     const f = await leerFormato(PLANTILLA);
-    expect(f).toEqual({ consecutivo: "2026-10", mes: 10, anio: 2026 });
-    expect(consecutivoReenvio(f)).toBe("2026-10A");
+    expect(f).toEqual({ consecutivo: "2026-11", mes: 11, anio: 2026 });
+    expect(consecutivoReenvio(f)).toBe("2026-11A");
   });
 
   it("bloquea usar el formato de otro mes (consecutivo y período no se cambian)", async () => {
     const f = await leerFormato(PLANTILLA);
-    expect(revisarFormato(f, 10, 2026)).toBeNull();
-    expect(revisarFormato(f, 11, 2026)).toMatch(/formato es de Octubre 2026 y el consolidado es de Noviembre 2026/);
+    expect(revisarFormato(f, 11, 2026)).toBeNull();
+    expect(revisarFormato(f, 10, 2026)).toMatch(/formato es de Noviembre 2026 y el consolidado es de Octubre 2026/);
   });
 
   it("el reenvío cambia solo el consecutivo; fecha y período del formato quedan iguales", async () => {
@@ -44,9 +44,9 @@ describe("formato oficial de la cuenta de cobro", () => {
     });
     const xml = await (await JSZip.loadAsync(out)).file("word/document.xml")!.async("string");
     const texto = (xml.match(/<w:t[^>]*>[^<]*<\/w:t>/g) ?? []).map((t) => t.replace(/<[^>]+>/g, "")).join("");
-    expect(texto).toContain("N° 2026-10A");
-    expect(texto).toContain("de Octubre del año 2026");
-    expect(texto).toContain("Medellín, 21 de Noviembre de 2026");
+    expect(texto).toContain("N° 2026-11A");
+    expect(texto).toContain("1 y el 30 de Noviembre del año 2026");
+    expect(texto).toContain("Medellín, 09 de Diciembre de 2026");
     expect(texto).toContain("$80.000");
   });
 });
