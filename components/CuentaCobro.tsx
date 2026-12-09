@@ -31,6 +31,13 @@ async function comprimir(file: File): Promise<Imagen> {
   return { base64: url.split(",")[1], mediaType: "image/jpeg", preview: url };
 }
 
+/** Por qué no se abrió una imagen: las fotos HEIC del iPhone no se abren en todos los computadores. */
+function mensajeImagen(f: File | null): string {
+  if (f && (/hei[cf]/i.test(f.type) || /\.hei[cf]$/i.test(f.name)))
+    return "Esa foto es HEIC (iPhone) y este navegador no la abre. Envíala como JPG, haz una captura de pantalla o sube el Excel.";
+  return "No se pudo abrir esa imagen. Prueba con otra foto, sube el Excel o pega las filas.";
+}
+
 async function leerFirma(file: File): Promise<Firma> {
   const tipo = file.type === "image/png" ? "png" : "jpeg";
   const bmp = await createImageBitmap(file);
@@ -196,7 +203,7 @@ export default function CuentaCobro({ registros, pdfDisponible }: { registros: R
         setImagen(await comprimir(item.getAsFile()!));
         setError("");
       } catch {
-        setError("No se pudo abrir esa imagen. Prueba con otra foto o pega las filas del Excel.");
+        setError(mensajeImagen(item.getAsFile()));
       } finally {
         setPreparandoImagen(false);
       }
@@ -611,7 +618,6 @@ export default function CuentaCobro({ registros, pdfDisponible }: { registros: R
               <input
                 type="file"
                 accept="image/*"
-                capture="environment"
                 hidden
                 onChange={async (e) => {
                   const input = e.currentTarget;
@@ -622,7 +628,7 @@ export default function CuentaCobro({ registros, pdfDisponible }: { registros: R
                     setImagen(await comprimir(archivo));
                     setError("");
                   } catch {
-                    setError("No se pudo abrir esa imagen. Prueba con otra foto o pega las filas del Excel.");
+                    setError(mensajeImagen(archivo));
                   } finally {
                     setPreparandoImagen(false);
                     input.value = "";

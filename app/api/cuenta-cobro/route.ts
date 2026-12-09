@@ -119,6 +119,13 @@ export async function POST(req: Request) {
       console.error("[cuenta-cobro] JSON", e);
       throw new HttpError(502, "La lectura del consolidado salió incompleta. Intenta de nuevo o pega el texto.", "IA_JSON");
     }
+    // Leído de una imagen: Gemini puede confundir números parecidos (cuentas, centros de costos) en fotos borrosas.
+    if (imagen)
+      datos.alertas.unshift({
+        tipo: "foto",
+        fila: null,
+        mensaje: "Leído desde una foto: revisa el centro de costos, la cuenta y el proyecto de cada fila antes de descargar (con «Editar datos leídos»). Subir o pegar el Excel no tiene este riesgo.",
+      });
     return responder(datos, body.registros);
   } catch (err) {
     return handleError(err, new URL(req.url).pathname);
