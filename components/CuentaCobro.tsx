@@ -1,7 +1,7 @@
 "use client";
 
 import { TablaDesplazable } from "@/components/tabla-desplazable";
-import { useCallback, useEffect, useMemo, useState, type ClipboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent } from "react";
 import { useSession } from "@/components/auth-provider";
 import { saveBlob } from "@/components/hooks";
 import { DocxPreview } from "@/components/docx-preview";
@@ -75,6 +75,27 @@ export default function CuentaCobro({ registros, pdfDisponible }: { registros: R
   const [infoFormato, setInfoFormato] = useState<DatosFormato | null>(null);
   // Pegar celdas es lo recomendado (lo lee la app, al instante); la foto la lee Gemini.
   const [modo, setModo] = useState<"celdas" | "foto">("celdas");
+  // Subir el Excel del consolidado: se lee en el equipo y queda como si se hubieran pegado sus celdas.
+  const excelInput = useRef<HTMLInputElement>(null);
+  const [leyendoExcel, setLeyendoExcel] = useState(false);
+  async function subirExcel(archivo?: File) {
+    if (!archivo) return;
+    if (!/\.xlsx$/i.test(archivo.name)) return setError("Sube el Excel en formato .xlsx (en Excel: Archivo → Guardar como → Libro de Excel).");
+    if (archivo.size > 15 * 1024 * 1024) return setError("El Excel supera 15 MB.");
+    setError("");
+    setLeyendoExcel(true);
+    try {
+      const { excelATexto } = await import("@/lib/excel-a-texto");
+      const r = await excelATexto(await archivo.arrayBuffer(), persona);
+      setModo("celdas");
+      setTexto(r.texto);
+      toast.success("Excel leído", r.hojas > 1 ? `Se usó la hoja «${r.hoja}», donde aparece tu nombre.` : `Hoja «${r.hoja}».`);
+    } catch (err) {
+      setError(`No se pudo leer el Excel: ${(err as Error).message || "archivo dañado"}. Prueba copiando y pegando las celdas.`);
+    } finally {
+      setLeyendoExcel(false);
+    }
+  }
   const filasPegadas = texto.trim() ? texto.trim().split(/\r?\n/).filter((l) => l.trim()).length : 0;
   // Vista ordenada de lo pegado: la misma lectura que hace el servidor, antes de dar "Revisar".
   const previa = useMemo(() => (texto.trim() ? leerConsolidadoTexto(texto, persona.trim() || undefined) : null), [texto, persona]);
@@ -378,9 +399,10 @@ export default function CuentaCobro({ registros, pdfDisponible }: { registros: R
             <Paso n={1} listo={modo === "celdas" ? !!previa?.filas.length : !!imagen}>
               Consolidado
             </Paso>
-            <p className="mt-1 max-w-prose text-[13px] text-muted">Tus filas del Excel del mes.</p>
+            <p className="mt-1 max-w-prose text-[13px] text-muted">Tus filas del Excel del mes: pégalas, sube el Excel o una foto.</p>
           </div>
           {/* Pestañas: pegar celdas (recomendado) o foto */}
+          <div className="flex flex-wrap items-center gap-2">
           <div role="tablist" aria-label="Cómo traer el consolidado" className="inline-flex rounded-ctl border border-border bg-surface p-1 text-[13px]">
             {(
               [
@@ -401,6 +423,26 @@ export default function CuentaCobro({ registros, pdfDisponible }: { registros: R
                 {label}
               </button>
             ))}
+          </div>
+          <input
+            ref={excelInput}
+            type="file"
+            accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            className="hidden"
+            onChange={(e) => {
+              void subirExcel(e.target.files?.[0]);
+              e.target.value = "";
+            }}
+          />
+          <Button
+            size="sm"
+            icon={<IconUpload width={14} height={14} />}
+            loading={leyendoExcel}
+            onClick={() => excelInput.current?.click()}
+            className="h-10"
+          >
+            Subir Excel
+          </Button>
           </div>
         </div>
 
