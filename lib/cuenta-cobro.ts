@@ -318,6 +318,24 @@ export async function generarDocx(plantilla: ArrayBuffer | Uint8Array, v: Valida
   const zip = await JSZip.loadAsync(plantilla);
   let x = await zip.file("word/document.xml")!.async("string");
 
+  // Primero los datos de la persona, sobre el texto de la plantilla sola: si se hiciera después de llenar
+  // la tabla, un evento con "ANA" (SEMANA, MAÑANA…) o "$280.000" chocaba con la búsqueda y fallaba.
+  const reemplazos: [string, string][] = [
+    ["ANA", p.nombre],
+    ["C.C. 1234567891", `C.C. ${p.cedula}`],
+    ["$280.000", pesosSinEspacio(v.totalValor)],
+    ["Ana Rios", p.nombre],
+    ["C.C. 123456789", `C.C. ${p.cedula}`],
+    ["3505486602", p.celular],
+    ["Avenida 44 # 63- 03", p.direccion],
+    ["Bello - Antioquia", p.ciudad],
+  ];
+  // En dos pasos: cada texto de ejemplo pasa a una marca única y luego la marca al dato. Así un dato que
+  // contenga otro texto de ejemplo (p. ej. el nombre "Ana Rios…") no confunde la búsqueda siguiente.
+  const marca = (i: number) => `\u2063DATO${i}\u2063`;
+  for (const [i, [a]] of reemplazos.entries()) x = reemplazarTexto(x, a, marca(i), i === 4);
+  for (const [i, [, b]] of reemplazos.entries()) x = x.split(marca(i)).join(esc(b));
+
   const t0 = x.indexOf("<w:tbl>"), t1 = x.indexOf("</w:tbl>") + 8;
   const tbl = x.slice(t0, t1);
   const filas = tbl.match(/<w:tr[ >][\s\S]*?<\/w:tr>/g) ?? [];
@@ -332,17 +350,6 @@ export async function generarDocx(plantilla: ArrayBuffer | Uint8Array, v: Valida
   ]);
   x = x.slice(0, t0) + tbl.slice(0, tbl.indexOf(encabezado)) + filas.slice(0, 2).map(completarBordes).join("") + cuerpo.join("") + "</w:tbl>" + x.slice(t1);
 
-  const reemplazos: [string, string][] = [
-    ["ANA", p.nombre],
-    ["C.C. 1234567891", `C.C. ${p.cedula}`],
-    ["$280.000", pesosSinEspacio(v.totalValor)],
-    ["Ana Rios", p.nombre],
-    ["C.C. 123456789", `C.C. ${p.cedula}`],
-    ["3505486602", p.celular],
-    ["Avenida 44 # 63- 03", p.direccion],
-    ["Bello - Antioquia", p.ciudad],
-  ];
-  for (const [i, [a, b]] of reemplazos.entries()) x = reemplazarTexto(x, a, b, i === 4);
 
   if (p.reenvio) x = transformarParrafo(x, (s) => /N°\s*\d{4}-\d{2}A?/.test(s), (s) => s.replace(/N°\s*\d{4}-\d{2}A?/, `N° ${p.reenvio!.consecutivo}`));
 

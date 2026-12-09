@@ -177,3 +177,30 @@ describe("borrador de la cuenta de cobro", () => {
     expect(sinCedulaParaBorrador("hola", null)).toEqual({ texto: "hola", res: null });
   });
 });
+
+describe("generar no choca con los datos de la persona", () => {
+  const formatos: Array<[string, Buffer]> = [["plantilla de la app", PLANTILLA]];
+  it.each(formatos)("eventos con ANA, total $280.000 y nombre «Ana Rios…» (%s)", async (_n, plantilla) => {
+    const filaX = (evento: string, fecha: string): Fila => ({
+      dependencia: "Teatro", fecha, evento, hora_inicio: "08:00", hora_fin: "15:00", horas: 7, valor_hora: 10000, total: 70000,
+      centro_costos: "29150002 - 202001", cuenta: "51119001", proyecto: "99999999",
+    });
+    const d: Extraccion = {
+      persona: { nombre: "Ana Rios Prueba", cedula: "1000000001" }, mes: 11, anio: 2026, alertas: [],
+      filas: [filaX("SEMANA DE ANA", "03/11/2026"), filaX("MAÑANA CULTURAL", "04/11/2026"), filaX("Festival de la Habana", "05/11/2026"), filaX("Concierto", "06/11/2026")],
+    };
+    const v = validar(d);
+    expect(v.ok).toBe(true);
+    expect(v.totalValor).toBe(280000);
+    const out = await generarDocx(plantilla, v, { nombre: "Ana Rios Prueba", cedula: "1000000001", celular: "3000000000", direccion: "Calle 1", ciudad: "Medellín - Antioquia" });
+    const xml = await (await JSZip.loadAsync(out)).file("word/document.xml")!.async("string");
+    const texto = (xml.match(/<w:t[^>]*>[^<]*<\/w:t>/g) ?? []).map((t) => t.replace(/<[^>]+>/g, "")).join("");
+    expect(texto).toContain("Ana Rios Prueba");
+    expect(texto).toContain("C.C. 1000000001");
+    expect(texto).toContain("SEMANA DE ANA");
+    expect(texto).toContain("MAÑANA CULTURAL");
+    expect(texto).not.toContain("\u2063");
+    expect(texto).not.toContain("Bello - Antioquia");
+    expect(texto).not.toContain("3505486602");
+  });
+});
