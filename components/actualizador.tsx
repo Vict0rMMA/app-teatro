@@ -8,6 +8,21 @@ const CADA_MS = 60_000;
 /** Páginas con trabajo a medio llenar: ahí nunca se recarga sola. */
 const CON_BORRADOR = ["/", "/cuenta-cobro"];
 
+/**
+ * Recarga sola como máximo una vez por versión nueva. Si tras recargar sigue viendo otra versión (p. ej. el
+ * servidor y la página no coinciden), no vuelve a recargar: muestra el aviso. Evita un ciclo de recargas.
+ */
+function recargarUnaVez(v: string): boolean {
+  try {
+    if (sessionStorage.getItem("recargado-por-version") === v) return false;
+    sessionStorage.setItem("recargado-por-version", v);
+  } catch {
+    return false;
+  }
+  window.location.reload();
+  return true;
+}
+
 function ocupado(pathname: string) {
   if (CON_BORRADOR.includes(pathname)) return true;
   const el = document.activeElement;
@@ -21,7 +36,7 @@ function ocupado(pathname: string) {
  */
 export function Actualizador() {
   const pathname = usePathname();
-  const [nueva, setNueva] = useState(false);
+  const [nueva, setNueva] = useState<string | null>(null);
   const ruta = useRef(pathname);
   ruta.current = pathname;
 
@@ -35,8 +50,7 @@ export function Actualizador() {
         const r = await fetch("/api/version", { cache: "no-store" });
         const { v } = (await r.json()) as { v: string };
         if (cancelado || !v || v === "dev" || v === MI_VERSION) return;
-        if (ocupado(ruta.current)) setNueva(true);
-        else window.location.reload();
+        if (ocupado(ruta.current) || !recargarUnaVez(v)) setNueva(v);
       } catch {
         /* sin conexión: se intenta en la próxima vuelta */
       }
@@ -57,7 +71,7 @@ export function Actualizador() {
 
   // Si había un aviso pendiente y pasa a una página sin borrador, se actualiza sola.
   useEffect(() => {
-    if (nueva && !ocupado(pathname)) window.location.reload();
+    if (nueva && !ocupado(pathname)) recargarUnaVez(nueva);
   }, [nueva, pathname]);
 
   if (!nueva) return null;
