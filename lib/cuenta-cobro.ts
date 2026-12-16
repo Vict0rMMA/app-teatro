@@ -172,7 +172,7 @@ export function validar(d: Extraccion): Validacion {
 
 export type DatosFormato = { consecutivo: string | null; mes: number | null; anio: number | null };
 
-/** Lee del formato DOCX el consecutivo ("N° 2026-10") y el período ("… de Octubre del año 2026"). */
+/** Lee del formato DOCX el consecutivo y el mes y año del período. */
 export async function leerFormato(plantilla: ArrayBuffer | Uint8Array): Promise<DatosFormato> {
   const { default: JSZip } = await import("jszip");
   const zip = await JSZip.loadAsync(plantilla);
@@ -318,12 +318,10 @@ export async function generarDocx(plantilla: ArrayBuffer | Uint8Array, v: Valida
   const zip = await JSZip.loadAsync(plantilla);
   let x = await zip.file("word/document.xml")!.async("string");
 
-  // Primero los datos de la persona, sobre el texto de la plantilla sola: si se hiciera después de llenar
-  // la tabla, un evento con "ANA" (SEMANA, MAÑANA…) o "$280.000" chocaba con la búsqueda y fallaba.
+  // Reemplazar los datos personales antes de llenar la tabla evita confundirlos con el texto de los eventos.
   const reemplazos: [string, string][] = [
     ["ANA", p.nombre],
     ["C.C. 1234567891", `C.C. ${p.cedula}`],
-    ["$280.000", pesosSinEspacio(v.totalValor)],
     ["Ana Rios", p.nombre],
     ["C.C. 123456789", `C.C. ${p.cedula}`],
     ["3505486602", p.celular],
@@ -335,12 +333,24 @@ export async function generarDocx(plantilla: ArrayBuffer | Uint8Array, v: Valida
   const marca = (i: number) => `\u2063DATO${i}\u2063`;
   for (const [i, [a]] of reemplazos.entries()) x = reemplazarTexto(x, a, marca(i), i === 4);
   for (const [i, [, b]] of reemplazos.entries()) x = x.split(marca(i)).join(esc(b));
+  x = transformarParrafo(
+    x,
+    (s) => s.includes("La suma total de "),
+    (s) => {
+      const actualizado = s.replace(/La suma total de \$\s?[\d.]+/, `La suma total de ${pesosSinEspacio(v.totalValor)}`);
+      if (actualizado === s) throw new Error("Plantilla: no se encontró el total de la cuenta.");
+      return actualizado;
+    },
+  );
 
   const t0 = x.indexOf("<w:tbl>"), t1 = x.indexOf("</w:tbl>") + 8;
   const tbl = x.slice(t0, t1);
   const filas = tbl.match(/<w:tr[ >][\s\S]*?<\/w:tr>/g) ?? [];
-  if (filas.length < 10) throw new Error("Plantilla: tabla con estructura inesperada.");
-  const [encabezado, filaDato, filaSubtotal] = [filas[0]!, filas[7]!, filas[9]!];
+  const celdasDe = (fila: string) => fila.match(/<w:tc>[\s\S]*?<\/w:tc>/g) ?? [];
+  const filaDato = filas.slice(2).find((fila) => celdasDe(fila).length === 11);
+  const filaSubtotal = filas.slice(2).find((fila) => celdasDe(fila).length === 3);
+  if (!filas[0] || !filas[1] || !filaDato || !filaSubtotal) throw new Error("Plantilla: tabla con estructura inesperada.");
+  const encabezado = filas[0];
 
   const cuerpo = v.grupos.flatMap((g) => [
     ...g.filas.map((f) =>

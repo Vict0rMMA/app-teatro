@@ -671,7 +671,7 @@ export default function CuentaCobro({ registros, pdfDisponible }: { registros: R
               </p>
             ) : (
               <p className="mt-0.5 max-w-xl leading-relaxed text-muted">
-                Todavía no lo subes: se usa el de noviembre 2026.
+                Todavía no lo subes: se usa el de diciembre 2026.
               </p>
             )}
             {errorFormato && <p className="mt-1 text-[12px] text-danger">{errorFormato}</p>}
@@ -985,7 +985,7 @@ export default function CuentaCobro({ registros, pdfDisponible }: { registros: R
                 Es un reenvío por corrección
               </label>
               {reenvio.activo && (
-                <p className="mt-2 pl-6 text-[12px] text-muted">Se usa el consecutivo del formato con una A al final (ej. 2026-10 → 2026-10A). La fecha del formato no cambia.</p>
+                <p className="mt-2 pl-6 text-[12px] text-muted">Se usa el consecutivo del formato con una A al final (ej. 2026-12 → 2026-12A). La fecha del formato no cambia.</p>
               )}
             </div>
 
