@@ -10,26 +10,26 @@ const PLANTILLA = readFileSync(path.join(__dirname, "..", "plantilla", "cuenta_c
 // Datos ficticios.
 const base = (): Extraccion => ({
   persona: { nombre: "Ana Prueba Ficticia", cedula: "1000000001" },
-  mes: 10,
+  mes: 12,
   anio: 2026,
   alertas: [],
   filas: [
-    { dependencia: "Teatro", fecha: "02/10/2026", evento: "Concierto", hora_inicio: "14:00", hora_fin: "18:00", horas: 4, valor_hora: 10000, total: 40000, centro_costos: "29150002 - 202001", cuenta: "51119001", proyecto: "99999999" },
-    { dependencia: "Derecho", fecha: "03/10/2026", evento: "Charla", hora_inicio: "08:00", hora_fin: "12:00", horas: 4, valor_hora: 10000, total: 40000, centro_costos: "31050001-201002", cuenta: "7208020401", proyecto: "99999999" },
+    { dependencia: "Teatro", fecha: "02/12/2026", evento: "Concierto", hora_inicio: "14:00", hora_fin: "18:00", horas: 4, valor_hora: 10000, total: 40000, centro_costos: "29150002 - 202001", cuenta: "51119001", proyecto: "99999999" },
+    { dependencia: "Derecho", fecha: "03/12/2026", evento: "Charla", hora_inicio: "08:00", hora_fin: "12:00", horas: 4, valor_hora: 10000, total: 40000, centro_costos: "31050001-201002", cuenta: "7208020401", proyecto: "99999999" },
   ],
 });
 
 describe("formato oficial de la cuenta de cobro", () => {
   it("lee el consecutivo y el período del formato", async () => {
     const f = await leerFormato(PLANTILLA);
-    expect(f).toEqual({ consecutivo: "2026-10", mes: 10, anio: 2026 });
-    expect(consecutivoReenvio(f)).toBe("2026-10A");
+    expect(f).toEqual({ consecutivo: "2026-12", mes: 12, anio: 2026 });
+    expect(consecutivoReenvio(f)).toBe("2026-12A");
   });
 
   it("bloquea usar el formato de otro mes (consecutivo y período no se cambian)", async () => {
     const f = await leerFormato(PLANTILLA);
-    expect(revisarFormato(f, 10, 2026)).toBeNull();
-    expect(revisarFormato(f, 11, 2026)).toMatch(/formato es de Octubre 2026 y el consolidado es de Noviembre 2026/);
+    expect(revisarFormato(f, 12, 2026)).toBeNull();
+    expect(revisarFormato(f, 11, 2026)).toMatch(/formato es de Diciembre 2026 y el consolidado es de Noviembre 2026/);
   });
 
   it("el reenvío cambia solo el consecutivo; fecha y período del formato quedan iguales", async () => {
@@ -44,9 +44,10 @@ describe("formato oficial de la cuenta de cobro", () => {
     });
     const xml = await (await JSZip.loadAsync(out)).file("word/document.xml")!.async("string");
     const texto = (xml.match(/<w:t[^>]*>[^<]*<\/w:t>/g) ?? []).map((t) => t.replace(/<[^>]+>/g, "")).join("");
-    expect(texto).toContain("N° 2026-10A");
-    expect(texto).toContain("de Octubre del año 2026");
-    expect(texto).toContain("Medellín, 21 de Noviembre de 2026");
+    expect(texto).toContain("N° 2026-12A");
+    expect(texto).toContain("de Diciembre del año 2026");
+    expect(texto).toContain("Medellín, 15 de Diciembre de 2026");
+    expect(texto).toContain("La suma total de $80.000");
     expect(texto).toContain("$80.000");
   });
 });
